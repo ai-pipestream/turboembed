@@ -336,7 +336,7 @@ fine-grained benchmark whose tuned systems train on MultiCoNER
 itself; the numbers are a peer bar under a coarse-label protocol,
 not a MultiCoNER leaderboard entry.
 
-## Language: FLORES+ (harness ready, record pending dataset access)
+## Language: FLORES+
 
 Language records use the `--lang-gold` form on a fixed subset of
 the FLORES+ devtest split (openlanguagedata/flores_plus revision
@@ -366,11 +366,17 @@ Peer: lingua 2.2.0 (`lingua-language-detector`, Apache-2.0), all
 at `analysis/eval/reference/peers/lingua/`. Its Arabic code `ara`
 is written as gold `arb` (its Arabic is Modern Standard Arabic);
 every other code is written as lingua names it. Peer: GlotLID v3
-(`cis-lmu/glotlid`, stable `model.bin` at revision
-`baa20d139151a26a71a20eddabf30d4de7329fc7`, SHA-256
-`a818b6bd42a628ab47d3dfc1578c7ea615c45381f3494c42535e31e8c4cafc9e`),
+(`cis-lmu/glotlid`, `model.bin` SHA-256
+`a818b6bd42a628ab47d3dfc1578c7ea615c45381f3494c42535e31e8c4cafc9e`,
+fetched at revision `85cd6716494360367b75f642b5bc78667605d0b4`),
 run with fastText-turbo 0.1.0 in the pinned container at
-`analysis/eval/reference/peers/glotlid/`. The checkpoint is local-only
+`analysis/eval/reference/peers/glotlid/`. The revision first pinned,
+`baa20d139151a26a71a20eddabf30d4de7329fc7`, no longer resolves on
+the hub (404, and the repository's commit list no longer holds it)
+since GlotLID v4 was added there on 2026-12-17; `model.bin` on its
+main branch is now v4. Revision `85cd6716`, the last commit before
+v4, serves the same v3 bytes as `model.bin`, and the build checks
+them against the SHA-256 above. The checkpoint is local-only
 by its training data: the build requires explicit acceptance, verifies
 the weights, and ships only predictions. Its script suffix is removed;
 the individual-language codes `cmn`, `pes`, `ekk`, `lvs`, `khk`, `zsm`,
@@ -381,14 +387,39 @@ over the gold label set. These are the rows #1525's language model
 gate compares against, with gold labels and the majority baseline;
 no legacy 1.5 or 2.5 model is a peer or a target here.
 
-No language record is committed yet: the dataset download is gated
-on accepting the FLORES+ terms, and the Hugging Face account on
-the recording machine is not on the authorized list (the file
-resolve answer is 403, checked 2026-10-28). The converter, the
-lingua image and the scoring command below are verified end to end
-on synthetic inputs; the record `language-flores-plus-devtest.json`
-lands with its numbers as soon as access is granted, without any
-code change. Nothing in this section is a measured accuracy.
+The 73 devtest files were downloaded at the pinned revision after
+the dataset terms were accepted, and converted with the commands
+below. Each code has 1012 texts, 73876 in all.
+
+- `language-flores-plus-devtest.json`: the full texts,
+  `flores-plus-devtest-73.tsv` SHA-256
+  `7848160277b4010d15ba976c88707c17735385d84e7c0526958cb73963b6010c`.
+  lingua 2.2.0: accuracy 97.84 (72277 correct; 95% interval 97.73
+  to 97.94), predictions SHA-256
+  `0e76e233e909c6bb4306a3e37bb61a4f2ee535ac9ee03d184356974e6e23f854`.
+  GlotLID v3: 98.58 (72829; 98.50 to 98.67), predictions SHA-256
+  `8bf9833663fc3a278d23af09d261fb3c755b8d0443d68e127dff2adc6d917906`.
+  Script fallback: 15.06 (11127; 14.81 to 15.31). lingua's weakest
+  codes are `bos` 35.87, `ind` 81.23 and `hrv` 90.71; GlotLID's are
+  `bos` 45.95, `arb` 86.86 and `msa` 87.55.
+- `language-flores-plus-devtest-short.json`: the same rows cut to
+  four words or 20 characters, `flores-plus-devtest-73-short.tsv`
+  SHA-256
+  `d6a8d861aea469a1320872150787a7ce02f47e314947507d3764bded7409e5c7`.
+  lingua 2.2.0: 90.76 (67050; 90.56 to 90.98), predictions SHA-256
+  `8c6df745947ae097464a214a5fca9d31266b22626c760734fc6ee3815dae7ff2`.
+  GlotLID v3: 91.65 (67706; 91.44 to 91.85), predictions SHA-256
+  `84ef36d050a4afadceeef74fe605b1176288b7727164f839ead644bb86f494af`.
+  Script fallback: 14.96 (11055; 14.71 to 15.21).
+
+Local image ids at record time: lingua
+`sha256:36bff5210f7d0af9b6cf2b986c7375fd4f64daf6d40f36b9c934fee007cf9bd6`,
+GlotLID
+`sha256:05ae2ed80c0f8aaad9c2be4a7377fb2c3b9313c03b564b41dc1268c2675c7ea5`.
+Recorded 2026-12-29 on the x86_64 recording machine under load
+average about 40 (accuracy records; no timing claimed). The script
+fallback is the closed-set baseline described above, not a language
+model; #1525's model is what these rows are for.
 
 ## Throughput receipts
 
