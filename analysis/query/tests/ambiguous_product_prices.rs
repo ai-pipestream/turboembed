@@ -304,6 +304,17 @@ fn locations_and_descriptions_preserve_inventory_and_planner_counts() {
         ("planner $18 365 daily dated pages", 18.0, "planner 365 dated pages"),
         ("planner $18 365 daily writing prompts", 18.0, "planner 365 writing prompts"),
         ("planner $18 365 daily cash payments", 18365.0, "planner cash payments"),
+        ("usb cable under $10 100 in stock Boston", 10.0, "usb cable 100 stock"),
+        ("usb cable under $10 100 in stock fast shipping", 10.0, "usb cable 100 stock fast shipping"),
+        ("usb cable under $10 100 in stock pickup today", 10.0, "usb cable 100 stock pickup"),
+        ("usb cable under $10 100 in stock same day delivery", 10.0, "usb cable 100 stock day delivery"),
+        ("usb cable under $10 100 in stock here", 10.0, "usb cable 100 stock"),
+        ("usb cable under $10 100 in stock please", 10.0, "usb cable 100 stock please"),
+        ("planner $18 365 daily budget pages", 18.0, "planner 365 budget pages"),
+        ("planner $18 365 daily budget journal entries", 18.0, "planner 365 budget journal entries"),
+        ("planner $18 365 daily expense tracking pages", 18.0, "planner 365 expense tracking pages"),
+        ("planner $18 365 daily credit-card payments", 18365.0, "planner credit card payments"),
+        ("planner $18 365 daily bonus payments", 18365.0, "planner bonus payments"),
         ("planner $18 365 daily card payments", 18365.0, "planner card payments"),
         ("planner $18 365 daily loan payments", 18365.0, "planner loan payments"),
         ("planner $18 365 daily business loan payments", 18365.0, "planner business loan payments"),
@@ -378,5 +389,43 @@ fn an_adjacent_group_keeps_its_own_currency_or_duration() {
         assert_eq!(plain.filters[0].surface, price);
         assert_eq!(plan.filters[1].surface, "3 400 g");
         assert_eq!(plain.filters[1].surface, "3 400 g");
+    }
+}
+
+#[test]
+fn a_price_limit_and_an_ordinal_date_give_the_sign_to_different_numbers() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for lead in ["up to", "priced at", "from"] {
+        for amount in [800, 1999] {
+            for mark in ["$", " $", " €"] {
+                let price = format!("{amount}{mark}");
+                let text = format!("laptop {lead} {price} 3 400 g");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else {
+                    panic!("{text}")
+                };
+                assert_eq!(*amount_f64, f64::from(amount), "{text}");
+                assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+                assert_eq!(plan.filters[1].surface, "3 400 g", "{text}");
+                assert_eq!(plain.filters[1].surface, "3 400 g", "{text}");
+            }
+        }
+    }
+    for (day, ordinal) in [("July 1", "st"), ("March 2", "nd"), ("December 23", "rd"), ("July 4", "th")] {
+        for price in ["$ 3400", "$ 3,400"] {
+            let text = format!("{day}{ordinal}, 2026 {price} hours");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let control = query.analyze(&format!("{day}, 2026 {price} hours")).unwrap();
+            assert_eq!(plan.free_text, "hours", "{text}");
+            assert_eq!(plain.free_text, "hours", "{text}");
+            assert_eq!(plan.filters[0].payload, control.filters[0].payload, "{text}");
+            assert_eq!(plan.filters[1].surface, price, "{text}");
+            assert_eq!(plain.filters[1].surface, price, "{text}");
+        }
     }
 }

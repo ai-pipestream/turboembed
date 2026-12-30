@@ -179,55 +179,53 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && inventory_status(&rest[noun.len()..])
+        && !financial_noun(&rest[noun.len()..])
 }
 
-/// "In stock" ends a count before punctuation, a location, an
-/// availability qualifier or a new clause. In "stock dividends" and
-/// "inventory carrying costs", stock and inventory modify a noun.
-#[rustfmt::skip]
-fn inventory_status(tail: &str) -> bool {
-    let Some(after) = same_paragraph(tail) else { return true };
-    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    word.is_empty() || crate::lang_model::with_lowercase(word, |w| {
-        (ends_description(w) && !financial_noun(after))
-            || crate::lang_model::is_en_time_trigger(w)
-            || matches!(w, "now" | "right" | "currently" | "available" | "remaining" | "left"
-                | "online" | "today" | "locally" | "ready" | "nearby" | "free" | "shipping"
-                | "delivery" | "nationwide" | "worldwide" | "only" | "immediately")
-    })
-}
-
-/// A planner may contain a year's daily entries, but daily payments
-/// refer to money. Check the head noun through financial modifiers.
+/// An availability note can end with a place or shipping details.
+/// Look for a financial phrase within the same clause, e.g. inventory
+/// carrying costs, stock dividends or daily loan payments.
 #[rustfmt::skip]
 fn financial_noun(mut tail: &str) -> bool {
+    let mut financial = false;
     while let Some(after) = same_paragraph(tail) {
         let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
         if word.is_empty() {
             break;
         }
-        let financial = crate::lang_model::with_lowercase(word, |w| {
-            matches!(w, "cash" | "taxes" | "losses" | "loss")
+        let money = crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties")
+                || (w == "write" && after[word.len()..].strip_prefix(['-', ' '])
+                    .is_some_and(|s| s.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("off"))))
                 || matches!(w.strip_suffix('s').unwrap_or(w),
                     "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
                     | "valuation" | "investment" | "gain" | "price" | "value" | "cost" | "tax"
                     | "payment" | "expense" | "wage" | "income" | "revenue" | "sale" | "earning"
                     | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget"
-                    | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment")
+                    | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment"
+                    | "buyback" | "grant" | "split" | "portfolio" | "future" | "fund" | "compensation"
+                    | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall")
         });
-        if financial {
-            return true;
+        // "Budget" describes the pages in "daily budget pages".
+        // Follow a compound until its head or a new clause, including
+        // hyphenated modifiers such as "credit-card".
+        if crate::lang_model::with_lowercase(word, |w| matches!(w,
+            "entry" | "entries" | "page" | "pages" | "sheet" | "sheets" | "prompt" | "prompts"
+            | "log" | "logs" | "tracker" | "trackers" | "templates" | "slots" | "worksheets")) {
+            return false;
         }
-        if crate::lang_model::with_lowercase(word, |w| ends_description(w) || (w.ends_with('s') && !w.ends_with("ss"))) {
+        financial |= money;
+        if crate::lang_model::with_lowercase(word, ends_description) {
             break;
         }
         tail = &after[word.len()..];
-        if !tail.starts_with(char::is_whitespace) {
+        if let Some(next) = tail.strip_prefix(turbo_unicode::props::dash) {
+            tail = next;
+        } else if !tail.starts_with(char::is_whitespace) {
             break;
         }
     }
-    false
+    financial
 }
 
 /// A unit after a numeric count can precede a price. A lone
@@ -308,11 +306,28 @@ pub(super) fn count_after_price(before: &str, right: &str) -> bool {
 pub(super) fn can_close_price(head: &str) -> bool {
     let mut words = head.split_whitespace().rev();
     let owner = words.next().unwrap_or_default().trim_end_matches([':', '.', ',']);
-    // The day and optional comma in "July 4, 2026" can intervene.
-    if owner.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
-        && words.next().is_some_and(|w| crate::lang_model::is_en_time_trigger(w.trim_end_matches('.')))
-    {
+    let previous = words.next().unwrap_or_default().trim_end_matches('.');
+    // Both "July 4, 2026" and "July 4th, 2026" end with the year.
+    let day = owner.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    if day.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n)) && crate::lang_model::is_en_time_trigger(previous) {
         return false;
+    }
+    // "Up to" and "priced at" govern amounts. A temporal range such
+    // as "from 2025 to 2026" still owns both years.
+    if owner.eq_ignore_ascii_case("to") && previous.eq_ignore_ascii_case("up")
+        || owner.eq_ignore_ascii_case("at")
+            && crate::lang_model::with_lowercase(previous, |w| {
+                price_subject(w)
+                    || matches!(
+                        w,
+                        "priced" | "price" | "listed" | "valued" | "starting" | "starts" | "sold" | "offered"
+                    )
+            })
+        || owner.eq_ignore_ascii_case("from")
+            && !previous.is_empty()
+            && !crate::lang_model::is_en_time_trigger(previous)
+    {
+        return true;
     }
     !head.ends_with(['/', ':', '-'])
         && !super::count_before(head)
