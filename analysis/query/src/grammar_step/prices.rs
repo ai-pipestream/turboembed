@@ -144,16 +144,23 @@ fn counted_by_word(mut tail: &str) -> bool {
             if !qualified {
                 return !price_context(word);
             }
-            // Once a price term has started, look for evidence of
-            // a count. "Shipping not included" and "shipping extra"
-            // qualify the price. "Shipping boxes" counts the boxes.
-            return crate::lang_model::with_lowercase(word, |w| {
-                turbo_grammar::lang::english_measure(w)
-                    || (w.ends_with('s')
-                        && !w.ends_with("ss")
-                        && !matches!(w, "overseas" | "always")
-                        && !price_context(word))
-            });
+            // A compound such as "prepaid SIM cards" can put
+            // several words between the modifier and the plural.
+            // Stop at the first new clause, e.g. "delivery in 3 days".
+            if crate::lang_model::with_lowercase(word, turbo_grammar::lang::english_measure) {
+                return true;
+            }
+            if price_clause(word) {
+                return false;
+            }
+            if crate::lang_model::with_lowercase(word, |w| {
+                w.ends_with('s')
+                    && !w.ends_with("ss")
+                    && !matches!(w, "overseas" | "always")
+                    && !super::WORDS[super::ENGLISH].is_unit(w)
+            }) {
+                return true;
+            }
         }
         qualified = true;
         tail = &after[word.len()..];
@@ -164,13 +171,17 @@ fn counted_by_word(mut tail: &str) -> bool {
     false
 }
 
-/// A price can take a currency, a payment term or a link to the next clause.
-#[rustfmt::skip]
+/// Right beside a numeral the grammar can read a currency adjective
+/// such as "US". Inside "prepaid US SIM cards" it modifies the product.
 fn price_context(word: &str) -> bool {
+    super::WORDS[super::ENGLISH].is_unit(word) || price_clause(word)
+}
+
+#[rustfmt::skip]
+fn price_clause(word: &str) -> bool {
     crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
         || crate::lang_model::with_lowercase(word, |w| {
-            super::WORDS[super::ENGLISH].is_unit(w)
-                || matches!(w,
+            matches!(w,
                     "plus" | "including" | "excluding" | "inclusive" | "exclusive" | "included" | "excluded"
                     | "with" | "without" | "tax" | "taxes" | "vat" | "net" | "gross" | "cash" | "total"
                     | "budget" | "price" | "priced" | "cost" | "costs" | "paid" | "rent" | "just" | "only"
@@ -486,9 +497,28 @@ fn separate_count(text: &str, span: Span) -> bool {
         if link.eq_ignore_ascii_case("for") {
             return singular == "table";
         }
-        // "in case of loss" is a condition, "a case of 12" is a count.
-        if singular == "case" && previous_word(before_owner).is_some_and(|(_, w)| w.eq_ignore_ascii_case("in")) {
-            return false;
+        // A conditional has a complement after the amount ("in
+        // cases of 1 200$ loss"). A packaging count can stand alone
+        // or precede a new clause ("sold in cases of 12 300$ each").
+        if singular == "case"
+            && let Some((before_in, prep)) = previous_word(before_owner)
+            && prep.eq_ignore_ascii_case("in")
+        {
+            if name == "cases"
+                && link.eq_ignore_ascii_case("of")
+                && previous_word(before_in).is_some_and(|(_, verb)| {
+                    crate::lang_model::with_lowercase(verb, |w| {
+                        matches!(w, "sold" | "shipped" | "packed" | "packaged" | "supplied" | "delivered")
+                    })
+                })
+            {
+                return true;
+            }
+            let after = same_paragraph(&text[span.end as usize..]).unwrap_or_default();
+            let complement = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+            if name == "case" || (!complement.is_empty() && !price_context(complement)) {
+                return false;
+            }
         }
         link.eq_ignore_ascii_case("of")
             && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch")
