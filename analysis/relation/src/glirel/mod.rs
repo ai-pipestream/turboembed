@@ -28,7 +28,7 @@ use serde_json::Value;
 use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SUBDIR, PackageManifest, digest};
 use turbo::safetensors::File;
 use turbo::sentencepiece::SentencePiece;
-use turbo::status::{Error, invalid};
+use turbo::status::{Error, UNSUPPORTED_OPTION, invalid};
 use turbo_analysis::{ModelRef, Span};
 
 use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates, EverySession};
@@ -36,6 +36,20 @@ use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::Heads;
 use prompt::{Prompt, Specials};
 use words::Word;
+
+/// Whether the heads may read an encoder on `backend`. On the NPU about one
+/// token row in a thousand of this encoder amplifies the F16 rounding past
+/// the limits GLiNER's rows are held to (docs/npu.md), so no compiled encoder
+/// is served there, whatever the package carries.
+fn reads_from(backend: &str) -> Result<(), Error> {
+    if backend != "npu" {
+        return Ok(());
+    }
+    Err(Error::new(
+        UNSUPPORTED_OPTION,
+        "GLiREL: its encoder misses the accuracy limits on the npu backend; use cpu, cuda, levelzero or metal",
+    ))
+}
 
 /// One encoder pass and the heads that do not depend on the entities.
 pub struct Pass<'a> {
@@ -95,6 +109,7 @@ impl GlirelRelations {
             package.join(CORE_BUNDLE_SUBDIR).join("spm.model")
         };
         let encoder = DebertaEncoder::open_package_on(package, options)?;
+        encoder.execution().map_or(Ok(()), |e| reads_from(&e.backend))?;
         Self::load_with(encoder, package, &spm).map_err(invalid)
     }
 
@@ -154,6 +169,7 @@ impl GlirelRelations {
         max_words: usize,
     ) -> Result<Self, String> {
         let encoder = encoder.into();
+        encoder.execution().map_or(Ok(()), |e| reads_from(&e.backend)).map_err(|e| e.message)?;
         let v = encoder.config().vocabulary as u32;
         if [specials.cls, specials.sep, specials.rel].iter().any(|&t| t >= v) {
             return Err("a GLiREL special token outside the encoder vocabulary".into());
