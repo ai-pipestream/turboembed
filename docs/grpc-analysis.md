@@ -1447,7 +1447,13 @@ under annotator `turbo:pipestream-seed`:
 - `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
   bounding boxes (converting bottom-left coordinates against the declared
   positive page height, unioning same-page multi-entry boxes, and projecting
-  disjoint `charspan` sub-ranges) in non-overlapping text order.
+  disjoint `charspan` sub-ranges) in non-overlapping text order. A
+  `charspan` counts code points in the item's `text`. Only when `orig` is
+  `text` with a prefix in front (a list marker) does it count in `orig`,
+  and it is moved onto `text`. When the producer changed the text inside
+  the item (a word hyphenated across a line or page break joined in `text`
+  and kept as read in `orig`), the `charspan` is taken as counting in
+  `text`, and one that reaches past the end of `text` is refused.
 - `turbo:key-value-pairs`: key/value spans extracted from key-value and
   form graphs, form fields, and paired field headings and values.
 - `turbo:boilerplate`: header, footer, navigation, and template flags
