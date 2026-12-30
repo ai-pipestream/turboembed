@@ -1289,8 +1289,9 @@ with other settings on one server (`addDemo`).
 
 CI runs both ways in parallel in the `pages` matrix (.github/workflows/ci.yml).
 After `proto` checks the generated code, bundle and offline replay, the demo
-and workbench each run the full suite on a separate runner. Both must pass.
-On a pull request
+and workbench each run the full suite, dealt over three runners. All six must
+pass. `TURBO_E2E_SHARD=2/3` runs the second of three parts here too; every
+test file is in one part. On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
 test bundles, the recipes of the lessons' models (potion-base-8M and
