@@ -108,8 +108,10 @@ the sentences and tokens and writes the cut points inside each sentence
 budget at its clause punctuation first and between tokens where a
 clause is still too long. The pieces are ordinary chunks with
 `cut_reason` `clause`, none over the budget, and a cut does not fall
-inside a token. No profile runs the step, so the chunks of a profile
-are what they were; a request names it in `steps`.
+inside a token. A table row is not a sentence and is not cut: a row
+over the budget is still one chunk with `over_budget` set
+([tables.md](tables.md)). No profile runs the step, so the chunks of a
+profile are what they were; a request names it in `steps`.
 
 A request may specify either an explicit `steps` list or a named, versioned
 `profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
