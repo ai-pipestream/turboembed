@@ -247,3 +247,33 @@ fn store_terms_can_share_a_predicate_in_either_order() {
         assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
     }
 }
+
+#[test]
+fn a_bank_or_accounting_phrase_keeps_the_amount_in_either_order() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (a, b, verb) in [
+        ("loans", "credit", "available"),
+        ("financing", "credit", "available"),
+        ("loans", "cash", "available"),
+        ("shipping fees", "taxes", "included"),
+        ("financing fees", "taxes", "included"),
+        ("costs", "taxes", "included"),
+    ] {
+        for (first, second) in [(a, b), (b, a)] {
+            for join in ["and", "or"] {
+                for lead in ["", "the bank offers up to ", "records show "] {
+                    let text = format!("{lead}€12 500 in inventory {first} {join} {second} {verb} at 3pm");
+                    let plan = query.analyze(&text).unwrap();
+                    let plain = profile.analyze(&text).unwrap();
+                    assert_eq!(&text[plan.filters[0].value_span.range()], "€12 500", "{text}");
+                    assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
+                    assert_eq!(plan.filters[1].surface, "3pm", "{text}");
+                    assert_eq!(plain.filters[1].surface, "3pm", "{text}");
+                    assert!(!plan.free_text.contains("500"), "{text}");
+                    assert!(!plain.free_text.contains("500"), "{text}");
+                }
+            }
+        }
+    }
+}
