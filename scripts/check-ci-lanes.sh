@@ -50,6 +50,20 @@ if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or 
   echo "Missing or invalid backend selection" >&2
   exit 1
 fi
+# A selected browser matrix must complete on both servers. A skipped
+# proto job has no page decision, and is itself checked below.
+if [[ $(jq -r '.proto.result' <<< "$results") == success ]]; then
+  case $(jq -r '.proto.outputs.pages | select(type == "string")' <<< "$results") in
+    true) required+=(pages) ;;
+    false)
+      if [[ $event == schedule || $event == workflow_dispatch ]]; then
+        echo "A full run must select the browser tests" >&2
+        exit 1
+      fi
+      ;;
+    *) echo "Missing or invalid browser selection" >&2; exit 1 ;;
+  esac
+fi
 case "$event" in
   merge_group)
     required+=(proto bench-throughput gate-tests)
