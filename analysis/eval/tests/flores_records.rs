@@ -42,6 +42,17 @@ fn readme() -> String {
     read("README.md").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The README's bullet for record `file`: from its name to the next
+/// record's bullet or the image ids after the last one, so each figure is
+/// looked for in the paragraph about its own record.
+fn paragraph<'a>(text: &'a str, file: &str) -> &'a str {
+    let head = format!("- `{file}`:");
+    let start = text.find(&head).unwrap_or_else(|| panic!("README has no bullet for {file}"));
+    let rest = &text[start + head.len()..];
+    let end = [rest.find("- `language-"), rest.find("Local image ids")].into_iter().flatten().min();
+    &rest[..end.unwrap_or_else(|| panic!("the bullet for {file} has no end"))]
+}
+
 #[test]
 fn each_record_adds_up_over_its_codes() {
     for (file, gold) in RECORDS {
@@ -74,12 +85,12 @@ fn each_record_adds_up_over_its_codes() {
 
 #[test]
 fn the_readme_states_each_record_as_it_is() {
-    let text = readme();
+    let all = readme();
     for (file, _) in RECORDS {
         let r: Value = serde_json::from_str(&read(file)).unwrap();
-        assert!(text.contains(&format!("`{file}`")), "{file} is not named");
+        let text = paragraph(&all, file);
         let sha = r["gold_sha256"].as_str().unwrap();
-        assert!(text.contains(sha), "{file}: gold SHA-256 {sha} is not in the README");
+        assert!(text.contains(sha), "{file}: gold SHA-256 {sha} is not in its README bullet");
         for s in r["systems"].as_array().unwrap() {
             let l = &s["language"];
             let row = format!("{:.2} ({}", num(&l["score"]), count(&l["correct"]));
@@ -92,7 +103,8 @@ fn the_readme_states_each_record_as_it_is() {
 
 #[test]
 fn the_readme_names_the_peers_weakest_codes_on_full_texts() {
-    let text = readme();
+    let all = readme();
+    let text = paragraph(&all, RECORDS[0].0);
     let r: Value = serde_json::from_str(&read(RECORDS[0].0)).unwrap();
     for s in &r["systems"].as_array().unwrap()[..2] {
         let mut per: Vec<&Value> = s["per_language"].as_array().unwrap().iter().collect();
