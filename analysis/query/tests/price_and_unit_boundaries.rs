@@ -492,3 +492,51 @@ fn a_sign_after_a_spoken_half_can_open_a_second_price() {
         }
     }
 }
+
+#[test]
+fn the_terms_after_a_case_price_leave_the_pack_size_in_search_text() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for subject in ["beer available", "wine comes", "soda sold", "wine", ""] {
+        for terms in [
+            "including tax",
+            "including delivery",
+            "with free shipping",
+            "plus tax",
+            "per case",
+            "tax included",
+            "each",
+            "only",
+            "excluding VAT",
+            "with tax",
+            "before tax",
+            "after tax",
+            "total",
+            "on Friday",
+            "for delivery",
+            "with delivery",
+            "delivery included",
+            "cash only",
+        ] {
+            let text = format!("{subject} in cases of 12 300 USD {terms}");
+            let control = text.replace("cases", "boxes");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let base = query.analyze(&control).unwrap();
+            let other = profile.analyze(&control).unwrap();
+            assert_eq!(plan.free_text, base.free_text.replace("boxes", "cases"), "{text}");
+            assert_eq!(plain.free_text, other.free_text.replace("boxes", "cases"), "{text}");
+            assert!(plan.free_text.split_whitespace().any(|word| word == "12"), "{text}");
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else {
+                panic!("{text}")
+            };
+            assert_eq!(
+                (&text[plan.filters[0].value_span.range()], raw.currency.as_str(), *amount_f64),
+                ("300 USD", "USD", 300.0),
+                "{text}"
+            );
+            assert_eq!(plain.filters[0].surface, "300 USD", "{text}");
+            assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        }
+    }
+}

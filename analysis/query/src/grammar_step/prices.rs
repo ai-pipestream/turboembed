@@ -420,35 +420,27 @@ fn separate_count(text: &str, span: Span) -> bool {
         if link.eq_ignore_ascii_case("for") {
             return singular == "table";
         }
-        // A conditional has a complement after the amount ("in
-        // cases of 1 200$ loss"). A packaging count can stand alone
-        // or precede a new clause ("sold in cases of 12 300$ each").
+        if !link.eq_ignore_ascii_case("of") {
+            return false;
+        }
         if singular == "case"
             && let Some((before_in, prep)) = previous_word(before_owner)
             && prep.eq_ignore_ascii_case("in")
         {
-            if name == "cases"
-                && link.eq_ignore_ascii_case("of")
-                && previous_word(before_in).is_some_and(|(_, verb)| {
-                    crate::lang_model::with_lowercase(verb, |w| {
-                        matches!(w, "sold" | "shipped" | "packed" | "packaged" | "supplied" | "delivered")
-                    })
-                })
-            {
-                return true;
+            if name == "case" {
+                return false;
             }
-            let after = same_paragraph(&text[span.end as usize..]).unwrap_or_default();
-            let complement = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-            // Payment words can also modify a loss or a dispute.
-            // Only a separate clause or a unit price ends the count.
-            let separate = complement.is_empty()
-                || crate::lang_model::with_lowercase(complement, |w| {
-                    matches!(w, "each" | "apiece" | "per" | "plus" | "at" | "and" | "or")
-                });
-            return name == "cases" && link.eq_ignore_ascii_case("of") && separate;
+            let packaging = previous_word(before_in).is_some_and(|(_, verb)| {
+                crate::lang_model::with_lowercase(verb, |w| {
+                    matches!(
+                        w,
+                        "sold" | "shipped" | "packed" | "packaged" | "supplied" | "delivered" | "available" | "comes"
+                    )
+                })
+            });
+            return packaging || terms::ends_case_price(&text[span.end as usize..]);
         }
-        link.eq_ignore_ascii_case("of")
-            && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch")
+        matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch")
     })
 }
 

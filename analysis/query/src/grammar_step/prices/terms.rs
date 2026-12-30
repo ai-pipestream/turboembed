@@ -18,6 +18,8 @@ pub(super) fn counted_by_word(mut tail: &str) -> bool {
                 w,
                 "shipping"
                     | "delivery"
+                    | "overseas"
+                    | "worldwide"
                     | "available"
                     | "refundable"
                     | "nonrefundable"
@@ -76,7 +78,7 @@ fn ends_description(word: &str) -> bool {
         | "inside" | "into" | "near" | "off" | "onto" | "out" | "outside" | "throughout" | "toward"
         | "towards" | "upon" | "versus" | "within" | "without" | "unless" | "until" | "when"
         | "whenever" | "while" | "where" | "if" | "whether" | "although" | "but" | "because" | "so"
-        | "that" | "which" | "who" | "also" | "always" | "overseas" | "worldwide" | "not" | "never"
+        | "that" | "which" | "who" | "also" | "always" | "not" | "never"
         | "be" | "has" | "have" | "may" | "must" | "can" | "will" | "does" | "should"
         | "takes" | "starts" | "ends" | "arrives" | "ships" | "applies" | "requires" | "begins"
         | "includes" | "excludes" | "varies" | "depends" | "runs" | "adds" | "remains"
@@ -103,4 +105,26 @@ fn price_clause(word: &str) -> bool {
                     | "apiece" | "negotiable" | "upfront"
                     | "precio" | "售价" | "im" | "vor")
         })
+}
+
+/// "In cases of 12 300 USD including tax" prices a package. A
+/// following event ("in cases of 1 200 USD tax fraud") instead
+/// describes a condition. A payment word can start either phrase.
+pub(super) fn ends_case_price(tail: &str) -> bool {
+    let after = same_paragraph(tail).unwrap_or_default();
+    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    if word.is_empty()
+        || crate::lang_model::with_lowercase(word, ends_description)
+        || crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
+    {
+        return true;
+    }
+    if !price_context(word)
+        && !crate::lang_model::with_lowercase(word, |w| matches!(w, "shipping" | "delivery" | "shipped" | "delivered"))
+    {
+        return false;
+    }
+    let rest = same_paragraph(&after[word.len()..]).unwrap_or_default();
+    let next = rest.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    next.is_empty() || price_context(next) || crate::lang_model::with_lowercase(next, ends_description)
 }
