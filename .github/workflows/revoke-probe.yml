@@ -1,0 +1,48 @@
+name: revoke probe
+on:
+  push:
+    branches: ["claude/revoke-names-1798618360-probe"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: ${{ matrix.side }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: before, ref: aa7cee39d64e1e56722e74e8893a8f98a71bd22f }
+          - { side: after, ref: 52a9585bef8f4d048a0f66c82b71e33cb16dc8e4 }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-lint
+          save-if: false
+      - name: the two tests side by side, 2000 times
+        shell: bash
+        run: |
+          cargo test -p turbo-kserve --lib --no-run --message-format=json | jq -r 'select(.executable != null and .target.kind == ["lib"]) | .executable' | tr -d '\r' | tail -1 > exe
+          EXE="$(cygpath -u "$(cat exe)")"; echo "$EXE"
+          cd server
+          red=0
+          for i in $(seq 2000); do
+            "$EXE" --test-threads 2 a_reservation_passes_over_a_name a_record_deleted_while_held_on_windows > ../out.txt 2>&1 || { red=$((red + 1)); [ $red -le 3 ] && grep -E "FAILED|panicked|left:|right:" ../out.txt; }
+          done
+          tail -4 ../out.txt
+          echo "RESULT ${{ matrix.side }}: $red of 2000 runs failed"
+      - name: the catalog data tests and clippy
+        if: matrix.side == 'after'
+        shell: bash
+        run: |
+          cargo test -p turbo-kserve --lib catalog::data
+          cargo test -p turbo-kserve --test catalog_data
+          cargo clippy -p turbo-kserve --all-targets -- -D warnings
