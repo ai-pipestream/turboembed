@@ -255,6 +255,12 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
         ("-20$", -20.0, "3 1/2 hours ago"),
         ("２０$", 20.0, "3 1/2 hours ago"),
         ("20$", 20.0, "3 1/2 hours"),
+        ("1200$", 1200.0, "3 1/2 hours"),
+        ("1250$", 1250.0, "3 1/2 hours ago"),
+        ("-1250$", -1250.0, "3 1/2 hours ago"),
+        ("0200$", 200.0, "3 1/2 hours ago"),
+        ("2026€", 2026.0, "3 1/2 hours ago"),
+        ("1200$", 1200.0, "3½ hours ago"),
         ("20 USD", 20.0, "3 1/2 hours ago"),
         ("$20", 20.0, "3 1/2 hours ago"),
         ("$ 3", 3.0, "1/2 hours ago"),
@@ -379,5 +385,43 @@ fn a_percentage_stays_separate_when_the_query_uses_the_grammar() {
         assert_eq!(plain.filters[2].surface, "15%", "{text}");
         assert_eq!(plan.filters[2].payload, pct.filters[0].payload, "{text}");
         assert_eq!(plain.filters[2].kind, plain_pct.filters[0].kind, "{text}");
+    }
+}
+
+#[test]
+fn a_spaced_price_before_a_clock_can_still_leave_a_date() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (text, tail, free) in [("9$ 40 3/4 at 3pm", "3/4 at 3pm", "9"), ("9$ 40 1/2 at 3pm", "3pm", "9 1 2")] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.free_text, free, "{text}");
+        assert_eq!(plain.free_text, free, "{text}");
+        assert_eq!(plan.filters[0].surface, "$ 40", "{text}");
+        assert_eq!(plain.filters[0].surface, "$ 40", "{text}");
+        assert_eq!(plan.filters[1].surface, tail, "{text}");
+        assert_eq!(plain.filters[1].surface, tail, "{text}");
+        assert_eq!(plan.filters[1].payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
+        assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
+    }
+}
+
+#[test]
+fn a_spaced_group_before_a_price_sign_leaves_the_mixed_duration_intact() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    let tail = "3 1/2 hours";
+    for head in ["1 234$", "20 000$"] {
+        let text = format!("{head} {tail}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let time = plan.filters.last().unwrap();
+        let simple = plain.filters.last().unwrap();
+        assert_eq!(time.surface, tail, "{text}");
+        assert_eq!(simple.surface, tail, "{text}");
+        assert_eq!(time.payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
+        assert_eq!(simple.kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
     }
 }

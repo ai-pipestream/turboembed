@@ -95,8 +95,13 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
     is_amount(src, start, end)
-        && !is_year(token)
-        && !hhmm
+        // "1200$" alone may be a year. Before a separate mixed
+        // duration the money reader takes 1200 as the price.
+        && ((!is_year(token) && !hhmm)
+            || src[end..].strip_prefix(is_price_sign).is_some_and(|after| {
+                let tail = after.trim_start();
+                super::is_space(&after[..after.len() - tail.len()]) && mixed_length(src, src.len() - tail.len())
+            }))
         && !before.ends_with(['/', ':'])
         // A leading minus can open a price. A date or range dash cannot.
         && (!before.ends_with('-') || turbo_numeric::scan::sign_boundary_before(src, start - 1))
@@ -130,17 +135,45 @@ fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
     if price_prefix(src, head.len()).is_none() || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at]) {
         return false;
     }
-    // In "20$ 3 1/2 hours" the sign already prices 20. The 3
-    // starts the duration, unlike the 3 in "$ 3 1/2 hours".
-    if head.len() < at
-        && let Some(left) = head.strip_suffix(is_price_sign)
-        && left.ends_with(digit)
-        && plain_amount(left, number_start(left, left.len()), left.len())
+    let value = src[at..end].replace(' ', "\u{202f}");
+    is_amount(&value, 0, value.len())
+}
+
+/// A mixed length needs the integer and the fraction, as in
+/// "3 1/2 hours" or "3½ hours". A date like "3/4 at 3pm" has no unit.
+fn mixed_length(src: &str, start: usize) -> bool {
+    let rest = &src[start..];
+    let after = rest.trim_start_matches(digit);
+    let part = after.trim_start();
+    if after.len() == rest.len() || turbo_grammar::engine::paragraph_break_in(&after[..after.len() - part.len()]) {
+        return false;
+    }
+    let unit = if let Some(after_glyph) = part.strip_prefix(super::is_vulgar) {
+        after_glyph
+    } else if part.len() < after.len()
+        && let Some(pair) = proper_fraction(src, src.len() - part.len())
+    {
+        &src[pair.end..]
+    } else {
+        return false;
+    };
+    let tail = unit.trim_start();
+    let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    !word.is_empty()
+        && !turbo_grammar::engine::paragraph_break_in(&unit[..unit.len() - tail.len()])
+        && crate::lang_model::with_lowercase(word, super::is_unit_start)
+}
+
+/// In "1200$ 3 1/2 hours" the sign closes 1200, while in "$ 3
+/// 1/2 hours" it prices 3. Only the first has a mixed duration.
+fn prices_mixed_count(src: &str, end: usize) -> bool {
+    let at = number_start(src, end);
+    let head = src[..at].trim_end();
+    if head.len() < at && head.strip_suffix(is_price_sign).is_some_and(|s| s.ends_with(digit)) && mixed_length(src, at)
     {
         return false;
     }
-    let value = src[at..end].replace(' ', "\u{202f}");
-    is_amount(&value, 0, value.len())
+    price_before_pair(src, at, end)
 }
 
 /// Whether a price sign stands immediately before `start` or
@@ -153,7 +186,7 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (src[end..].starts_with(char::is_whitespace)
             && (src[end..].trim_start().starts_with(super::is_vulgar)
                 || proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some())
-            && price_before_pair(src, number_start(src, end), end))
+            && prices_mixed_count(src, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
