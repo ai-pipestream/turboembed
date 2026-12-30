@@ -509,6 +509,11 @@ impl EnglishUnits {
 
     /// Whether a quantity stands in its context.
     fn stands(&self, value: Dec, unit: Unit, ctx: &Ctx<'_>) -> bool {
+        // A closing sign cannot open another amount in the next paragraph.
+        // Reject the crossing match before it can displace either price.
+        if matches!(unit, Unit::Currency(_)) && ctx.has_paragraph_break() {
+            return false;
+        }
         let (first, last) = (ctx.start, ctx.end - 1);
         // Not part of a code: `SCP-173 m`, `scp2-173m`, `24703 L-202`. A
         // comparison word before the hyphen names no code: `over-5 kg`.

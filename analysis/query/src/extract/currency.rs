@@ -30,6 +30,11 @@ pub(crate) fn word_end(src: &str, end: usize) -> bool {
 pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
     use turbo_numeric::scan::{boundary_after, boundary_before};
     let raw = &src[span.range()];
+    // The cursor may borrow the closing sign from the previous
+    // paragraph even when the grammar has kept the prices apart.
+    if turbo_grammar::engine::paragraph_break_in(raw) {
+        return true;
+    }
     // A separate reading of "50 cents" must not survive when the
     // original price was folded and "cents_1" names an identifier.
     if grammar && !word_end(src, span.end as usize) {

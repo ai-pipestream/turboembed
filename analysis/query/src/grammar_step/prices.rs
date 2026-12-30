@@ -203,48 +203,58 @@ fn currency_mark(text: &str) -> bool {
         || text.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
 }
 
+/// Whitespace connects amounts only within a paragraph.
+fn same_paragraph(tail: &str) -> Option<&str> {
+    let text = tail.trim_start();
+    (!turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - text.len()])).then_some(text)
+}
+
 /// The next price can open with a sign or a code, or close with one
 /// after any number of groups. Use the same boundary when separating
 /// the amounts and when deciding whether to keep the first one.
 fn next_price(tail: &str) -> bool {
-    let text = tail.trim_start();
-    if turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - text.len()]) {
-        return false;
-    }
+    let Some(text) = same_paragraph(tail) else { return false };
     if text.starts_with(digit) {
         let mut rest = after_number(text);
         while let Some(next) = rest.strip_prefix(' ').and_then(group_tail) {
             rest = next;
         }
-        return currency_mark(rest.trim_start());
+        return same_paragraph(rest).is_some_and(currency_mark);
     }
-    if let Some((size, _)) = turbo_numeric::money::dollar_prefix(text) {
-        return text[size..].trim_start().starts_with(digit);
-    }
-    if let Some(rest) = text.strip_prefix(crate::extract::is_price_sign) {
-        return rest.trim_start().starts_with(digit);
-    }
-    text.get(..3).is_some_and(turbo_grammar::lang::english_currency_prefix) && text[3..].trim_start().starts_with(digit)
+    let rest = if let Some((size, _)) = turbo_numeric::money::dollar_prefix(text) {
+        &text[size..]
+    } else if let Some(rest) = text.strip_prefix(crate::extract::is_price_sign) {
+        rest
+    } else if text.get(..3).is_some_and(turbo_grammar::lang::english_currency_prefix) {
+        &text[3..]
+    } else {
+        return false;
+    };
+    same_paragraph(rest).is_some_and(|s| s.starts_with(digit))
 }
 
 /// Prevent the lexer from grouping a price with the next measurement
-/// or using one trailing sign twice. Replace only the separating ASCII
-/// space, keeping all offsets in the original query.
+/// or using one trailing sign twice. Keep the byte width of the
+/// separating whitespace so spans refer to the original query.
 pub(super) fn separate_counts(text: &str) -> Option<String> {
     use crate::extract::is_price_sign;
     let mut separated = None;
-    for (at, _) in text.match_indices(' ') {
+    for (at, gap) in text.match_indices(char::is_whitespace) {
         let left = &text[..at];
-        let right = &text[at + 1..];
+        let right = &text[at + gap.len()..];
         if !right.starts_with(digit) {
             continue;
         }
-        let measure = left.ends_with(digit) && measurement_group(right) && {
+        let measure = gap == " " && left.ends_with(digit) && measurement_group(right) && {
             let mark = left[..crate::extract::number_start(left, at)].trim_end();
             mark.ends_with(is_price_sign)
                 || reversed_dollar(text, mark)
                 || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix)
         };
+        let left = left.trim_end();
+        if turbo_grammar::engine::paragraph_break_in(&text[left.len()..at + gap.len()]) {
+            continue;
+        }
         let closing = left.strip_suffix(is_price_sign).or_else(|| {
             let (before, code) = left.split_at_checked(left.len().checked_sub(3)?)?;
             iso_code(code).then_some(before)
@@ -257,7 +267,8 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
             next_price(right) || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
         });
         if measure || prices {
-            separated.get_or_insert_with(|| text.to_owned()).replace_range(at..at + 1, ";");
+            let separator = &";   "[..gap.len()];
+            separated.get_or_insert_with(|| text.to_owned()).replace_range(at..at + gap.len(), separator);
         }
     }
     separated
@@ -409,7 +420,10 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
     let head = &text[..span.start as usize];
-    if rest.len() == raw.len() || turbo_grammar::lang::price_position(head) {
+    if rest.len() == raw.len()
+        || turbo_grammar::engine::paragraph_break_in(&head[head.trim_end().len()..])
+        || turbo_grammar::lang::price_position(head)
+    {
         return Suffix::Keep;
     }
     let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return Suffix::Keep };
@@ -425,7 +439,10 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     let link = words.next().unwrap_or_default();
     let owner = words.next().unwrap_or_default();
     let counted = crate::lang_model::with_lowercase(owner, |name| {
-        let singular = name.strip_suffix('s').unwrap_or(name);
+        let singular = match name {
+            "boxes" | "batches" => &name[..name.len() - 2],
+            _ => name.strip_suffix('s').unwrap_or(name),
+        };
         (link.eq_ignore_ascii_case("of")
             && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch"))
             || (link.eq_ignore_ascii_case("for") && matches!(singular, "table" | "room" | "booking" | "ticket"))
@@ -436,11 +453,12 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     // Repeated thousands groups or consecutive marked prices supply
     // their own evidence even without a comparison word.
-    let next = text[span.end as usize..].trim_start();
-    let another_price = next_price(next)
-        || next
-            .split_once(char::is_whitespace)
-            .is_some_and(|(link, price)| link.eq_ignore_ascii_case("or") && next_price(price));
+    let another_price = same_paragraph(&text[span.end as usize..]).is_some_and(|next| {
+        next_price(next)
+            || (next.get(..2).is_some_and(|link| link.eq_ignore_ascii_case("or"))
+                && next[2..].starts_with(char::is_whitespace)
+                && next_price(&next[2..]))
+    });
     if word.is_empty()
         || repeated
         || rest[..rest.len() - tail.len()].contains(['.', ','])

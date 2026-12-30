@@ -532,3 +532,15 @@ fn a_mixed_measurement_after_a_closed_price_keeps_its_integer() {
         ("20€ 3 1/2 kg", &[("20€", 20.0), ("3 1/2 kg", 3.5)]),
     ]);
 }
+
+#[test]
+fn money_stays_in_its_paragraph() {
+    check_en_units(&[
+        ("20$\n\n3 400€", &[("20$", 20.0), ("3 400€", 3400.0)]),
+        ("20 USD\r\n\r\n3 400 EUR", &[("20 USD", 20.0), ("3 400 EUR", 3400.0)]),
+        ("20$\u{2029}3 400€", &[("20$", 20.0), ("3 400€", 3400.0)]),
+        ("999\n\n$", &[]),
+        ("USD\n\n3", &[]),
+        ("USD\n3", &[("USD\n3", 3.0)]),
+    ]);
+}

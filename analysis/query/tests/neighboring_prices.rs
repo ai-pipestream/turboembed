@@ -331,3 +331,75 @@ fn consecutive_prices_keep_their_own_signs_codes_and_groups() {
         }
     }
 }
+
+#[test]
+fn another_paragraph_cannot_supply_a_price_or_its_sign() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for gap in ["\n\n", "\r\n\r\n", "\u{2029}", "\n\nor ", " or\n\n", " or \n\n"] {
+        for second in ["€3 400", "3 400€", "EUR 3 400", "3 400 EUR"] {
+            let text = format!("laptop 1 200${gap}{second}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), 1, "{text:?}");
+            assert_eq!(plan.filters[0].surface, second, "{text:?}");
+            assert_eq!(plain.filters[0].surface, second, "{text:?}");
+            assert_eq!(plan.filters[0].payload, query.analyze(second).unwrap().filters[0].payload);
+            assert_eq!(plain.filters[0].kind, profile.analyze(second).unwrap().filters[0].kind);
+            assert_eq!(plan.free_text, "laptop 1 200");
+            assert_eq!(plain.free_text, "laptop 1 200");
+
+            let text = format!("iphone 15 999${gap}{second}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters.len(), 2, "{text:?}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), 2, "{text:?}");
+            for (i, price) in ["999$", second].into_iter().enumerate() {
+                assert_eq!(plan.filters[i].surface, price, "{text:?}");
+                assert_eq!(plain.filters[i].surface, price, "{text:?}");
+                let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[i].payload else {
+                    panic!("{text:?}")
+                };
+                let expected = if i == 0 { ("USD", 999.0) } else { ("EUR", 3400.0) };
+                assert_eq!((raw.currency.as_str(), *amount_f64), expected, "{text:?}");
+                assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()), "{text:?}");
+            }
+            assert_eq!(plan.free_text, "iphone 15");
+            assert_eq!(plain.free_text, "iphone 15");
+        }
+    }
+    for gap in [" ", "\n", "\t", "\u{a0}", "\u{202f}", " or "] {
+        let text = format!("hotels 1 200${gap}3 400€");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text:?}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), 2, "{text:?}");
+        for (i, price) in ["1 200$", "3 400€"].into_iter().enumerate() {
+            assert_eq!(plan.filters[i].surface, price, "{text:?}");
+            assert_eq!(plain.filters[i].surface, price, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn singular_and_plural_containers_leave_the_count_in_text() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for item in [
+        "pack", "packs", "set", "sets", "group", "groups", "box", "boxes", "case", "cases", "bundle", "bundles", "lot",
+        "lots", "batch", "batches",
+    ] {
+        for price in ["300$", "300 USD"] {
+            for tail in ["", " at 3pm", " and €1 234"] {
+                let text = format!("{item} of 12 {price}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.filters[0].surface, price, "{text}");
+                assert_eq!(plain.filters[0].surface, price, "{text}");
+                assert_eq!(plan.free_text, format!("{item} 12"));
+                assert_eq!(plain.free_text, plan.free_text);
+            }
+        }
+    }
+}

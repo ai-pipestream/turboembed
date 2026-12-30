@@ -119,8 +119,13 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// counted as cents. The percent guard removes one more per repeat:
 /// the $50 at the end of near-multi-character-symbols.txt took
 /// the 5 from near-percent.txt as cents (46725 - 3 * 7 = 46704).
+/// Keeping money in its paragraph adds one mention per repeat.
+/// The end of notation-eu-decimal-comma.txt and the start of
+/// notation-eu.txt yield `1.250,5 CHF` and `1.234,56 EUR` separately
+/// where `CHF` used to take the next paragraph's number (11249 + 7).
+/// The chart still contains the same nodes.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32459, 46704, 1372];
+const GRAMMAR_UNITS: [u64; 5] = [11256, 31283, 32459, 46704, 1372];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]
