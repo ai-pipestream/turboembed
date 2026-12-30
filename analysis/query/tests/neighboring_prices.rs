@@ -176,6 +176,8 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
         ("tv 55 499$", "499$", 499.0, "tv 55"),
         ("xbox 360 199$", "199$", 199.0, "xbox 360"),
         ("iphone 15 999$", "999$", 999.0, "iphone 15"),
+        ("pack of 12 300$", "300$", 300.0, "pack 12"),
+        ("table for 6 250€", "250€", 250.0, "table 6"),
     ] {
         for suffix in ["", " at 3pm", " and €1 234"] {
             let text = format!("{base}{suffix}");
@@ -198,9 +200,7 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
 fn an_ambiguous_suffix_price_stays_available_for_text_search() {
     let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
-    for (base, free) in
-        [("laptop 1 200$", "laptop 1 200"), ("pack of 12 300$", "pack 12 300"), ("table for 6 250€", "table 6 250")]
-    {
+    for (base, free) in [("laptop 1 200$", "laptop 1 200"), ("laptop 1 200€", "laptop 1 200")] {
         for suffix in ["", " at 3pm", " and €1 234"] {
             let text = format!("{base}{suffix}");
             let plan = query.analyze(&text).unwrap();
@@ -216,4 +216,67 @@ fn an_ambiguous_suffix_price_stays_available_for_text_search() {
             }
         }
     }
+}
+
+#[test]
+fn calendar_and_price_qualifiers_keep_the_complete_group() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let check = |text: &str, amounts: &[f64]| {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let prices = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Money { amount_f64, .. } => Some(*amount_f64),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let other = plain
+            .filters
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FilterKind::Money(m) => Some(m.decimal_text.parse::<f64>().unwrap()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(prices, amounts, "{text}");
+        assert_eq!(other, amounts, "{text}");
+    };
+    for tail in [
+        "on July 4 at 3pm",
+        "on 12/25",
+        "until Friday",
+        "before noon",
+        "after noon",
+        "since 2020",
+        "tax included at 3pm",
+        "before tax at 3pm",
+        "after tax at 3pm",
+        "with tax",
+        "without tax",
+        "each at 3pm",
+        "only at 3pm",
+        "inclusive",
+    ] {
+        check(&format!("under €12 500 {tail}"), &[12500.0]);
+        check(&format!("under $12 500.00 {tail}"), &[12500.0]);
+        check(&format!("between $10 000 and $12 500 {tail}"), &[10000.0, 12500.0]);
+    }
+    for head in ["total", "minimum", "maximum", "laptop priced at", "costs", "exactly", "500 kg", "16 GB", "3 hours"] {
+        check(&format!("{head} 1 234 € at 3pm"), &[1234.0]);
+        check(&format!("{head} 1 234$ at noon"), &[1234.0]);
+    }
+    for head in ["paid", "rent", "for", "just", "only", "about", "around", "price of the", "售价", "precio", "vor"] {
+        check(&format!("{head} 1 200€"), &[1200.0]);
+    }
+    check("€12 500 im Dezember", &[12500.0]);
+    check("house 1 200 000$", &[1200000.0]);
+    check("house 1 200 000 USD", &[1200000.0]);
+    check("1 200 EUR 3 400 EUR", &[1200.0, 3400.0]);
+    check("1 200 USD 3 400 USD", &[1200.0, 3400.0]);
+    check("hotels 1 200€ 3 400€ per night", &[1200.0, 3400.0]);
 }

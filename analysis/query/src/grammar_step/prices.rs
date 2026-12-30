@@ -119,28 +119,23 @@ fn counted_by_word(tail: &str) -> bool {
         after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
     !word.is_empty()
         && !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - after.len()])
-        && !crate::lang_model::is_en_time_trigger(word)
-        && !crate::lang_model::with_lowercase(word, |w| {
+        && !price_context(word)
+}
+
+/// The same quantity, comparison and calendar cues can precede or
+/// follow a price. Recognize the adjoining clause before treating its
+/// first word as something the digits might count.
+#[rustfmt::skip]
+fn price_context(word: &str) -> bool {
+    crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
+        || crate::lang_model::with_lowercase(word, |w| {
             super::WORDS[super::ENGLISH].is_unit(w)
-                || matches!(
-                    w,
-                    "or" | "plus"
-                        | "including"
-                        | "excluding"
-                        | "at"
-                        | "for"
-                        | "from"
-                        | "to"
-                        | "by"
-                        | "cash"
-                        | "total"
-                        | "max"
-                        | "minimum"
-                        | "maximum"
-                        | "budget"
-                        | "price"
-                        | "per"
-                )
+                || matches!(w,
+                    "plus" | "including" | "excluding" | "inclusive" | "exclusive" | "included" | "excluded"
+                    | "with" | "without" | "tax" | "taxes" | "vat" | "net" | "gross" | "cash" | "total"
+                    | "budget" | "price" | "priced" | "cost" | "costs" | "paid" | "rent" | "just" | "only"
+                    | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
+                    | "precio" | "售价" | "im" | "vor")
         })
 }
 
@@ -387,6 +382,7 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
         return Suffix::Keep;
     }
     let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return Suffix::Keep };
+    let repeated = tail.strip_prefix(' ').and_then(group_tail).is_some();
     while let Some(next) = tail.strip_prefix(' ').and_then(group_tail) {
         tail = next;
     }
@@ -396,13 +392,29 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     {
         return Suffix::Keep;
     }
-    if count_before(head) {
+    let mut words = head.split_whitespace().rev();
+    let link = words.next().unwrap_or_default();
+    let owner = words.next().unwrap_or_default();
+    if count_before(head)
+        || (link.eq_ignore_ascii_case("of") && owner.eq_ignore_ascii_case("pack"))
+        || (link.eq_ignore_ascii_case("for") && owner.eq_ignore_ascii_case("table"))
+    {
         return Suffix::Separate;
     }
     let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    // Repeated thousands groups or consecutive marked prices supply
+    // their own evidence even without a comparison word.
+    let next = text[span.end as usize..].trim_start();
+    let another_price = next.starts_with(digit)
+        && after_number(next)
+            .strip_prefix(' ')
+            .and_then(group_tail)
+            .is_some_and(|s| s.trim_start().starts_with(crate::extract::is_price_sign));
     if word.is_empty()
+        || repeated
+        || another_price
         || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
-        || crate::lang_model::with_lowercase(word, |w| matches!(w, "and" | "or" | "was" | "now" | "is" | "to" | "from"))
+        || price_context(word)
     {
         return Suffix::Keep;
     }
