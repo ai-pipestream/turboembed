@@ -26,6 +26,22 @@ pub struct Options {
     pub script: Option<String>,
 }
 
+impl Options {
+    /// The portable index uses ./ and each lesson starts in its own
+    /// directory. Apply the same base to Markdown and page navigation.
+    pub(crate) fn for_lesson(&self, path: &str) -> std::borrow::Cow<'_, Self> {
+        if self.base != "./" {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut local = self.clone();
+        local.base = "../".repeat(path.split('/').count());
+        if let Some(script) = self.script.as_deref().and_then(|s| s.strip_prefix("./")) {
+            local.script = Some(format!("{}{script}", local.base));
+        }
+        std::borrow::Cow::Owned(local)
+    }
+}
+
 impl Default for Options {
     fn default() -> Options {
         Options {

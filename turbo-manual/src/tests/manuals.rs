@@ -495,3 +495,23 @@ fn export_checks_the_destination_even_for_an_edited_manual() {
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
     std::fs::remove_dir_all(parent).unwrap();
 }
+
+#[test]
+fn portable_pages_link_to_files_from_each_lesson() {
+    let options = Options {
+        base: "./".into(),
+        page_suffix: "/index.html".into(),
+        script: Some("./replay.js".into()),
+        ..Options::default()
+    };
+    let manual = Manual::load(&files(&sound()), &options).unwrap();
+    let index = index_page(&manual, &options);
+    assert!(index.contains("href=\"./manual.css\""));
+    assert!(index.contains("href=\"./start/first-call/index.html\""));
+    let first = lesson_page(&manual, &manual.lessons[0], &options);
+    for link in ["../../index.html", "../../manual.css", "../../text/second/index.html", "../../replay.js"] {
+        assert!(first.contains(&format!("=\"{link}\"")), "{link}: {first}");
+    }
+    assert!(!first.contains("type=\"module\""));
+    assert!(manual.lessons.iter().any(|lesson| lesson.html.contains("../../figures/cuts.svg")));
+}

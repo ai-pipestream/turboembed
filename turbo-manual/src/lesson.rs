@@ -35,6 +35,7 @@ pub struct Lesson {
 /// manual folder. Every fault found is returned.
 pub(crate) fn render(path: &str, text: &str, registry: &Registry, options: &Options) -> Result<Lesson, Vec<Fault>> {
     let header = header::parse(text)?;
+    let options = &options.for_lesson(path);
     let context = Context { path, options, registry, lines_before: header.lines };
     let (mut rendered, mut faults) = block::render(&text[header.body..], &context);
     let first = header.lines + 1;

@@ -39,7 +39,7 @@ on:
       - manual/values/currencies.md
       - demo/web/src/learn/recording.ts
       - demo/web/src/learn/replay.ts
-      - turbo-manual/src/record.rs
+      - turbo-manual/src/**
 
 permissions:
   contents: read
@@ -66,8 +66,12 @@ jobs:
           cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           demo/web/node_modules/.bin/playwright install chromium-headless-shell
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
+          cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/portable" --base ./
+          (cd "$RUNNER_TEMP/portable" && python3 -m zipfile -c ../manual.zip .)
+          python3 -m zipfile -e "$RUNNER_TEMP/manual.zip" "$RUNNER_TEMP/Unpacked manual #1"
+          node demo/web/record/check-files.mjs "$RUNNER_TEMP/Unpacked manual #1"
       - uses: actions/upload-artifact@v4
         with:
           name: manual-${{ github.sha }}
-          path: ${{ runner.temp }}/recorded
+          path: ${{ runner.temp }}/portable
           if-no-files-found: error

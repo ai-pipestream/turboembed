@@ -864,7 +864,10 @@ block shows its fallback.
 
 ## Recorded exercises
 
-Readers of the static book can replay 27 exercises without a server.
+Download the `manual-<commit>` artifact, unzip the whole folder and
+open its `index.html` in a browser. Keep the files together if you
+move it. You can read every lesson and replay 27 exercises offline.
+Links to source files and other sites still need the network.
 
 - Nine embedding calls in **Your first call**, **Embeddings and
   similarity**, **Centroids** and **Clients and integration**.
@@ -883,31 +886,32 @@ cargo run -p turbo-manual -- record --embeddings --check
 cargo run -p turbo-manual -- record --text --check
 cargo run -p turbo-manual -- record --money --check
 cargo run -p turbo-manual -- record --values --check
-cargo run -p turbo-manual -- export --recorded out --base /book/
+cargo run -p turbo-manual -- export --recorded out --base ./
 ```
 
-Serve `out` under `/book/`. Each of those buttons loads one local binary
-answer and draws it with the live lesson's code. The texts are fixed.
+Open `out/index.html`. Each Run button draws a recorded answer with
+the live lesson's code. With `--base ./`, links name the HTML files
+relative to the page and the script carries the checked answers.
+A browser opening a local file can block module scripts and requests
+for other files. The download needs neither. The texts are fixed.
 The note names the device and any model. A missing or unreadable recording
 leaves the static example visible. The other exercises keep their
 figures. For other inputs, run `turbo-kserve --learn` and open
 [the live lessons](http://127.0.0.1:8080/learn/).
 
 Use `export --recorded-embeddings` for just the nine embedding blocks.
-The recorded export reads the source manual and accepts a local base
-path. It uses the same pinned web packages as the workbench. After
-installing Playwright's Chromium, run the offline browser check with
-`node demo/web/record/check.mjs out` for the example above.
+The export reads the source manual and uses the same pinned web
+packages as the workbench. With Playwright's Chromium installed, run
+`node demo/web/record/check-files.mjs out` to check the local files.
+
+For a website, use `--base /book/` in place of `--base ./` and serve
+the folder under `/book/`. Each click then loads one answer from that
+site. Run `node demo/web/record/check.mjs out` to check that version.
 
 The **manual** workflow saves this folder as an Actions artifact on
 each push to main and each release tag starting with `v`. It also runs
 on changes to the recorder on stacked branches. On a ready pull request
 into main, look for the artifact in **ci** when it tests the page.
-Download `manual-<commit>`, unpack the archive in an empty `book`
-directory and serve its parent. For example, run
-`python3 -m http.server 8000 --bind 127.0.0.1` in the parent and open
-`http://127.0.0.1:8000/book/`. The preview includes the multilingual
-ranking and centroid exercises.
 Building the archive publishes no website.
 
 ### Refresh the embedding answers
