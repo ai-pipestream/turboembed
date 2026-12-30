@@ -653,8 +653,8 @@ without a device:
 | 8.2 | OpenVINO 2026.3.1 | none: its OpenVINO renames the mark before the compiler looks |
 | 8.5 | OpenVINO 2026.5.1 | either |
 
-The 32.0.100.4778 driver reports compiler 8.1. If its build reads marks
-as the 8.1 above does, it keeps the stream in F32 only for an IR file
+The 32.0.100.4778 driver reports compiler 8.1. Its build reads marks
+as the 8.1 above does: it keeps the stream in F32 only for an IR file
 that still carries `precise`. The OpenVINO 2026.5.1 plugin rewrites the
 model before it hands it to the driver, which drops that spelling, and
 the 8.1 compiler then builds the same blob it builds for the unmarked
@@ -662,12 +662,34 @@ graph. The library sends the IR file as it is, so the older spelling
 reaches the driver.
 
 The stream exporter therefore moves the stream to rank 4,
-`[1, seq, hidden, 1]`, with the opset2 MVN the compiler imports as it
-is: the layer norms, their gain and bias, the residual adds with the
-bias of the branch they close, and the embedding mask. It marks each of
-those layers in both spellings, writing the file itself because
-OpenVINO would keep only the newer one, and leaves the attention and
-feed-forward branches in F16.
+`[1, seq, 3, 256]` for 768 units, with the opset2 MVN the compiler
+imports as it is: the layer norms, their gain and bias, the residual
+adds with the bias of the branch they close, and the embedding mask. It
+marks each of those layers in both spellings, writing the file itself
+because OpenVINO would keep only the newer one, and leaves the attention
+and feed-forward branches in F16.
+
+The rows of 256 are there for the driver's compiler. The 8.1 compiler
+builds an F32 addition whose time depends on the shape. With the stream
+as `[1, seq, 768, 1]` the 37 additions took 123 of the encoder's 159 ms.
+One addition over 256 tokens of 768 units, alone in a graph, as the
+NPU's profiler counted its time over the four processors that run it:
+
+| Units as rows by columns | Busy ms, F32 addition |
+| --- | ---: |
+| 768 by 1 | 18 |
+| 1 by 768 | 5.4 |
+| 2 by 384 | 5.2 |
+| 3 by 256 | 0.47 |
+| 8 by 96 | 0.52 |
+| 24 by 32 | 0.9 |
+| 48 by 16 | 1.4 |
+
+F32 subtraction and division are as slow as addition at 768 by 1. F32
+multiplication and MVN take the same time in every shape, and so does
+the whole encoder with the 8.5 compiler. The shape changes no row: every
+figure of the sealed cases is the same in both.
+
 It refuses a graph whose stream it cannot identify. It checks the saved
 IR on the CPU against the sealed cases, checks it again with every
 unmarked layer rounded to F16, and refuses to write an export outside the
@@ -761,14 +783,10 @@ $calibrated = (Get-FileHash .\s256-calibrated\cpu.json -Algorithm SHA256).Hash.T
 python -m bundle.reference.deberta_stream .\s256-calibrated .\s256-stream --cpu-sha256 $calibrated
 ```
 
-The calibrated export has not run on the NPU yet. The device tables
-below are of the export without that step, written by the commands
-above less the two calibration lines. What the step is known to do
-comes from the emulation, which rounds every unmarked layer to F16 on
-the CPU and came within 0.003 of the device's worst row on the exports
-that did run. Over 64 development texts that are neither calibration
-frames nor rows of the tables below, held to the limits of those
-tables:
+The step was chosen on the emulation, which rounds every unmarked layer
+to F16 on the CPU. Over 64 development texts that are neither
+calibration frames nor rows of the tables below, held to the limits of
+those tables:
 
 | Export, emulated | Root mean square error | Texts outside the limits |
 | --- | ---: | ---: |
@@ -777,12 +795,17 @@ tables:
 
 The error fell on 62 of the 64 texts, by 13% at the median. Eight of
 the texts are packed as GLiNER requests, and those went from 3 outside
-to none.
+to none. The fit uses the CPU's own arithmetic, so another machine or
+another OpenVINO version writes a slightly different `model.bin`. Name
+an export by its receipt, and measure the one that will be used.
 
+#### Without the calibration
 
-One session on Windows Arrow Lake (`Intel(R) AI Boost`, driver
-32.0.100.4778, OpenVINO 2026.5.1) ran the ten sealed GLiNER small v2.1
-S256 cases, batch 1, on `NPU.0` and on the CPU of the same machine. The
+The first of two sessions on Windows Arrow Lake (`Intel(R) AI Boost`,
+driver 32.0.100.4778, OpenVINO 2026.5.1) ran exports without that step,
+written by the commands above less the two calibration lines. It ran the
+ten sealed GLiNER small v2.1 S256 cases, batch 1, on `NPU.0` and on the
+CPU of the same machine. The
 NPU rows were compiled by the 8.5 compiler that ships in the OpenVINO
 plugin (`NPU_COMPILER_TYPE` `PLUGIN`), in accuracy mode, with the driver
 cache bypassed. Each timing is 50 runs of the full frame after 5
@@ -822,8 +845,43 @@ The two texts outside are the German one, at 0.0259, and the repeated
 phrase, at 0.0270. Both keep their cosine. The emulation had put the
 first inside at 0.0217 and the second outside at 0.0297. So the kernels
 export passes the sealed cases, and a text it has not seen can still
-come out a little over the row limit. Read the table above as a pass of
-those ten cases and not as a qualified encoder.
+come out a little over the row limit.
+
+#### With the calibration
+
+The second session, on the same machine, driver and OpenVINO, ran the
+export with the calibration step. The two NPU compilers are the 8.5 one
+in the OpenVINO plugin, called through OpenVINO by `deberta_device.py`
+below, and the 8.1 one in the driver, called by the library itself in
+the Rust test described after it. The machine was otherwise idle. The NPU row
+is the typical one of nine runs, whose p50 lay between 34.7 and 36.2 ms.
+Two of them had a p95 near 45 ms, with the same p50.
+
+| Export | Where | p50 ms | p95 ms | Compile s | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sealed | CPU, F32, OpenVINO | 44.4 | 46.8 | 0.8 | 10 of 10 | 0.00779 | 0.99999995 |
+| calibrated, stream | NPU, plugin's compiler | 34.8 | 35.2 | 3.0 | 10 of 10 | 0.01435 | 0.99999930 |
+| calibrated, stream | NPU, the library with the driver's compiler | 39.6 | 47.0 | 3.1 | 10 of 10 | 0.01435 | 0.99999930 |
+
+The CPU rows are OpenVINO's, and not the library's own CPU encoder,
+which was not timed there. A request alone is therefore answered 1.27
+times as fast as on that CPU with the plugin's compiler, and 1.12 times
+as fast with the driver's. The worst row and the lowest cosine of the
+two compilers agree to every digit shown. The driver's takes 5 ms more:
+it still builds F32 additions slower, and makes copies that the 8.5
+compiler does not.
+
+The fourteen other texts ran once, on the calibrated export with the
+plugin's compiler: 14 of 14 inside the limits, worst row 0.02258, lowest
+cosine 0.99999824. That run came before the stream was laid out in rows
+of 256. The German text and the repeated phrase, outside before, came to
+0.0198 and 0.0226. The margin to the row limit stays small, so a text
+outside it remains possible, and the served heads have not been compared
+on these rows.
+
+What did not help: the NPU's turbo mode (34.7 ms), and more requests at
+once. The NPU encodes at most 29.3 full frames a second with any
+performance hint and any number of requests.
 
 `deberta_device.py` is that check as one command. It holds an export to
 the limits where `--on` says: `cpu`, in F32; `f16`, the emulation, which
@@ -839,7 +897,8 @@ compiler, any execution device but the one NPU, and a marked export
 whose accuracy-mode blob is the default-mode blob.
 `--turbo` asks the driver for the NPU's turbo mode, for both of the
 compiles whose blobs are compared, and the report records that it was
-asked.
+asked. It holds the driver's compiler to the marks too, so through
+OpenVINO 2026.5.1 `--on driver` stops on this driver, as described below.
 
 The fourteen texts are the files of `bundle/reference/held_out/texts`,
 and `bundle/reference/held_out/gliner.frames` is what
@@ -854,8 +913,9 @@ python -m bundle.reference.deberta_device .\s256-stream .\sealed-plugin.json --c
 python -m bundle.reference.deberta_device .\s256-stream .\held-out-plugin.json --cpu-sha256 $stream --on plugin --frames bundle\reference\held_out\gliner.frames --sealed .\s256 --sealed-sha256 $sealed
 ```
 
-The rows of the two tables above were taken by scripts typed in that
-session, before this command existed. With `--on f16` it returns the
+The rows of the two tables without the calibration were taken by scripts
+typed in that session, before this command existed. With `--on f16` it
+returns the
 emulated figures quoted there for the export without calibration: 13 of
 14 texts inside, the repeated phrase at 0.0297.
 
@@ -877,15 +937,53 @@ python -m bundle.reference.deberta_together .\together.json --cpu .\s256 $sealed
 
 `--gpu-precision f16` asks the GPU for F16, `--cpu-threads` leaves
 cores to the threads that feed the other two, `--npu-compiler` names
-the compiler as above, and `--npu-turbo` asks for turbo mode. This command has not run on the Arrow
-Lake machine yet, so there are no figures for it here.
+the compiler as above, and `--npu-turbo` asks for turbo mode.
 
-This is not a pass of the compiler in the driver. That compiler is 8.1,
-and through OpenVINO it does not see the marks, as described above. The
-probe below, on the same export in the same session, stops with
+Full frames of 256 tokens a second in the second session, with the
+sealed export on the CPU (throughput hint, five requests) and on the GPU
+(F32), the calibrated one on the NPU, and every frame that was checked
+inside the limits:
+
+| Devices | CPU | GPU | NPU | Together |
+| --- | ---: | ---: | ---: | ---: |
+| CPU alone | 33.3 | | | 33.3 |
+| GPU alone | | 25.2 | | 25.2 |
+| NPU alone | | | 28.4 | 28.4 |
+| CPU and GPU | 26.6 | 12.4 | | 39.0 |
+| GPU and NPU | | 16.7 | 22.1 | 38.8 |
+| CPU and NPU | 27.2 | | 13.2 | 40.4 |
+| all three | 22.7 | 9.2 | 11.4 | 43.3 |
+
+So all three give 1.3 times the frames of the CPU alone. With enough
+requests waiting, the CPU alone does more than the NPU alone; the NPU's
+gain is one request at a time, and the CPU it leaves free. The GPU has
+to compute in F32: in F16 it puts 9 of the 10 sealed cases outside the
+limits, on the sealed export and on the marked one.
+
+#### The library and the driver's compiler
+
+Through OpenVINO the driver's 8.1 compiler does not see the marks, as
+described above. The probe below, on the export without the calibration
+in the first session, stops with
 `the compiler ignored the precision marks`. The rows of the F16 graph it
 built are outside the limits in 8 of 10 cases (worst row 0.0449, p50
 32.5 ms).
+
+The library hands the driver the IR file as it is, and the compiler
+finds the older spelling. `core/tests/npu_deberta.rs` holds an export to
+its sealed rows on that path: it loads the IR with the npu backend, reads
+every live row, checks that the encoder ran on the device, and applies
+the limits of the tables. Then it removes the marks and asks for other
+rows, so a compiler that ignores them fails the test. It prints the time
+of a full frame with one row read and with all of them.
+
+```powershell
+$env:TURBO_TEST_NPU_DEBERTA = (Resolve-Path .\s256-stream).Path
+cargo test --release -p turbo --features npu --test npu_deberta -- --include-ignored --nocapture
+```
+
+The test calls the backend and not a served model. `model_load` refuses
+a DeBERTa-v2 encoder on the NPU, so no package runs one there yet.
 
 The probe compiles an IR that carries marks in accuracy mode and records
 `precise_layers` and `execution_mode` in its report. An IR without marks
@@ -908,9 +1006,7 @@ computing layers, `core/src/npu/ir.rs` appends
 spelling OpenVINO's plugin sends the driver. A mark on a constant asks
 for nothing. It refuses an IR that marks a layer only in the newer
 spelling when the device's compiler is older than 8.3, since that
-compiler would lower the layer without a word. Until a device run is
-recorded here, treat the flag and the table above as unmeasured on a
-driver.
+compiler would lower the layer without a word.
 
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
@@ -1082,7 +1178,9 @@ A missing device is a skip line, not a measured session.
 What it does not run: the five tests in `core/tests/npu.rs` and the
 one in `core/tests/npu_native.rs` marked
 `needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it`.
-Those stay ignored. Conformance with `TURBO_TEST_DEVICE=npu` is the
+Those stay ignored, and so does the one in `core/tests/npu_deberta.rs`,
+which needs an Intel NPU and an exported encoder in
+`TURBO_TEST_NPU_DEBERTA`. Conformance with `TURBO_TEST_DEVICE=npu` is the
 ignored test in `core/tests/conformance.rs`, and this job does not
 include it. `turbo-bench` is not pointed at an NPU in that job either.
 
