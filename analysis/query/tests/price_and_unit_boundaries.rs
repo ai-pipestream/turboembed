@@ -49,6 +49,7 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("1 234 € 12/25", "1 234 €", "EUR", 1234.0, "12/25", ""),
         ("1 234 € 10:30", "1 234 €", "EUR", 1234.0, "10:30", ""),
         ("1 234 € 3 1/2 kg", "1 234 €", "EUR", 1234.0, "3 1/2 kg", ""),
+        ("20 € 500 1/2 hours", "20 €", "EUR", 20.0, "500 1/2 hours", ""),
         ("20 € 3 hours", "20 €", "EUR", 20.0, "3 hours", ""),
         ("20 € 3 1/2 hours", "20 €", "EUR", 20.0, "3 1/2 hours", ""),
         ("1,234 € 3 hours", "1,234 €", "EUR", 1234.0, "3 hours", ""),
@@ -377,6 +378,7 @@ fn a_later_clause_cannot_move_or_change_the_first_price() {
         ("iphone 15 999 $", "999 $", 999.0),
         ("lego $50 500 to 600 pieces", "$50", 50.0),
         ("€40 500 kg会议", "€40", 40.0),
+        ("20 € 500 kg会议", "20 €", 20.0),
         ("−$40 100% off", "−$40", -40.0),
         ("under €12 500 including tax", "€12 500", 12500.0),
     ] {
@@ -432,5 +434,54 @@ fn a_model_number_stays_out_of_the_price_with_cents_or_a_rate() {
         assert_eq!(plain.filters[1].kind, profile.analyze(unit).unwrap().filters[0].kind, "{text}");
         assert_eq!(plan.free_text, prefix.trim_end());
         assert_eq!(plain.free_text, prefix.trim_end());
+    }
+}
+
+#[test]
+fn a_fractional_price_can_start_the_query_or_follow_whitespace() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for prefix in ["", " ", "July 5, 2026 ", "July 5, 2026\t", "July 5, 2026\u{a0}", "July 5, 2026\u{202f}"] {
+        for (price, value) in [("$ 13/16", 0.8125), ("$ 25/32", 0.78125), ("$ 3/4", 0.75)] {
+            let text = format!("{prefix}{price}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let n = usize::from(prefix.starts_with("July"));
+            assert_eq!(plan.filters.len(), n + 1, "{text:?}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), n + 1, "{text:?}");
+            if n == 1 {
+                assert_eq!(plan.filters[0].surface, "July 5, 2026");
+                assert_eq!(plain.filters[0].surface, "July 5, 2026");
+            }
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[n].payload else {
+                panic!("{text:?}")
+            };
+            assert_eq!((raw.currency.as_str(), *amount_f64), ("USD", value), "{text:?}");
+            assert_eq!(plain.filters[n].kind, FilterKind::Money(raw.clone()), "{text:?}");
+            assert_eq!(plan.filters[n].surface, price);
+            assert_eq!(plain.filters[n].surface, price);
+            assert!(plan.free_text.is_empty() && plain.free_text.is_empty(), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_sign_after_a_spoken_half_can_open_a_second_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for second in ["$ 3", "€ 30"] {
+        let text = format!("$5 and a half {second}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text}");
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        for (i, price) in ["$5 and a half", second].into_iter().enumerate() {
+            assert_eq!(plan.filters[i].surface, price);
+            assert_eq!(plain.filters[i].surface, price);
+            assert_eq!(plan.filters[i].payload, query.analyze(price).unwrap().filters[0].payload);
+            assert_eq!(plain.filters[i].kind, profile.analyze(price).unwrap().filters[0].kind);
+        }
     }
 }

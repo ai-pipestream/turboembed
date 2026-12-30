@@ -211,16 +211,32 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
 /// The unit after a number may belong to a separate count or fraction
 /// next to a price. A rate instead has a link, as in "$40 1/2 per hour".
 pub(super) fn measurement_follows(ctx: &Ctx<'_>) -> bool {
-    ctx.after().is_some_and(|i| {
-        ctx.joins_previous(i)
-            && (ctx.is_punct(i, '%')
-                || ENGLISH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == super::PCT_WORD)
-                || ENGLISH_UNITS
-                    .lexicon()
-                    .lookup(ctx.word(i))
-                    .iter()
-                    .any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG)))
-    })
+    use turbo_unicode::Script::*;
+    let Some(mut i) = ctx.after().filter(|&i| ctx.joins_previous(i)) else { return false };
+    // Even the shorter reading of "€ 500" in "20 € 500 1/2 hours"
+    // must see the unit after the whole mixed count.
+    if ctx.lexeme(i).kind == Kind::Numeral && slash_pair_after(ctx, i - 1) {
+        i += 3;
+        if !ctx.joins_previous(i) {
+            return false;
+        }
+    }
+    // An English unit can end where an unspaced script starts ("kg会议").
+    let word = ctx
+        .word(i)
+        .split(|c: char| {
+            !c.is_ascii()
+                && turbo_unicode::category::general_category(c).is_letter()
+                && matches!(
+                    turbo_unicode::java::code_point::script(c as u32),
+                    Han | Hiragana | Katakana | Hangul | Thai | Lao | Myanmar | Khmer | TaiLe | NewTaiLue | TaiViet
+                )
+        })
+        .next()
+        .unwrap_or_default();
+    ctx.is_punct(i, '%')
+        || ENGLISH.lexicon().lookup(word).iter().any(|e| e.dim == super::PCT_WORD)
+        || english_measure(word)
 }
 
 /// Whether a word or sign right after a number names a unit there, as

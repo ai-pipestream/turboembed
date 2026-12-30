@@ -120,12 +120,16 @@ fn slash_after_sign(tail: &str) -> bool {
 /// grammar read the full price, but keep "500 kg" and "100%" separate.
 pub(crate) fn space_grouped_price(text: &str) -> bool {
     use crate::extract::is_price_sign;
+    if text.contains('/')
+        && text
+            .match_indices(is_price_sign)
+            .any(|(i, _)| (i == 0 || text[..i].ends_with(char::is_whitespace)) && slash_after_sign(&text[i..]))
+    {
+        return true;
+    }
     text.match_indices(' ').any(|(at, _)| {
         let left = &text[..at];
         let right = &text[at + 1..];
-        if right.starts_with(is_price_sign) && slash_after_sign(right) {
-            return true;
-        }
         if left.ends_with(digit)
             && right
                 .trim_start()

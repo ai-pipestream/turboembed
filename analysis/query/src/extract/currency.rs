@@ -73,7 +73,11 @@ pub(super) fn reuses_price_sign(doc: &Document, span: Span, dates: &[super::Quer
     let src = doc.source();
     let Some(sign) = src[span.range()].chars().next().filter(|&c| super::is_price_sign(c)) else { return false };
     let end = span.start + sign.len_utf8() as u32;
-    if !src[end as usize..].starts_with(char::is_whitespace) {
+    // Only a numeral closes the price here. In "$5 and a half $ 3"
+    // the half belongs to the first price and the sign opens the second.
+    if !src[end as usize..].starts_with(char::is_whitespace)
+        || !src[..span.start as usize].trim_end().ends_with(crate::grammar_step::digit)
+    {
         return false;
     }
     doc.get_key(&GRAMMAR_MONEY).is_some_and(|money| {
