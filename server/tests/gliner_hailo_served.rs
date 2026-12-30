@@ -12,83 +12,17 @@
 #![cfg(feature = "full")]
 
 mod common;
+mod gliner_compiled;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use common::{Analysis, cpu_name, load_req, serve};
-use tokio_stream::StreamExt as _;
-use turbo_analysis::export::{DocumentGraph, import};
-use turbo_analysis_layers::Entities;
+use common::{cpu_name, serve};
+use gliner_compiled::{Row, TEXT, entities, load};
 use turbo_kserve::api::TURBO_E_CAPACITY;
-use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::*;
-use turbo_kserve::results::document::codecs;
-
-/// Two sentences. The first is longer than the longest frame a GLiNER HEF
-/// has, so it takes several windows.
-const TEXT: &str = "Barack Obama met Angela Merkel in Berlin on 3 May 2015 to discuss the Paris climate accord, while \
-                    Apple announced a new iPhone in Cupertino, Marie Curie worked in Warsaw and later in Paris, \
-                    Toyota opened a plant in Kentucky in 1988, Serena Williams won the final at Wimbledon on \
-                    Saturday, the Amazon flows through Peru, Colombia and Brazil, and Microsoft bought GitHub in \
-                    June 2018. The cat sat on a mat and slept.";
-const LABELS: [&str; 4] = ["person", "organization", "location", "date"];
 
 /// The CPU's probability from which the Hailo must find an entity too.
 const SURE: f64 = 0.8;
-
-/// The package on `device`, as the server describes it once it is loaded.
-async fn load(
-    client: &mut Analysis,
-    package: &Path,
-    name: &str,
-    device: Option<DeviceName>,
-    max_seq: u32,
-) -> BundleCapabilities {
-    let mut request = load_req(name, package.to_str().unwrap(), 1, 0);
-    (request.device_name, request.max_seq) = (device, max_seq);
-    client.load_bundle(request).await.unwrap();
-    let served = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
-    served.bundles.into_iter().find(|b| b.name == name).expect("the package is served")
-}
-
-/// The entities `model` finds in TEXT, each with its words, label and
-/// probability, or the failure of the step.
-async fn entities(
-    client: &mut Analysis,
-    model: &str,
-    token_windows: bool,
-) -> Result<Vec<(String, String, f64)>, Box<AnalysisStepFailure>> {
-    let request = AnalyzePipelineRequest {
-        doc_id: "gliner-hailo".into(),
-        text: TEXT.into(),
-        model: model.into(),
-        steps: ["turbo-sentdetect:rules", "turbo-tokenize:gliner-words", "turbo:gliner"].map(String::from).to_vec(),
-        open_span: Some(OpenSpanSchema {
-            labels: LABELS.map(String::from).to_vec(),
-            token_windows,
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
-    let mut graph = None;
-    while let Some(event) = stream.next().await {
-        match event.unwrap().event {
-            Some(Event::StepFailed(f)) => return Err(Box::new(f)),
-            Some(Event::Complete(done)) => graph = Some(done.graph),
-            _ => {}
-        }
-    }
-    let graph = DocumentGraph::from_bytes(&graph.expect("a complete graph")).unwrap();
-    let doc = import(&graph, codecs()).unwrap();
-    let found = doc.get::<Entities>().expect("the entities layer");
-    let (starts, ends) = found.spans.columns();
-    let row = |i: usize| {
-        let words = TEXT[starts[i] as usize..ends[i] as usize].to_owned();
-        (words, found.kinds.label(found.kind[i]).to_owned(), found.score[i])
-    };
-    Ok((0..found.score.len()).map(row).collect())
-}
 
 #[tokio::test]
 #[ignore = "needs a Hailo and GLINER_PACKAGE; see docs/hailo.md"]
@@ -113,21 +47,19 @@ async fn a_package_is_served_on_the_hailo() {
 
     // A sentence over the frame is refused, unless the call lets windows
     // split it.
-    let refused = entities(&mut client, "hailo", false).await.expect_err("a sentence over the frame");
+    let refused = entities(&mut client, "hailo", TEXT, false).await.expect_err("a sentence over the frame");
     assert_eq!(refused.failure.as_ref().unwrap().turbo_code, TURBO_E_CAPACITY, "{refused:?}");
-    let got = entities(&mut client, "hailo", true).await.unwrap();
+    let got = entities(&mut client, "hailo", TEXT, true).await.unwrap();
     load(&mut client, &package, "cpu", cpu_name(), on.context_limit).await;
-    let want = entities(&mut client, "cpu", true).await.unwrap();
-    let find = |rows: &[(String, String, f64)], r: &(String, String, f64)| {
-        rows.iter().find(|x| (&x.0, &x.1) == (&r.0, &r.1)).map(|x| x.2)
-    };
+    let want = entities(&mut client, "cpu", TEXT, true).await.unwrap();
+    let find = |rows: &[Row], r: &Row| rows.iter().find(|x| (&x.1, &x.2) == (&r.1, &r.2)).map(|x| x.3);
     for r in &want {
         let near = find(&got, r);
-        println!("  {:?} {} {:.3}, hailo {near:.3?}", r.0, r.1, r.2);
-        assert!(near.is_some() || r.2 < SURE, "{r:?} is not on the Hailo");
+        println!("  {:?} {} {:.3}, hailo {near:.3?}", r.1, r.2, r.3);
+        assert!(near.is_some() || r.3 < SURE, "{r:?} is not on the Hailo");
     }
     let extra: Vec<_> = got.iter().filter(|r| find(&want, r).is_none()).collect();
     println!("  on the Hailo alone: {extra:?}");
-    assert!(want.iter().any(|r| r.2 >= SURE) && extra.iter().all(|r| r.2 < SURE), "{extra:?}");
+    assert!(want.iter().any(|r| r.3 >= SURE) && extra.iter().all(|r| r.3 < SURE), "{extra:?}");
     server.stop().await;
 }

@@ -1,5 +1,7 @@
+use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::Value;
 use tokio_stream::StreamExt as _;
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, IxRange, Key, Provenance, Span, Spans, TagSet, ViewId};
@@ -98,4 +100,41 @@ pub fn extract_rows(graph_bytes: &[u8]) -> (Document, Vec<(usize, usize, String,
         .collect();
     rows.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     (doc, rows)
+}
+
+/// The GLiNER2 reference texts (analysis/relation), each with its labels and
+/// a graph whose entities are its words.
+#[allow(dead_code)]
+pub fn gliner2_cases() -> Vec<(String, Vec<String>, Vec<u8>)> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../analysis/relation/tests/fixtures/gliner2/real.json");
+    let reference: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    reference["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| {
+            let text = case["text"].as_str().unwrap().to_owned();
+            let labels: Vec<String> =
+                case["labels"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_owned()).collect();
+            let mut toks = Vec::new();
+            let mut i = 0;
+            let bytes = text.as_bytes();
+            while i < bytes.len() {
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                let start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if i > start {
+                    toks.push((start as u32, i as u32));
+                }
+            }
+            let mentions: Vec<(u32, u32, u32, u32, &str)> =
+                toks.iter().enumerate().map(|(idx, &(s, e))| (s, e, idx as u32, (idx + 1) as u32, "ENT")).collect();
+            let seeded = graph(&text, &[(0, text.len() as u32)], &toks, &mentions);
+            (text, labels, seeded)
+        })
+        .collect()
 }

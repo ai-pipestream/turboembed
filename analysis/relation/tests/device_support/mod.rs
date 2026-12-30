@@ -1,10 +1,11 @@
 //! What the device tests of GLiNER2 and GLiREL share (#920): the tiny
 //! DeBERTa-v2 bundle of testdata/tiny-deberta-bundle as the encoder, on
 //! the CPU encoder from its own weights and through the backend table on
-//! the device TURBO_TEST_DEVICE names (cpu, cuda, levelzero, metal; the CPU
-//! when it is not set). With TURBO_TEST_REQUIRE_CUDA,
-//! TURBO_TEST_REQUIRE_LEVELZERO or TURBO_TEST_REQUIRE_METAL set, a test
-//! fails unless it runs there.
+//! the device TURBO_TEST_DEVICE names (cpu, cuda, levelzero, metal, and npu
+//! for a package `turbo-bundle npu-encoder` wrote; the CPU when it is not
+//! set). With TURBO_TEST_REQUIRE_CUDA, TURBO_TEST_REQUIRE_LEVELZERO,
+//! TURBO_TEST_REQUIRE_METAL or TURBO_TEST_REQUIRE_NPU set, a test fails
+//! unless it runs there.
 
 #![allow(dead_code)]
 
@@ -21,6 +22,15 @@ pub const BOUND: f32 = 1e-4;
 /// DeBERTa-v2 FASTEST tests hold (cuda_deberta_fastest.rs).
 pub fn logit_bound() -> f32 {
     if options().precision == Precision::Fastest { 1.5e-2 } else { BOUND }
+}
+
+/// The largest logit difference from the CPU encoder on a real checkpoint,
+/// absolute up to a logit of 1 and relative above ([`worst_scaled`]): the
+/// F32 device bound (#883), and 1e-2 for an encoder that computes in F16,
+/// at FASTEST and in the npu's graph.
+pub fn real_bound(device: &DebertaEncoder) -> f32 {
+    let f16 = device.compute_dtype() == Some(turbo::TURBO_DTYPE_F16);
+    if f16 || options().precision == Precision::Fastest { 1e-2 } else { BOUND }
 }
 
 pub fn root() -> PathBuf {
@@ -42,6 +52,7 @@ pub fn required() -> Option<&'static str> {
         ("TURBO_TEST_REQUIRE_CUDA", "cuda"),
         ("TURBO_TEST_REQUIRE_LEVELZERO", "levelzero"),
         ("TURBO_TEST_REQUIRE_METAL", "metal"),
+        ("TURBO_TEST_REQUIRE_NPU", "npu"),
     ]
     .into_iter()
     .find(|(v, _)| set(v))

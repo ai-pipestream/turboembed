@@ -3,9 +3,11 @@
 //! (gliner-convert) and GLINER_ENCODER_BUNDLE the core bundle sealed from
 //! the same checkpoint's encoder (bundle/recipes/gliner-small-v2.1-encoder.json,
 //! docs/gliner.md). The device is TURBO_TEST_DEVICE's (`cuda`, `levelzero`,
-//! `metal`, `cpu`) at TURBO_TEST_PRECISION (model or exact). With
-//! TURBO_TEST_REQUIRE_CUDA, TURBO_TEST_REQUIRE_LEVELZERO or TURBO_TEST_REQUIRE_METAL set, a test fails
-//! unless it runs on that backend. Ignored: they need the checkpoint.
+//! `metal`, `npu`, `cpu`) at TURBO_TEST_PRECISION (model or exact). With
+//! TURBO_TEST_REQUIRE_CUDA, TURBO_TEST_REQUIRE_LEVELZERO, TURBO_TEST_REQUIRE_METAL or
+//! TURBO_TEST_REQUIRE_NPU set, a test fails unless it runs on that backend. On the npu the package is one
+//! `turbo-bundle npu-encoder` wrote, and a text longer than its encoder's frame is cut to it. Ignored:
+//! they need the checkpoint.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,10 +19,21 @@ use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_gliner::{Candidate, Decode, ExtractionSchema, GlinerAnnotator, Model, decode, package::Manifest};
 
 /// The largest difference from the CPU path of a logit and of an encoder
-/// row the heads read, and the lowest row cosine: F32 device bounds at
-/// MODEL/EXACT, F16 bounds at FASTEST.
-fn bounds(p: Precision) -> (f32, f32, f64) {
-    if p == Precision::Fastest { (4e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
+/// row the heads read, and the lowest row cosine: F16 bounds for an encoder
+/// that computes in F16, at FASTEST and in the npu's graph, else the F32
+/// device bounds.
+fn bounds(device: &Model) -> (f32, f32, f64) {
+    if in_f16(device) { (4e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
+}
+
+fn in_f16(device: &Model) -> bool {
+    options().precision == Precision::Fastest || device.compute_dtype() == Some(turbo::TURBO_DTYPE_F16)
+}
+
+/// `text`, or as much of it as packs into the encoder's sequence.
+fn fitting<'a>(device: &Model, text: &[&'a str], s: &ExtractionSchema) -> Vec<&'a str> {
+    let n = (1..=text.len()).rev().find(|&n| device.pack(&text[..n], s).is_ok()).expect("a word that packs");
+    text[..n].to_vec()
 }
 
 /// Whether `logit` is within `margin` of the logit of the probability
@@ -87,6 +100,7 @@ fn required() -> Option<&'static str> {
         ("TURBO_TEST_REQUIRE_CUDA", "cuda"),
         ("TURBO_TEST_REQUIRE_LEVELZERO", "levelzero"),
         ("TURBO_TEST_REQUIRE_METAL", "metal"),
+        ("TURBO_TEST_REQUIRE_NPU", "npu"),
     ]
     .into_iter()
     .find(|(v, _)| set(v))
@@ -208,14 +222,14 @@ fn words(n: usize) -> Vec<&'static str> {
 #[test]
 #[ignore = "needs GLINER_PACKAGE and GLINER_ENCODER_BUNDLE; see docs/gliner.md"]
 fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
-    let prec = options().precision;
-    let (bound, row_bound, min_cos) = bounds(prec);
     let (cpu, device) = models();
+    let (bound, row_bound, min_cos) = bounds(&device);
     let execution = device.execution().unwrap().clone();
     let sentence: Vec<&str> = SENTENCE.split(' ').collect();
     let (mut worst, mut prob_worst, mut row_worst, mut lowest) = (0f32, 0f32, 0f32, 1f64);
     for (text, labels) in [(sentence.clone(), 4), (sentence, 32), (words(128), 4), (words(384), 32)] {
         let s = schema(labels);
+        let text = fitting(&device, &text, &s);
         let p = cpu.pack(&text, &s).unwrap();
         assert_eq!(device.pack(&text, &s).unwrap().ids, p.ids, "packed ids");
         // The rows the heads read, compared directly.
@@ -236,9 +250,9 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
             prob_worst = prob_worst.max((a.score - b.score).abs());
         }
         // Decoded entities alike, except candidates within `bound` in logit
-        // of the threshold and, at FASTEST, greedy-NMS ties within `bound`.
+        // of the threshold and, in F16, greedy-NMS ties within `bound`.
         let (dec_w, dec_g) = (decode(want.clone(), &s), decode(got, &s));
-        let ties = prec == Precision::Fastest;
+        let ties = in_f16(&device);
         let tied = decoded_alike(&want, &dec_w, &dec_g, s.threshold(), bound, ties)
             .unwrap_or_else(|e| panic!("{} words, {labels} labels: decoded entities: {e}", text.len()));
         for t in tied {
@@ -263,9 +277,9 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
-    let (bound, _, _) = bounds(o.precision);
     let open = |max_batch| Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap();
     let (alone, together) = (open(0), open(8));
+    let (bound, _, _) = bounds(&alone);
     let execution = together.execution().expect("the backend table").clone();
     if let Some(b) = required() {
         assert_eq!(execution.backend, b, "the session runs on the backend required");
@@ -360,10 +374,10 @@ fn inputs(docs: &[(Document, Tokens)]) -> Vec<(&View, &Tokens, Option<&Sentences
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
-    let (bound, _, _) = bounds(o.precision);
     let open =
         |max_batch| Arc::new(Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap());
     let (alone, together) = (open(0), open(8));
+    let (bound, _, _) = bounds(&alone);
     let execution = together.execution().expect("the backend table").clone();
     if let Some(b) = required() {
         assert_eq!(execution.backend, b, "the session runs on the backend required");
@@ -473,8 +487,8 @@ fn real_checkpoint_timing() {
     for n in [64, 128, 384] {
         for labels in [4, 32] {
             let s = schema(labels);
-            let text = words(n);
-            let p = cpu.pack(&text, &s).unwrap();
+            let text = fitting(&device, &words(n), &s);
+            let (n, p) = (text.len(), cpu.pack(&text, &s).unwrap());
             // The full call, and the encoder alone (the rows the heads read),
             // on each side: the difference is the heads' share.
             let mut times = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
