@@ -150,4 +150,3 @@ export function differs(a: string, b: string): [{ start: number; end: number }, 
   };
   return [place(x, a), place(y, b)];
 }
-
