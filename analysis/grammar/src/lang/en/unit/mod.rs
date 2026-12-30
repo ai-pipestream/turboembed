@@ -122,6 +122,131 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
             || lexicon::MONEY.iter().any(|w| w.word == word))
 }
 
+/// A unit that can take a count, excluding words that only link
+/// amounts or qualify currencies. The caller supplies a lowercase word.
+pub fn english_measure(word: &str) -> bool {
+    ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG))
+}
+
+/// An ISO code that the English grammar permits before a numeral.
+/// Words such as ALL and TRY can follow an amount but cannot open it.
+pub fn english_currency_prefix(raw: &str) -> bool {
+    raw.len() == 3
+        && raw.bytes().all(|b| b.is_ascii_uppercase())
+        && ENGLISH_UNITS
+            .lexicon()
+            .lookup(&raw.to_ascii_lowercase())
+            .iter()
+            .any(|e| e.dim == CODE && e.flags & PREFIX != 0)
+}
+
+/// A range may start with a sign or code on either side of its price.
+fn range_starts_with_price(prior: &str) -> bool {
+    let marked = |s: &str| {
+        s.ends_with(is_currency_sign)
+            || s.split_whitespace()
+                .next_back()
+                .is_some_and(|w| w.len() == 3 && crate::unit::currency::code(&w.to_ascii_lowercase()).is_some())
+    };
+    if marked(prior) {
+        return true;
+    }
+    let mut rest = prior;
+    while rest.ends_with(|c| turbo_unicode::java::digit(c).is_some()) {
+        rest = rest
+            .trim_end_matches(|c| turbo_unicode::java::digit(c).is_some() || matches!(c, ',' | '.' | '’' | '\''))
+            .trim_end();
+        if marked(rest) {
+            return true;
+        }
+    }
+    false
+}
+
+/// In "under 20 € 12/25" the mark closes 20. A numeral in a
+/// preceding phrase such as "July 5" provides no such evidence.
+pub fn price_position(before: &str) -> bool {
+    let head = before.trim_end();
+    let head = head.strip_suffix(['-', '−', '+']).unwrap_or(head).trim_end();
+    head.is_empty()
+        || head.ends_with(['<', '>', '=', '≤', '≥', '(', ';'])
+        || head.split_whitespace().next_back().is_some_and(|word| {
+            if word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("to") {
+                let prior = head[..head.len() - word.len()].trim_end();
+                return range_starts_with_price(prior);
+            }
+            [
+                "under", "over", "below", "above", "than", "between", "least", "most", "max", "min", "price", "pay",
+                "cost", "budget", "priced", "minus", "negative",
+            ]
+            .iter()
+            .any(|w| word.eq_ignore_ascii_case(w))
+        })
+}
+
+pub(super) fn slash_pair_after(ctx: &Ctx<'_>, mark: usize) -> bool {
+    let slash = mark + 2;
+    slash + 1 < ctx.lexed.len()
+        && ctx.is_punct(slash, '/')
+        && ctx.lexeme(slash).glued
+        && ctx.lexeme(slash + 1).glued
+        && ctx.lexeme(slash + 1).kind == Kind::Numeral
+}
+
+/// A code or trailing sign between two numbers can close the first
+/// price. A sign glued to the next number in "12/25$40 day pass"
+/// opens the price instead. The caller has a count after the mark.
+pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
+    mark > 0
+        && ctx.lexeme(mark - 1).kind == Kind::Numeral
+        && ctx.joins_previous(mark)
+        && !ctx.lexeme(mark + 1).glued
+        && (crate::unit::currency::code(ctx.word(mark)).is_some()
+            || ctx.punct(mark).is_some_and(is_currency_sign)
+                && (ctx.lexeme(mark).glued
+                    || ctx.raw(mark - 1).contains(char::is_whitespace)
+                    || price_position(&ctx.text[..ctx.lexeme(mark - 1).start as usize])))
+}
+
+/// The unit after a number may belong to a separate count or fraction
+/// next to a price. A rate instead has a link, as in "$40 1/2 per hour".
+pub(super) fn measurement_follows(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.after().filter(|&i| ctx.joins_previous(i)) else { return false };
+    if measurement_at(ctx, i) {
+        return true;
+    }
+    // The chart already has the fractional part of "500 1/2 hours",
+    // "500½ hours" or "500 and a half hours". Even the shorter reading
+    // of "€ 500" in "20 € 500½ hours" must see that unit.
+    let part = i + usize::from(ctx.word(i) == "and");
+    ctx.joins_previous(part)
+        && ctx.nodes_at(part, super::NUM).any(|n| {
+            super::rules::proper_fraction(&n.value)
+                && ctx.joins_previous(n.end as usize)
+                && measurement_at(ctx, n.end as usize)
+        })
+}
+
+fn measurement_at(ctx: &Ctx<'_>, i: usize) -> bool {
+    use turbo_unicode::Script::*;
+    // An English unit can end where an unspaced script starts ("kg会议").
+    let word = ctx
+        .word(i)
+        .split(|c: char| {
+            !c.is_ascii()
+                && turbo_unicode::category::general_category(c).is_letter()
+                && matches!(
+                    turbo_unicode::java::code_point::script(c as u32),
+                    Han | Hiragana | Katakana | Hangul | Thai | Lao | Myanmar | Khmer | TaiLe | NewTaiLue | TaiViet
+                )
+        })
+        .next()
+        .unwrap_or_default();
+    ctx.is_punct(i, '%')
+        || ENGLISH.lexicon().lookup(word).iter().any(|e| e.dim == super::PCT_WORD)
+        || english_measure(word)
+}
+
 /// Whether a word or sign right after a number names a unit there, as
 /// this grammar reads it: a unit of measure (one that is only lowercase
 /// when written so), a money word or sign other than one read only after
@@ -362,7 +487,7 @@ impl EnglishUnits {
 
     /// Whether lexeme `i` is money that may come before an amount: `$`,
     /// `USD`.
-    fn money_sign(&self, ctx: &Ctx<'_>, i: usize) -> bool {
+    pub(super) fn money_sign(&self, ctx: &Ctx<'_>, i: usize) -> bool {
         self.flags(ctx, i, CURW).is_some_and(|f| f & PREFIX != 0)
             || self.flags(ctx, i, CODE).is_some_and(|f| f & PREFIX != 0)
     }
@@ -384,6 +509,11 @@ impl EnglishUnits {
 
     /// Whether a quantity stands in its context.
     fn stands(&self, value: Dec, unit: Unit, ctx: &Ctx<'_>) -> bool {
+        // A closing sign cannot open another amount in the next paragraph.
+        // Reject the crossing match before it can displace either price.
+        if matches!(unit, Unit::Currency(_)) && ctx.has_paragraph_break() {
+            return false;
+        }
         let (first, last) = (ctx.start, ctx.end - 1);
         // Not part of a code: `SCP-173 m`, `scp2-173m`, `24703 L-202`. A
         // comparison word before the hyphen names no code: `over-5 kg`.

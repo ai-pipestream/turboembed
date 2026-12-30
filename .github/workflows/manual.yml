@@ -1,0 +1,77 @@
+name: manual
+
+# A ready PR into main exports the book in ci.yml. Keep a preview for
+# changes to the recorder on a lesson branch too, before the stack lands.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches-ignore: [main, develop]
+    paths:
+      - .github/workflows/manual.yml
+      - manual/recorded/**
+      - demo/web/record/**
+      - demo/web/record-embeddings.mjs
+      - demo/web/src/learn/recorded-events.ts
+      - demo/web/src/learn/recorded-text.ts
+      - demo/web/src/learn/viewdoc.ts
+      - demo/web/src/learn/runs/views.ts
+      - demo/web/src/learn/runs/offsets.ts
+      - manual/start/views-and-offsets.md
+      - demo/web/src/learn/runs/normalize.ts
+      - demo/web/src/learn/runs/pairs.ts
+      - demo/web/src/learn/normdoc.ts
+      - manual/text/normalization.md
+      - demo/web/src/learn/runs/tokens.ts
+      - manual/text/tokens-sentences-subwords.md
+      - demo/web/src/learn/recorded-stems.ts
+      - demo/web/src/learn/runs/stems.ts
+      - manual/text/stems-lemmas-stopwords.md
+      - demo/web/src/learn/recorded-values.ts
+      - demo/web/src/learn/runs/filters.ts
+      - demo/web/src/learn/runs/values.ts
+      - manual/values/numbers-dates-money.md
+      - demo/web/src/learn/recorded-money.ts
+      - demo/web/src/learn/runs/money.ts
+      - demo/web/src/learn/moneydoc.ts
+      - demo/static/samples/texts/flood_levy.txt
+      - manual/values/currencies.md
+      - demo/web/src/learn/recording.ts
+      - demo/web/src/learn/replay.ts
+      - turbo-manual/src/**
+
+permissions:
+  contents: read
+
+jobs:
+  manual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - name: Build the manual with the recorded CPU calls
+        run: |
+          npm ci --prefix demo/web --ignore-scripts --no-audit --no-fund
+          cargo run --locked -q -p turbo-manual -- record --embeddings --check
+          cargo run --locked -q -p turbo-manual -- record --money --check
+          cargo run --locked -q -p turbo-manual -- record --values --check
+          cargo run --locked -q -p turbo-manual -- record --text --check
+          cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
+          demo/web/node_modules/.bin/playwright install chromium-headless-shell
+          node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
+          cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/portable" --base ./
+          (cd "$RUNNER_TEMP/portable" && python3 -m zipfile -c ../manual.zip .)
+          python3 -m zipfile -e "$RUNNER_TEMP/manual.zip" "$RUNNER_TEMP/Unpacked manual #1"
+          node demo/web/record/check-files.mjs "$RUNNER_TEMP/Unpacked manual #1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual-${{ github.sha }}
+          path: ${{ runner.temp }}/portable
+          if-no-files-found: error

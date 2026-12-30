@@ -126,6 +126,9 @@ impl Manual {
             }
         }
         let mut lessons = Vec::new();
+        // The lessons that are listed and present and did not render. Each
+        // has its own problems, so a link to one is not a problem as well.
+        let mut faulty: Vec<&str> = Vec::new();
         let entries = parts.iter().flat_map(|part| &part.entries);
         for entry in entries.clone() {
             let Some(path) = &entry.path else { continue };
@@ -146,7 +149,10 @@ impl Manual {
                     }
                     lessons.push(lesson);
                 }
-                Err(faults) => attach::<()>(faults, path, &mut problems),
+                Err(faults) => {
+                    faulty.push(path);
+                    attach::<()>(faults, path, &mut problems)
+                }
             }
         }
         for path in sorted.texts.keys().filter(|path| **path != SUMMARY && **path != BLOCKS) {
@@ -158,6 +164,7 @@ impl Manual {
             for (line, target) in &lesson.targets {
                 let missing = match target {
                     Target::Lesson(path, fragment) => match (lessons.iter().find(|l| l.path == *path), fragment) {
+                        (None, _) if faulty.contains(&path.as_str()) => None,
                         (None, _) => Some(format!("`{path}` is not a lesson of the manual")),
                         (Some(other), Some(id)) if !other.headings.iter().any(|h| h.id == *id) => {
                             Some(format!("`#{id}` is no heading of `{path}`"))

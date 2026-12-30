@@ -1,13 +1,8 @@
 import { $, options, say } from "../dom.js";
 import { busy } from "../act.js";
+import { asset } from "../samples.js";
 
 type Sample = { title: string; author: string; file: string; passage: string; chapter?: { title: string; last: string } };
-
-async function asset(path: string): Promise<Response> {
-  const response = await fetch("/samples/" + path);
-  if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status}).`);
-  return response;
-}
 
 export async function init(): Promise<void> {
   const picker = $("sample-document") as HTMLSelectElement;

@@ -3,6 +3,7 @@ use turbo_analysis_layers::Currency;
 use turbo_numeric::money::{is_iso_currency, is_test_currency};
 
 use super::is_whole;
+use crate::grammar_step::{digit, price_separator, space_group};
 use crate::model::QueryFilter;
 
 /// Whether `c` is a sign the query's money reader reads as a price (`$`,
@@ -26,13 +27,40 @@ fn is_amount(src: &str, start: usize, end: usize) -> bool {
     })
 }
 
+/// Return the sign and the start of its number. In `$US5` the tokenizer
+/// hands us `US5`, while the fraction reader backs up to just the `5`.
+fn price_prefix(src: &str, start: usize) -> Option<(char, usize)> {
+    let last = src.get(..start)?.chars().next_back()?;
+    if last == '$' && src.as_bytes().get(start).is_some_and(u8::is_ascii_uppercase) {
+        let at = start - 1;
+        let (len, _) = turbo_numeric::money::dollar_prefix(&src[at..])?;
+        return turbo_numeric::scan::boundary_before(src, at).then_some(('$', at + len));
+    }
+    if is_price_sign(last) {
+        return Some((last, start));
+    }
+    if last.is_ascii_uppercase() {
+        for len in [2, 3] {
+            let at = start.checked_sub(len)?;
+            if src.as_bytes()[at] == b'$'
+                && turbo_numeric::scan::boundary_before(src, at)
+                && turbo_numeric::money::dollar_prefix(&src[at..]).is_some_and(|(n, _)| n == len)
+            {
+                return Some(('$', start));
+            }
+        }
+    }
+    None
+}
+
 /// Whether the token at `start..end` is an amount a sign before it can
 /// price: an amount (`5`, `12.5`, `1,000,000`, `2024`) that opens no
 /// date or clock (`1/2/2026`, `10:30`). A sign before any other token
 /// (`€3pm`, `€10:30`, `€1/2/2026`, `€2.1.2026`) leaves it the reading
 /// it has alone.
 fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
-    if !is_amount(src, start, end) {
+    let Some((sign, start)) = price_prefix(src, start) else { return false };
+    if start >= end || !is_amount(src, start, end) {
         return false;
     }
     let tail = &src[end..];
@@ -42,7 +70,7 @@ fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
     // Keep the existing dollar price outside the time window in
     // `$10-12 ½ hour ago`. Other signs keep the full temporal range.
     // Neither case should split a year-month or a three-field date.
-    if !src[..start].ends_with('$') || is_year(&src[start..end]) {
+    if sign != '$' || is_year(&src[start..end]) {
         return false;
     }
     let rest = right.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -55,6 +83,17 @@ fn is_year(token: &str) -> bool {
     token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n))
 }
 
+/// A second count, date or clock after a trailing sign belongs
+/// outside the price. A paragraph break separates the phrases.
+fn count_after_sign(src: &str, end: usize) -> bool {
+    let Some(after) = src[end..].trim_start().strip_prefix(is_price_sign) else { return false };
+    let tail = after.trim_start();
+    let at = src.len() - tail.len();
+    after.len() != tail.len()
+        && !turbo_grammar::engine::paragraph_break_in(&src[end..at])
+        && (tail.starts_with(digit) || tail.starts_with(super::is_vulgar) || duration_after_price(src, at))
+}
+
 /// Whether the token at `start..end` is an amount a sign after it can
 /// price: an amount (`5`, `12.5`, `5,50`) that is no year and continues
 /// no date or clock (`1/2`, `10:30`). A sign after any other token
@@ -62,13 +101,124 @@ fn is_year(token: &str) -> bool {
 /// has alone.
 fn plain_amount(src: &str, start: usize, end: usize) -> bool {
     let token = src.get(start..end).unwrap_or_default();
+    let before = src.get(..start).unwrap_or_default();
     let hhmm = token.len() == 4
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
     is_amount(src, start, end)
-        && !is_year(token)
-        && !hhmm
-        && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
+        // "1200$" alone may be a year. Before a separate count,
+        // date or clock the money reader takes 1200 as the price.
+        && ((!is_year(token) && !hhmm)
+            || count_after_sign(src, end))
+        && !before.ends_with(['/', ':'])
+        // A leading minus can open a price. A date or range dash cannot.
+        && (!before.ends_with('-') || turbo_numeric::scan::sign_boundary_before(src, start - 1))
+}
+
+/// Find the price just before a slash pair, including the groups
+/// and decimal marks that the grammar reads in its ASCII copy.
+pub(crate) fn number_start(src: &str, end: usize) -> usize {
+    let mut at = end;
+    for (i, c) in src[..end].char_indices().rev() {
+        if digit(c)
+            || matches!(c, '.' | ',')
+            || price_separator(c).is_some()
+            || (space_group(c, &src[at..end]) && src[..i].ends_with(digit))
+        {
+            at = i;
+        } else {
+            break;
+        }
+    }
+    at
+}
+
+fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
+    if prefix_amount(src, at, end) {
+        return true;
+    }
+    // The grammar also accepts an ordinary space between groups and
+    // after a sign. The numeric scanner expects a narrow space.
+    let head = src[..at].trim_end();
+    // In "20 USD 3 1/2 hours" the code already closes the first
+    // amount. Only an opening code can take the integer from the duration.
+    let iso = head.len() < at
+        && strip_code(head).is_some_and(|(before, capitals)| {
+            capitals
+                && !before.trim_end().ends_with(digit)
+                && turbo_grammar::lang::english_currency_prefix(&head[before.len()..])
+        });
+    if (!iso && price_prefix(src, head.len()).is_none())
+        || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at])
+    {
+        return false;
+    }
+    let value = src[at..end].replace(' ', "\u{202f}");
+    is_amount(&value, 0, value.len())
+}
+
+/// A duration can start with "3", "3.5", "3½", "3 1/2" or a
+/// written count. Require the unit so "3/4 at 3pm" stays a date.
+fn duration_after_price(src: &str, start: usize) -> bool {
+    let rest = &src[start..];
+    let mut after = rest.trim_start_matches(digit);
+    if let Some(decimal) = after.strip_prefix(['.', ',']).filter(|s| s.starts_with(digit)) {
+        after = decimal.trim_start_matches(digit);
+    }
+    let part = after.trim_start();
+    if turbo_grammar::engine::paragraph_break_in(&after[..after.len() - part.len()]) {
+        return false;
+    }
+    let mut unit = if let Some(after_glyph) = part.strip_prefix(super::is_vulgar) {
+        after_glyph
+    } else if let Some(pair) = proper_fraction(src, src.len() - part.len()) {
+        &src[pair.end..]
+    } else {
+        after
+    };
+    // Only look through the words of a short count, e.g. "and a quarter".
+    for _ in 0..5 {
+        let tail = unit.trim_start();
+        if turbo_grammar::engine::paragraph_break_in(&unit[..unit.len() - tail.len()]) {
+            return false;
+        }
+        let word =
+            tail.split(|c: char| !c.is_alphabetic() || super::super::unspaced_letter(c)).next().unwrap_or_default();
+        if word.is_empty() {
+            return false;
+        }
+        if crate::lang_model::with_lowercase(word, super::is_unit_start) {
+            return tail.len() < rest.len();
+        }
+        if !crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "and" | "a" | "an" | "half" | "quarter" | "quarters") || super::is_number_word(w)
+        }) {
+            return false;
+        }
+        unit = &tail[word.len()..];
+    }
+    false
+}
+
+/// In "1200$ 3 1/2 hours" the sign closes 1200, while in "$ 3
+/// 1/2 hours" it prices 3. Only the first has a mixed duration.
+fn prices_mixed_count(src: &str, at: usize, end: usize) -> bool {
+    let head = src[..at].trim_end();
+    if head.len() < at
+        && head.strip_suffix(is_price_sign).is_some_and(|s| {
+            let left = s.trim_end();
+            let from = number_start(left, left.len());
+            left.ends_with(digit)
+                && (s.len() == left.len()
+                    || left[from..].contains(char::is_whitespace)
+                    || crate::grammar_step::before_measure(src, left.len()))
+                && !turbo_grammar::engine::paragraph_break_in(&s[left.len()..])
+        })
+        && duration_after_price(src, at)
+    {
+        return false;
+    }
+    price_before_pair(src, at, end)
 }
 
 /// Whether a price sign stands immediately before `start` or
@@ -77,7 +227,18 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
 /// digit right behind it opens the next amount (`7/4/2026€20`, `3pm€5`).
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
     let mut after = src.get(end..).unwrap_or_default().chars();
-    (src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, start, end))
+    prefix_amount(src, start, end)
+        || (src[end..].starts_with(char::is_whitespace)
+            && (src[end..].trim_start().starts_with(super::is_vulgar)
+                || proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some())
+            && prices_mixed_count(src, number_start(src, end), end))
+        // Keep the last group of "1 234 € 3 hours" outside the
+        // time window even though the sign stands on its own.
+        || (src[end..].starts_with(char::is_whitespace)
+            && count_after_sign(src, end)
+            && (src[number_start(src, end)..end].contains(char::is_whitespace)
+                || crate::grammar_step::before_measure(src, end))
+            && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
@@ -259,6 +420,7 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
             start = numerator;
         }
     }
+    let pair = proper_fraction(src, start)?;
     let mut at = start;
     while let Some(c) = src.get(..at).unwrap_or_default().chars().next_back().filter(|c| c.is_whitespace()) {
         at -= c.len_utf8();
@@ -266,24 +428,41 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if turbo_grammar::engine::paragraph_break_in(&src[at..start]) {
         return None;
     }
+    // In "20 USD 1/2 kg" the code closes a price. Its following
+    // fraction has a unit and cannot be a calendar date.
+    if let Some((before, true)) = strip_code(&src[..at]) {
+        let value = before.trim_end();
+        let from = number_start(src, value.len());
+        if from < value.len()
+            && is_amount(value, from, value.len())
+            && !turbo_grammar::engine::paragraph_break_in(&before[value.len()..])
+            && pair.has_unit(src)
+        {
+            return Some(pair);
+        }
+    }
     let suffix_sign = src.get(..at).and_then(|s| s.chars().next_back()).filter(|&c| is_price_sign(c));
     if let Some(sign) = suffix_sign {
         at -= sign.len_utf8();
     }
     let end = at;
-    while src.as_bytes().get(at.wrapping_sub(1)).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'.' | b',')) {
-        at -= 1;
-    }
+    let at = number_start(src, end);
     if at == end {
         return None;
     }
-    let prefix =
-        src.get(..at).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, at, end);
+    let prefix = prices_mixed_count(src, at, end);
     let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
     if !(prefix || suffix) {
         return None;
     }
-    proper_fraction(src, start)
+    Some(pair)
+}
+
+/// The unit grammar reads the folded digits, including mixed scripts
+/// on opposite sides of the slash. Compare the same two fields here.
+pub(in crate::extract) fn starts_proper_fraction(measure: &str) -> bool {
+    let folded = crate::grammar_step::ascii_digits(measure);
+    proper_fraction(folded.as_ref().map_or(measure, |(s, _)| s.as_str()), 0).is_some()
 }
 
 fn proper_fraction(src: &str, start: usize) -> Option<PricedFraction> {

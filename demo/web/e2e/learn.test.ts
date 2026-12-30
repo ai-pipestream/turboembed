@@ -103,6 +103,12 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       // The need is met, and the page says what the server found.
       assert.equal(await page.locator("li.lesson-need.unmet").count(), 0);
       assert.match((await page.locator("details.lesson-hardware summary").textContent()) ?? "", /^This server found \d+ devices?: CPU: /);
+      // Leave two lines for the server's device names, however many it has here.
+      const run = await block.locator("button.turbo-run").boundingBox();
+      const devices = await page.locator(".lesson-server").boundingBox();
+      if (!run || !devices) throw new Error("Run or the device list is missing");
+      const screen = name === "desktop" ? 800 : height;
+      assert.ok(run.y >= 0 && run.y + run.height - devices.height + 70 <= screen, `Run ends at ${run.y + run.height}`);
       // The lesson's words are in the box, in place of the fallback.
       assert.equal(await block.locator("textarea").inputValue(), TEXTS);
       assert.equal(await block.locator(".turbo-fallback").isVisible(), false);
@@ -242,6 +248,7 @@ test("a block's texts go with the reader to the tab that takes them further", as
     const beside = "Opened beside the lesson.";
     await block.locator("textarea").fill(beside);
     await watchClicks(page);
+    await link.evaluate((a) => a.addEventListener("auxclick", (e) => a.setAttribute("data-prevented", String(e.defaultPrevented))));
     const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]).catch(
       async (e: Error) => {
         // Twice now (issues #4941 and #5094) the click opened no tab, and
@@ -250,6 +257,7 @@ test("a block's texts go with the reader to the tab that takes them further", as
         throw new Error(`${e.message}\n${await whyNoTab(page, beside)}`);
       },
     );
+    assert.equal(await link.getAttribute("data-prevented"), "false", "the browser opens the tab");
     await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
     assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
     await tab.close();
@@ -335,6 +343,10 @@ test("with scripts off a lesson reads the same and shows what its block would se
     const fallback = page.locator("figure.turbo-block .turbo-fallback");
     assert.equal(await fallback.isVisible(), true);
     assert.match((await fallback.textContent()) ?? "", /turbo run embed\ntext: The cat sat on the mat\./);
+    const image = fallback.locator("img");
+    assert.equal(await image.isVisible(), true);
+    assert.match((await image.getAttribute("alt")) ?? "", /potion-base-8M.*0\.400.*1\.000/);
+    assert.ok(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0));
     // The block as a Rust program, closed under what the block would send, with its command.
     const example = page.locator("figure.turbo-block > details.turbo-example");
     assert.equal(await example.locator("summary").textContent(), "The same call in Rust");
@@ -582,8 +594,13 @@ test("Your first call says what its block shows, on the model the lesson names",
     assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
     // The command follows the reader's text, and a text with an apostrophe reaches the program whole.
     assert.equal((await typed((await shown.textContent()) ?? "", stack.grpc)).split("\n")[1], `1.000  ${apart}`);
+    // Reversing the roles changes the meaning but keeps the same bag of words.
+    await block.locator("textarea").fill("The cat sat on the mat.\nThe mat sat on the cat.");
+    await block.locator("button.turbo-run").click();
+    await block.locator("table.turbo-matrix").waitFor();
+    assert.deepEqual(await cells(page), [["1.000", "1.000"], ["1.000", "1.000"]]);
     await block.locator("textarea").fill("The cat's mat.");
-    assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.'");
+    assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --model 'potion-base-8M'");
     assert.equal(await typed((await shown.textContent()) ?? "", stack.grpc), "potion-base-8M: 1 vector of 256 numbers\n1.000\n");
     assert.deepEqual(errors, []);
   } finally {

@@ -141,6 +141,21 @@ impl GrammarAnnotator {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find_quantities(&self, text: &str, view: turbo_analysis::ViewId) -> Result<Quantities, Error> {
+        Ok(self.find_quantities_and_money(text, view)?.0)
+    }
+
+    /// Read the quantity and money layers in one parse, without selecting
+    /// numbers or ordinals. The query reader maps both back from its copy
+    /// with decimal digits folded to ASCII.
+    ///
+    /// # Errors
+    ///
+    /// When `text` is longer than `u32::MAX` bytes.
+    pub fn find_quantities_and_money(
+        &self,
+        text: &str,
+        view: turbo_analysis::ViewId,
+    ) -> Result<(Quantities, Money), Error> {
         check_len(text)?;
         let mut found = Found {
             numbers: Numbers::new(view),
@@ -153,7 +168,9 @@ impl GrammarAnnotator {
             push_percents(parser, text, mentions, digits, &mut found.percents);
             push_quantities(parser, text, mentions, digits, &mut found);
         });
-        Ok(if found.quantities.is_empty() { found.percents } else { merge(&found.percents, &found.quantities) })
+        let quantities =
+            if found.quantities.is_empty() { found.percents } else { merge(&found.percents, &found.quantities) };
+        Ok((quantities, found.money))
     }
 
     /// The grammar's number and unit words, for a check before a parse.
@@ -337,7 +354,7 @@ fn push_number(
 }
 
 impl Annotator for GrammarAnnotator {
-    const VERSION: &'static str = "3";
+    const VERSION: &'static str = "4";
     const ID: &'static str = "turbo-grammar:numbers";
     type Reads = (View,);
     type Writes = (Numbers, Quantities, Ordinals, Money);

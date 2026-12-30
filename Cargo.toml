@@ -102,3 +102,10 @@ license = "Apache-2.0"
 # program in a debugger, set CARGO_PROFILE_DEV_DEBUG=2 for that build.
 [profile.dev]
 debug = false
+
+# The model kernels are plain Rust, and unoptimized they run about ten
+# times slower: the page test that distils MiniLM needs four minutes on a
+# fast machine and over ten on a slow one, against half a minute. Debug
+# assertions and overflow checks stay on here too.
+[profile.dev.package.turbo]
+opt-level = 2

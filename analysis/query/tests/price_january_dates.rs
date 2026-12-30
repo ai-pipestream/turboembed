@@ -180,3 +180,16 @@ fn day_qualifiers_after_a_price_need_a_day_word() {
         check(&format!("$20 {phrase}"), &[price()]);
     }
 }
+
+#[test]
+fn a_regional_dollar_price_leaves_the_date_and_its_clock_intact() {
+    for price in ["$A5", "$US5", "$CA5", "A$5", "CDN$5"] {
+        for day in [
+            date("3/4 at 3pm", "2027-03-04T15:00", "2027-03-04T16:00"),
+            date("1/16", "2027-01-16T00:00", "2027-01-17T00:00"),
+        ] {
+            let query = format!("{price} {}", day.0);
+            check(&query, &[(price.into(), None, None), day]);
+        }
+    }
+}

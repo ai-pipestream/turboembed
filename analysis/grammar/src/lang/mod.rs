@@ -15,6 +15,7 @@ mod signed_amount;
 pub(crate) mod unit_pack;
 mod whole_count;
 
+pub use en::unit::{english_currency_prefix, english_measure, price_position};
 pub use unit_pack::{negation_word, scale_power};
 
 use std::sync::OnceLock;

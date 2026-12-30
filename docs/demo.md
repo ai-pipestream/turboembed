@@ -531,6 +531,42 @@ and `TURBO_KSERVE_WORKBENCH_*` variables by name.
 
 ## The Learn area
 
+With the default build, run `turbo-kserve --learn` and open
+[the lessons](http://127.0.0.1:8080/learn/). The gRPC listener is at
+`127.0.0.1:8081`. The server prints the flags it added and the path to
+a new private folder under your temporary directory. It leaves your
+training runs, vocabularies and catalog there when you stop it. You
+can remove that folder once you are done with them.
+
+The server fetches the pinned Potion bundle into this folder on each
+fresh start. It serves the same weights twice on CPU, once at model
+precision and once at the fastest precision for the device. The first
+lesson uses `potion-base-8M`. The precision lesson compares it with
+`potion-base-8M-fast`. Lessons that call for more models, exchange
+rates or a GPU have their own setup instructions.
+
+Use this preset on a computer you trust. It enables `--admin` and
+`--zoo`. The workbench forwards the lessons' index, collection,
+vocabulary, training and catalog writes, including loading a bundle.
+The local catalog user is `learner`. The preset records no agreements
+and refuses `--accept-terms`. Even with an explicit catalog, startup
+by model id requires a bundle or recipe whose terms need no acceptance. All
+listeners, including HTTP and metrics if enabled, must be on loopback.
+
+Explicit flags replace the corresponding defaults. For example,
+`turbo-kserve --learn --workbench-listen 127.0.0.1:8090` moves the page.
+Giving `--model`, `--config` or `--bundle-dir` replaces both Potion
+entries. An explicit list of `--workbench-allow` methods replaces the
+preset list. If you specify a directory, the server uses that directory
+for the corresponding files. Of the server settings in the
+environment, the preset keeps only bearer tokens, TLS and workbench
+credentials, message and stream limits, HTTP and metrics listeners
+and the PII output limit. It ignores deployment settings such as
+stores, model lists, Drive sign-in, release grants, document sinks
+and trace exporters. The recorded policy requirement from the environment
+applies only if you give an explicit `--pii-grant`. To load your own table of
+currency rates, pass `--exchange-rates` explicitly.
+
 Choose **Learn** in the workbench header, then **Your first call**.
 You'll compare two sentences, change one and see how the score changes.
 Use **Workbench** at the top of any lesson to return to the tabs.
@@ -1048,10 +1084,11 @@ with and without the flag.
 
 `scripts/e2e-web.sh` runs the page itself in a browser: it builds both
 binaries, starts the server on the CPU with `testdata/tiny-bert-bundle`
-at each tier and `testdata/tiny-modernbert-bundle`, starts the demo in
-front of it, and runs each file in `demo/web/e2e` under Node, one file
-at a time, with Playwright driving Chromium. Nothing is stubbed here
-either: every call the page makes goes through the demo to the server.
+at each tier, `testdata/tiny-modernbert-bundle` and the exchange rates of
+`examples/manual/ecb-rates.csv`, starts the demo in front of it, and
+runs each file in `demo/web/e2e` under Node, one file at a time, with
+Playwright driving Chromium. Nothing is stubbed here either: every call
+the page makes goes through the demo to the server.
 
 - Each tab at 1280 and 390 pixels wide, after the first thing a visitor
   does there (Embed, Run, Analyze, or the lists a tab reads when it
@@ -1250,19 +1287,25 @@ Two things still start a demo there, because only a demo can do them:
 the test that opens a page under a stopped server, and a second page
 with other settings on one server (`addDemo`).
 
-CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
-steps that check the generated code and the bundle. On a pull request
+CI runs both ways in parallel in the `pages` matrix (.github/workflows/ci.yml).
+After `proto` checks the generated code, bundle and offline replay, the demo
+and workbench each run the full suite on a separate runner. Both must pass.
+On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
-test bundles, the potion-base-8M recipe, `scripts/e2e-web.sh`,
+test bundles, the recipes of the lessons' models (potion-base-8M and
+potion-multilingual-128M), `scripts/lesson-widths.sh` for
+snowflake-arctic-embed-m-v1.5, `scripts/lesson-pooled.sh` and the recipe for
+all-minilm-l6-v2, `scripts/e2e-web.sh`,
 `scripts/build-web.sh` or the workflow changed; the hourly run always
 runs it.
 
 ## Entity voting and relationships
 
 In Analyze, load a sample passage, Chapter I of *Pride and Prejudice*, or a full
-document. Add a text under `demo/static/samples/texts/` and an entry in
-`demo/static/samples/catalog.json` to include another sample in the build.
+document. Add a `.txt` or `.md` file under `demo/static/samples/texts/` and
+an entry in `demo/static/samples/catalog.json` to include another sample in
+the build.
 The passage starts at the catalog's `passage` text. An optional `chapter`
 gives its title and the last text to include.
 

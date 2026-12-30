@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Edge, Edges, Error, Ix, Refs, Span, Tag, TagSet, View};
-use turbo_analysis_layers::Entities;
+use turbo_analysis_layers::{Entities, ScoreError};
 use turbo_matcher::FuzzyMatchPolicy;
 use turbo_unicode::java::to_lowercase;
 
@@ -27,7 +27,7 @@ use crate::fold::Folder;
 use crate::gazetteer::Gazetteer;
 use crate::geocode::{
     DEFAULT_LOCATION_TYPE, GeoResolution, GeocodeError, Geocoder, Locations, MentionPolicy, by_prior_entry,
-    hash_location_types, normalize_location_types,
+    hash_location_types, hash_with_options, normalize_location_types,
 };
 
 pub use self::fuzzy::{FuzzyMetric, FuzzyStringScorer, jaro_similarity, jaro_winkler, normalized_levenshtein};
@@ -152,6 +152,7 @@ pub struct GeoEntityLinker<G> {
     max_candidates_per_mention: usize,
     location_types: HashSet<String>,
     mention_policy: MentionPolicy,
+    min_score: f64,
 }
 
 impl<G: Gazetteer> GeoEntityLinker<G> {
@@ -170,6 +171,7 @@ impl<G: Gazetteer> GeoEntityLinker<G> {
             max_candidates_per_mention: DEFAULT_MAX_CANDIDATES,
             location_types,
             mention_policy: MentionPolicy::All,
+            min_score: 0.0,
         }
     }
 
@@ -218,6 +220,18 @@ impl<G: Gazetteer> GeoEntityLinker<G> {
     pub fn with_mention_policy(mut self, policy: MentionPolicy) -> Self {
         self.mention_policy = policy;
         self
+    }
+
+    /// Leaves out the location entities with a score less than `min_score`,
+    /// a number from 0 to 1, when the linker runs as a step, so they are no
+    /// context for the others either. An entity with a score of 0 has none
+    /// and stays ([`Entities::is_below`]). For the names of
+    /// [`NameAnnotator`](crate::NameAnnotator) and
+    /// [`CountryAnnotator`](crate::CountryAnnotator) that is
+    /// [`PLACE_SCORE`](crate::PLACE_SCORE).
+    pub fn with_min_score(mut self, min_score: f64) -> Result<Self, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
     }
 
     pub fn with_location_types<'a>(
@@ -407,7 +421,7 @@ impl<G: Gazetteer> GeoEntityLinker<G> {
         if self.fuzzy_policy.is_enabled() {
             h.fold_u64(self.fuzzy_policy.fingerprint());
         }
-        hash_location_types(h.finish(), &self.location_types)
+        hash_with_options(hash_location_types(h.finish(), &self.location_types), self.min_score, false)
     }
 }
 
@@ -426,7 +440,7 @@ impl<G: Gazetteer + Send + Sync + 'static> Annotator for GeoEntityLinker<G> {
         let mut admitted_entities: Vec<(Ix<Entities>, Span)> = Vec::new();
         let mut lower_buf = String::new();
         for (ix, span) in entities.spans.iter() {
-            if span.is_empty() {
+            if span.is_empty() || entities.is_below(ix.get(), self.min_score) {
                 continue;
             }
             lower_buf.clear();

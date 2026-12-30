@@ -98,9 +98,10 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> 
             if m.spans.iter().any(|(_, raw)| {
                 let s = doc.to_source(view, raw);
                 s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !(key.name == GRAMMAR_MONEY.name
-                        && super::written_amounts::ends_in_priced_fraction(doc.source(), s))
+                    && (s.end.saturating_sub(s.start) > span_len
+                        || (length && super::currency::borrows_group(doc.source(), s, span)))
+                    && !super::rejected_price(doc.source(), s, key.name == GRAMMAR_MONEY.name)
+                    && (key.name == GRAMMAR_MONEY.name || !super::currency::reuses_price_sign(doc, s, &[]))
             }) {
                 return true;
             }
@@ -325,6 +326,15 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && covered_by_ordinal(doc, span)
                     && !clock_cue_before(doc.source(), span)
                     && !clock_range_follows(doc.source(), span)
+                {
+                    continue;
+                }
+                // "a day_1" begins an identifier. An ideograph or kana can
+                // start another word without a space, as in "2 hours会议".
+                if m.kind == TimeKind::Duration
+                    && surface.ends_with(char::is_alphabetic)
+                    && !super::word_end(doc.source(), span.end as usize)
+                    && !doc.source()[span.end as usize..].starts_with(super::unspaced_letter)
                 {
                     continue;
                 }

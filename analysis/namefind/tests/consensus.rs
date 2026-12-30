@@ -485,3 +485,35 @@ fn an_input_with_a_least_score_gives_no_entity_and_no_vote_below_it() {
         assert_eq!(votes(&both), without, "{policy:?}");
     }
 }
+
+/// An input can leave one of its types out of the merged layer, under every
+/// policy, and its own layer keeps it.
+#[test]
+fn an_input_without_a_type_gives_no_entity_and_no_vote_of_it() {
+    let doc = document();
+    let crf = doc.get_key(&Key::<Entities>::named("crf")).unwrap();
+    let label = crf.kinds.label(crf.kind[0]).to_owned();
+    let of_type = |at: usize| crf.kinds.label(crf.kind[at]) == label;
+    let policies = [
+        EntityMergePolicy::RawUnion,
+        EntityMergePolicy::PriorityFallback,
+        EntityMergePolicy::Consensus { min_votes: NonZeroU32::MIN, overlap_rule: FilterRule::HighestScore },
+    ];
+    for policy in policies {
+        let merger = || ConsensusEntityMerger::new(NAMES.map(Key::<Entities>::named).to_vec(), Key::DEFAULT, policy);
+        let without = merger().without_type(&Key::named("crf"), &label);
+        assert_ne!(Step::config_hash(&merger()), Step::config_hash(&without));
+        let twice = merger().without_type(&Key::named("crf"), &label).without_type(&Key::named("crf"), &label);
+        assert_eq!(Step::config_hash(&twice), Step::config_hash(&without));
+        let other = merger().without_type(&Key::named("dictionary"), &label);
+        assert_ne!(Step::config_hash(&other), Step::config_hash(&without));
+        let least = merger().with_least_score(&Key::named("crf"), 0.0);
+        assert_eq!(Step::config_hash(&merger()), Step::config_hash(&least));
+        let (_, evidence) = without.build(&doc).unwrap();
+        let crf_votes: Vec<usize> =
+            evidence.support.iter().filter(|s| s.layer == 2).map(|s| s.start as usize).collect();
+        assert!(!crf_votes.iter().any(|&at| of_type(at)), "{policy:?} {crf_votes:?}");
+        // The votes of the other inputs stay.
+        assert!(evidence.support.iter().any(|s| s.layer != 2), "{policy:?}");
+    }
+}

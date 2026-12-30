@@ -105,7 +105,7 @@ pub static RULES: &[Rule] = &[
         NUM,
         0,
         &[node_if(NUMERAL, non_negative_integer), node_if(NUM, digit_proper_fraction)],
-        b_mixed,
+        fractions::b_mixed_digits,
     ),
     r("frac_vulgar", NUM, 0, &[node(VULGAR)], b_vulgar),
     r("frac_over", NUM, 0, &[node_if(INT, integer), word("over"), node_if(INT, positive_integer)], b_over),

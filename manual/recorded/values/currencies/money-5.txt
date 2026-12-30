@@ -1,0 +1,10 @@
+model none (currency rules)
+device CPU
+request-response-sha256 a6fe9171d0ca89c0c845bae5f1a383399d6ff282e7fd0f77dbc1c93b57bfa1e0 18b598b152ca5bedcbc116a38498de0cd28669e29250977419c667f339e44804 3a58588c60e347c579fd6f4f9e1144aa2b73679ad558517e59ea1e3b274767ea
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block money
+text Shares rose in Toronto. Canadian retailer Orex closed at C$142.10. In New York, Apple added $3.20.
+step turbo-numeric:converted-money
+target-currency USD
+home-country none
+publication-date 2026-12-24

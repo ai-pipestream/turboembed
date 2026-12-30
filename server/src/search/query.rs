@@ -19,6 +19,10 @@ use crate::search::clauses::{
 };
 use crate::search::registry::{HybridIndex, ScoreMap, bad_arg, parse_space, shared_query_profile};
 
+// Row -> matching child position -> the value added at the root join.
+// Keep this sparse. A child need not match any given row.
+type Contributions = HashMap<u32, HashMap<u32, f64>>;
+
 pub(crate) type RankedRow = (u32, f64, Vec<MatchedSpan>);
 
 pub(crate) enum SearchStep {
@@ -165,13 +169,21 @@ pub(crate) fn retrieve_candidates(
         top_nodes.push(eval_semantic_clause(ix, &sem, embedded_queries)?);
     }
 
+    let mut contributions = Contributions::new();
     if let Some(ast) = &req.query_ast {
         if let Some(Clause::Filter(fc)) = &ast.clause
             && !top_nodes.is_empty()
         {
             narrowing_filters.push(eval_filter_clause(ix, fc));
         } else {
-            top_nodes.push(eval_node(ix, ast, cand_k, embedded_queries)?);
+            let explain = req.natural_query.is_empty() && req.query_vector.is_empty() && rerank_query.is_none();
+            top_nodes.push(eval_node(
+                ix,
+                ast,
+                cand_k,
+                embedded_queries,
+                explain.then_some((top_k, &mut contributions)),
+            )?);
         }
     }
 
@@ -179,10 +191,10 @@ pub(crate) fn retrieve_candidates(
         if top_nodes.len() == 1 {
             top_nodes.pop().unwrap()
         } else {
-            fuse_score_maps(&top_nodes, JoinOperator::Or, FusionStrategy::ReciprocalRank, 60.0)
+            fuse_score_maps(&top_nodes, JoinOperator::Or, FusionStrategy::ReciprocalRank, 60.0, None)
         }
     } else if !narrowing_filters.is_empty() {
-        fuse_score_maps(&narrowing_filters, JoinOperator::And, FusionStrategy::Score, 60.0)
+        fuse_score_maps(&narrowing_filters, JoinOperator::And, FusionStrategy::Score, 60.0, None)
     } else {
         ScoreMap::new()
     };
@@ -225,6 +237,7 @@ pub(crate) fn retrieve_candidates(
         ranked,
         analyzed_query_terms,
         extracted_filters,
+        contributions,
     )))
 }
 
@@ -235,6 +248,7 @@ pub(crate) fn materialize_search_response(
     ranked: Vec<RankedRow>,
     analyzed_query_terms: Vec<String>,
     extracted_filters: Vec<ExtractedFilterProto>,
+    mut contributions: Contributions,
 ) -> SearchResponse {
     let expand_parent = req.parent_expansion.as_ref().is_some_and(|p| p.enabled);
     let max_parent_tokens = req.parent_expansion.as_ref().map_or(0, |p| p.max_parent_tokens as usize);
@@ -279,7 +293,11 @@ pub(crate) fn materialize_search_response(
             has_parent,
             text: ch.text.clone(),
             parent_text,
-            attribution: Some(ChunkAttribution { matched_spans, signal_scores }),
+            attribution: Some(ChunkAttribution {
+                matched_spans,
+                signal_scores,
+                join_contributions: contributions.remove(&row).unwrap_or_default(),
+            }),
             attributes: ch.attributes.clone().into_iter().collect(),
             page_start: ch.page_span.map_or(0, |(a, _)| a),
             page_end: ch.page_span.map_or(0, |(_, b)| b),
@@ -333,6 +351,7 @@ fn eval_node(
     node: &QueryNode,
     default_k: usize,
     embedded_queries: &HashMap<String, Vec<f32>>,
+    explain: Option<(usize, &mut Contributions)>,
 ) -> Result<ScoreMap> {
     let Some(clause) = &node.clause else {
         return Err(bad_arg("QueryNode.clause must be set"));
@@ -350,7 +369,7 @@ fn eval_node(
             if !boost.is_finite() || *boost < 0.0 {
                 return Err(bad_arg(format!("BoostClause.boost must be finite and >= 0, got {boost}")));
             }
-            let mut m = eval_node(ix, child_node, default_k, embedded_queries)?;
+            let mut m = eval_node(ix, child_node, default_k, embedded_queries, None)?;
             for (score, spans) in m.values_mut() {
                 *score *= f64::from(*boost);
                 for sp in spans {
@@ -369,14 +388,20 @@ fn eval_node(
             let k_val = if *rrf_k <= 0.0 || !rrf_k.is_finite() { 60.0 } else { f64::from(*rrf_k) };
             let mut maps = Vec::with_capacity(children.len());
             for ch in children {
-                maps.push(eval_node(ix, ch, default_k, embedded_queries)?);
+                maps.push(eval_node(ix, ch, default_k, embedded_queries, None)?);
             }
-            Ok(fuse_score_maps(&maps, join_op, strat, k_val))
+            Ok(fuse_score_maps(&maps, join_op, strat, k_val, explain))
         }
     }
 }
 
-fn fuse_score_maps(maps: &[ScoreMap], op: JoinOperator, fusion: FusionStrategy, rrf_k: f64) -> ScoreMap {
+fn fuse_score_maps(
+    maps: &[ScoreMap],
+    op: JoinOperator,
+    fusion: FusionStrategy,
+    rrf_k: f64,
+    explain: Option<(usize, &mut Contributions)>,
+) -> ScoreMap {
     let mut rank_maps: Vec<HashMap<u32, usize>> = Vec::new();
     if fusion == FusionStrategy::ReciprocalRank {
         for m in maps {
@@ -391,8 +416,12 @@ fn fuse_score_maps(maps: &[ScoreMap], op: JoinOperator, fusion: FusionStrategy, 
     candidates.sort_unstable();
     candidates.dedup();
 
+    let addend = |mi: usize, row: u32, score: f64| match fusion {
+        FusionStrategy::Score => score,
+        FusionStrategy::ReciprocalRank => 1.0 / (rrf_k + rank_maps[mi][&row] as f64),
+    };
     let mut out = ScoreMap::new();
-    for row in candidates {
+    for &row in &candidates {
         if op == JoinOperator::And && !maps.iter().all(|m| m.contains_key(&row)) {
             continue;
         }
@@ -400,17 +429,47 @@ fn fuse_score_maps(maps: &[ScoreMap], op: JoinOperator, fusion: FusionStrategy, 
         let mut all_spans = Vec::new();
         for (mi, m) in maps.iter().enumerate() {
             if let Some((s, spans)) = m.get(&row) {
-                match fusion {
-                    FusionStrategy::Score => fused += *s,
-                    FusionStrategy::ReciprocalRank => {
-                        let r = rank_maps[mi][&row] as f64;
-                        fused += 1.0 / (rrf_k + r);
-                    }
-                }
+                fused += addend(mi, row, *s);
                 all_spans.extend(spans.iter().cloned());
             }
         }
         out.insert(row, (fused, all_spans));
     }
+    // A filter can match the entire index. Reuse the candidate buffer and
+    // allocate breakdowns only for winners. No later filter or reranking
+    // applies when this join is the entire query.
+    if let Some((limit, parts)) = explain {
+        candidates.retain(|r| out.contains_key(r));
+        if candidates.len() > limit {
+            candidates.select_nth_unstable_by(limit, |a, b| out[b].0.total_cmp(&out[a].0).then_with(|| a.cmp(b)));
+            candidates.truncate(limit);
+        }
+        for row in candidates {
+            let scores = maps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| m.get(&row).map(|(s, _)| (i as u32, addend(i, row, *s))))
+                .collect();
+            parts.insert(row, scores);
+        }
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explain_only_the_winners_including_ties_at_the_cut() {
+        let hits: ScoreMap = (0..1000).map(|i| (i, (1.0, Vec::new()))).collect();
+        let sparse = ScoreMap::from([(3, (2.0, Vec::new()))]);
+        let mut parts = Contributions::new();
+        let joined =
+            fuse_score_maps(&[hits, sparse], JoinOperator::Or, FusionStrategy::Score, 60.0, Some((2, &mut parts)));
+        assert_eq!(joined.len(), 1000);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[&3], HashMap::from([(0, 1.0), (1, 2.0)]));
+        assert_eq!(parts[&0], HashMap::from([(0, 1.0)]));
+    }
 }
