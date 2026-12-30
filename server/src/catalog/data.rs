@@ -30,8 +30,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod revoke;
-#[cfg(all(test, windows))]
-use revoke::REVOKES;
 #[cfg(test)]
 use revoke::{create_new, remove_by_rename_with, reserve};
 use revoke::{is_fresh_reservation, is_revoked_name, remove_by_rename};
