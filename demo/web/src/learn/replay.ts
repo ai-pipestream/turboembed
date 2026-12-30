@@ -10,10 +10,19 @@ import { currencyExercise } from "./recorded-money.js";
 // Export embeds the checked request and response digests in this script.
 declare const RECORDED_PAIRS: readonly string[];
 declare const RECORDED_RULES: boolean;
+declare const RECORDED_FILES: Record<string, string> | null;
+const slug = (document.currentScript as HTMLScriptElement | null)?.dataset.lesson;
 
 type Kind = "money" | "values" | "filters" | "stems" | TextKind | "embedding";
 
 async function recorded(index: number, kind: Kind): Promise<Uint8Array> {
+  if (RECORDED_FILES) {
+    const encoded = RECORDED_FILES[`${slug}/${kind}-${index}`];
+    if (!encoded) throw new Error("The recording is unavailable.");
+    const bytes = atob(encoded);
+    if (bytes.length > 65536) throw Error("Invalid recording size.");
+    return Uint8Array.from(bytes, (c) => c.charCodeAt(0));
+  }
   const stream = kind !== "filters" && kind !== "stems" && kind !== "embedding";
   const response = await fetch(`./${kind}-${index}.pb${stream ? ".gz" : ""}`, { redirect: "error", mode: "same-origin" });
   if (!response.ok) throw new Error("The recording is unavailable.");

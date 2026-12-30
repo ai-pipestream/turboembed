@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
@@ -61,13 +61,19 @@ try {
     if (!sha || metadata !== note(sha)) throw Error("Stale recording for " + path);
     answers.push({ path, data, metadata, pair, suffix });
   }
-  if (command === "export") {
+  const portable = command === "portable";
+  const exporting = portable || command === "export";
+  if (exporting) {
+    // Local files cannot fetch sibling recordings. Carry the checked
+    // bytes in a classic script and keep their request/response pins.
+    const files = portable ? Object.fromEntries(answers.map(({path, data}) =>
+      [path.split(sep).join("/"), data.toString("base64")])) : null;
     await build({entryPoints: ["demo/web/src/learn/replay.ts"], outfile: join(target, "replay.js"),
-                 define: { ...define, RECORDED_PAIRS: JSON.stringify(answers.map((a) => a.pair)) },
-                 platform: "browser", target: "es2022", bundle: true, format: "esm", minify: true});
+                 define: { ...define, RECORDED_FILES: JSON.stringify(files), RECORDED_PAIRS: JSON.stringify(answers.map((a) => a.pair)) },
+                 platform: "browser", target: "es2022", bundle: true, format: portable ? "iife" : "esm", minify: true});
   }
-  if (command === "record" || command === "export") {
-    const out = command === "export" ? target : "manual/recorded";
+  if (command === "record" || exporting) {
+    const out = exporting ? target : "manual/recorded";
     for (const {path, data, metadata, suffix} of answers) {
       await mkdir(join(out, path, ".."), {recursive: true});
       await writeFile(join(out, path + suffix), data);

@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Open `index.html` in the unzipped manual to read the lessons and
+  replay recorded answers offline. Build the same folder with
+  `turbo-manual export --recorded out --base ./` (#4416).
+
 - `turbo-manual record --text` records Views and offsets,
   Normalization, two paragraphs with subwords and four stem searches
   for offline readers (#4416).

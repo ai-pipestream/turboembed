@@ -20,6 +20,7 @@ turbo-manual record (--embeddings | --money | --values | --text) --check
 turbo-manual export [--recorded-embeddings | --recorded] OUT [--base PREFIX] [--manual DIR] [--repository URL]
     Write one HTML page per lesson, the index and the images into OUT.
     PREFIX is the address the pages will be served under (default: /).
+    Use --base ./ to open index.html directly after unzipping.
     DIR reads the lessons from a folder; without it the lessons built
     into this binary are written. URL is where links to files of the
     repository lead.
@@ -114,7 +115,9 @@ fn write(args: &[String]) -> Result<(), Failure> {
     if let Some(base) = &values[0] {
         let web =
             ["http://", "https://"].iter().any(|scheme| base.strip_prefix(scheme).is_some_and(|host| !host.is_empty()));
-        if !base.starts_with('/') && !web {
+        if base == "./" {
+            options.page_suffix = "/index.html".into();
+        } else if !base.starts_with('/') && !web {
             return Err(Failure::Usage(
                 "--base is an address such as /turboembed/manual/ or https://example.com/manual/".into(),
             ));
@@ -126,7 +129,7 @@ fn write(args: &[String]) -> Result<(), Failure> {
     }
     let dir = if recorded {
         if values[1].is_some()
-            || !options.base.starts_with('/')
+            || (options.base != "./" && !options.base.starts_with('/'))
             || options.base.starts_with("//")
             || options.base.chars().any(char::is_control)
             || options.base.contains(['\\', '?', '#'])
@@ -147,7 +150,8 @@ fn write(args: &[String]) -> Result<(), Failure> {
         Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
     };
     let extra = if recorded {
-        record::run(&manual, if kind == "--recorded" { kind } else { "--embeddings" }, &["export", out])?
+        let command = if options.base == "./" { "portable" } else { "export" };
+        record::run(&manual, if kind == "--recorded" { kind } else { "--embeddings" }, &[command, out])?
     } else {
         0
     };
