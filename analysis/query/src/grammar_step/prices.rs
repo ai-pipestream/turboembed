@@ -41,18 +41,42 @@ fn count_before(head: &str) -> bool {
     })
 }
 
+/// Return the text after the digits, including an optional decimal
+/// part. Both the trigger and the matched price must see the same tail.
+fn after_number(text: &str) -> &str {
+    let after = text.trim_start_matches(digit);
+    if let Some(dec) = after.strip_prefix(['.', ',']).filter(|s| s.starts_with(digit)) {
+        return dec.trim_start_matches(digit);
+    }
+    after
+}
+
+fn group_tail(text: &str) -> Option<&str> {
+    super::space_group(' ', text).then(|| after_number(text))
+}
+
 /// Require a count or a unit. The grammar's broader trigger word list
 /// also includes currency names and links such as "and" and "in".
 fn measurement_after(tail: &str) -> bool {
-    let unit = tail.trim_start();
-    let word = unit.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let start = tail.trim_start();
+    let other = start.strip_prefix(turbo_unicode::props::dash).or_else(|| {
+        start
+            .get(..2)
+            .filter(|s| s.eq_ignore_ascii_case("to") && start[2..].starts_with(char::is_whitespace))
+            .map(|_| &start[2..])
+    });
+    let unit =
+        other.map(str::trim_start).filter(|s| s.starts_with(digit)).map_or(start, |s| after_number(s).trim_start());
+    let word =
+        unit.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
     !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
         && (unit.starts_with(['%', '％', '°'])
             || !word.is_empty()
                 && crate::lang_model::with_lowercase(word, |w| {
                     matches!(
                         w,
-                        "ssd"
+                        "off"
+                            | "ssd"
                             | "hdd"
                             | "ram"
                             | "count"
@@ -100,22 +124,22 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         let left = &text[..at];
         let right = &text[at + 1..];
         if left.ends_with(digit)
-            && slash_after_sign(right)
+            && right
+                .trim_start()
+                .strip_prefix(is_price_sign)
+                .is_some_and(|s| s.starts_with(char::is_whitespace) && s.trim_start().starts_with(digit))
             && turbo_grammar::lang::price_position(&left[..crate::extract::number_start(left, at)])
         {
             return true;
         }
-        if !left.ends_with(digit) || !super::space_group(' ', right) {
+        if !left.ends_with(digit) {
             return false;
         }
-        let mut after = right.trim_start_matches(digit);
-        if let Some(dec) = after.strip_prefix(['.', ',']).filter(|s| s.starts_with(digit)) {
-            after = dec.trim_start_matches(digit);
-        }
+        let Some(after) = group_tail(right) else { return false };
         let tail = after.trim_start_matches(' ');
         let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
         if tail.starts_with(is_price_sign) || iso_code(word) {
-            return !count_before(left.trim_end_matches(digit));
+            return true;
         }
         if measurement_after(after) {
             return false;
@@ -175,10 +199,7 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
                 tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
                 crate::extract::is_unit,
             );
-        let amount = field.split_once(['.', ',']).map_or(field, |(whole, fraction)| {
-            if !fraction.is_empty() && fraction.chars().all(digit) { whole } else { field }
-        });
-        let measure = amount.chars().count() == 3 && amount.chars().all(digit) && measurement_after(tail);
+        let measure = group_tail(field) == Some("") && measurement_after(tail);
         if pair || first || length || measure {
             return Some(price.trim_end());
         }
@@ -202,8 +223,8 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
     None
 }
 
-/// The numeric cursor still has the price in "gate 4 250€ fee".
-/// Discard the competing grammar reading that would also take the gate.
+/// In "gate 4 250€ fee" only 250€ is the price. Keep that part
+/// even when the price ends the query and the cursor reports nothing.
 fn borrows_count(text: &str, span: Span) -> bool {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
@@ -221,15 +242,22 @@ pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money)
     }
     let mut out = Money::new(money.spans.view());
     for (ix, span) in money.spans.iter() {
-        if borrows_count(text, span) {
-            continue;
-        }
-        if let Some(price) = price_prefix(text, span) {
+        let slice = if borrows_count(text, span) {
+            let raw = &text[span.range()];
+            let price = raw.trim_start_matches(digit).trim_start();
+            Some((span.end - price.len() as u32, price))
+        } else {
+            price_prefix(text, span).map(|price| (span.start, price))
+        };
+        if let Some((offset, price)) = slice {
             let (_, short) = inner.find_quantities_and_money(price, money.spans.view())?;
             if let Some((j, short_span)) = short.spans.iter().find(|(_, s)| s.start == 0) {
                 let mut m = short.get(j);
-                m.span = Span::new(span.start, span.start + short_span.end);
+                m.span = Span::new(offset, offset + short_span.end);
                 out.push_with_per(m, short.per(j).unwrap_or_default());
+                continue;
+            }
+            if offset != span.start {
                 continue;
             }
         }

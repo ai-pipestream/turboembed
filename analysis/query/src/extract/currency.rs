@@ -69,7 +69,7 @@ pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
 /// The numeric reader can restart at the sign in "1 234 € 12/25".
 /// Its shorter "€ 12" cannot compete with the date when the grammar
 /// has already used that sign to close the preceding price.
-pub(super) fn reuses_price_sign(doc: &Document, span: Span) -> bool {
+pub(super) fn reuses_price_sign(doc: &Document, span: Span, dates: &[super::QueryFilter]) -> bool {
     let src = doc.source();
     let Some(sign) = src[span.range()].chars().next().filter(|&c| super::is_price_sign(c)) else { return false };
     let end = span.start + sign.len_utf8() as u32;
@@ -79,7 +79,10 @@ pub(super) fn reuses_price_sign(doc: &Document, span: Span) -> bool {
     doc.get_key(&GRAMMAR_MONEY).is_some_and(|money| {
         money.spans.iter().any(|(_, raw)| {
             let price = doc.to_source(money.spans.view(), raw);
-            price.end == end && price.start < span.start && !rejected_price(src, price, true)
+            price.end == end
+                && price.start < span.start
+                && !rejected_price(src, price, true)
+                && !dates.iter().any(|date| date.span.overlaps(price))
         })
     })
 }

@@ -140,6 +140,29 @@ pub fn english_currency_prefix(raw: &str) -> bool {
             .any(|e| e.dim == CODE && e.flags & PREFIX != 0)
 }
 
+/// A range may start with a sign or code on either side of its price.
+fn range_starts_with_price(prior: &str) -> bool {
+    let marked = |s: &str| {
+        s.ends_with(is_currency_sign)
+            || s.split_whitespace()
+                .next_back()
+                .is_some_and(|w| w.len() == 3 && crate::unit::currency::code(&w.to_ascii_lowercase()).is_some())
+    };
+    if marked(prior) {
+        return true;
+    }
+    let mut rest = prior;
+    while rest.ends_with(|c| turbo_unicode::java::digit(c).is_some()) {
+        rest = rest
+            .trim_end_matches(|c| turbo_unicode::java::digit(c).is_some() || matches!(c, ',' | '.' | '’' | '\''))
+            .trim_end();
+        if marked(rest) {
+            return true;
+        }
+    }
+    false
+}
+
 /// In "under 20 € 12/25" the mark closes 20. A numeral in a
 /// preceding phrase such as "July 5" provides no such evidence.
 pub fn price_position(before: &str) -> bool {
@@ -150,8 +173,7 @@ pub fn price_position(before: &str) -> bool {
         || head.split_whitespace().next_back().is_some_and(|word| {
             if word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("to") {
                 let prior = head[..head.len() - word.len()].trim_end();
-                return prior.ends_with(is_currency_sign)
-                    || prior.split_whitespace().next_back().is_some_and(|w| crate::unit::currency::code(w).is_some());
+                return range_starts_with_price(prior);
             }
             [
                 "under", "over", "below", "above", "than", "between", "least", "most", "max", "min", "price", "pay",
@@ -183,7 +205,7 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
             || ctx.punct(mark).is_some_and(is_currency_sign)
                 && (ctx.lexeme(mark).glued
                     || ctx.raw(mark - 1).contains(char::is_whitespace)
-                    || slash_pair_after(ctx, mark) && price_position(&ctx.text[..ctx.lexeme(mark - 1).start as usize])))
+                    || price_position(&ctx.text[..ctx.lexeme(mark - 1).start as usize])))
 }
 
 /// The unit after a number may belong to a separate count or fraction

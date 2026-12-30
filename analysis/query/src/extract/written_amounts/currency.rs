@@ -209,7 +209,9 @@ fn prices_mixed_count(src: &str, at: usize, end: usize) -> bool {
             let left = s.trim_end();
             let from = number_start(left, left.len());
             left.ends_with(digit)
-                && (s.len() == left.len() || left[from..].contains(char::is_whitespace))
+                && (s.len() == left.len()
+                    || left[from..].contains(char::is_whitespace)
+                    || turbo_grammar::lang::price_position(&left[..from]))
                 && !turbo_grammar::engine::paragraph_break_in(&s[left.len()..])
         })
         && duration_after_price(src, at)
@@ -235,8 +237,7 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (src[end..].starts_with(char::is_whitespace)
             && count_after_sign(src, end)
             && (src[number_start(src, end)..end].contains(char::is_whitespace)
-                || turbo_grammar::lang::price_position(&src[..number_start(src, end)])
-                    && crate::grammar_step::slash_after_sign(&src[end..]))
+                || turbo_grammar::lang::price_position(&src[..number_start(src, end)]))
             && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())

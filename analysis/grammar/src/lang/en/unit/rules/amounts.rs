@@ -10,6 +10,18 @@ use crate::lang::unit_pack::money_and_half;
 // Quantities.
 
 pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // "July 5, 2026 $ 3/4" has a date followed by a price.
+    // Do not take the sign from the fraction to price the year.
+    let mark = ctx.end - 1;
+    if ctx.punct(mark).is_some_and(is_currency_sign)
+        && !ctx.lexeme(mark).glued
+        && ctx.after().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral && ctx.joins_previous(i))
+        && (crate::lang::en::unit::slash_pair_after(ctx, mark)
+            || (ctx.start + 1 < mark && ctx.is_punct(ctx.start + 1, '/')))
+        && !closes_price(ctx, mark)
+    {
+        return None;
+    }
     // The count of prefix money is spent there: `$5 and a half liter`
     // is no 5.5 liters.
     if crate::lang::half_count_is_prefix_money(ctx) {

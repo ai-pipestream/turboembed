@@ -101,7 +101,7 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> 
                     && (s.end.saturating_sub(s.start) > span_len
                         || (length && super::currency::borrows_group(doc.source(), s, span)))
                     && !super::rejected_price(doc.source(), s, key.name == GRAMMAR_MONEY.name)
-                    && (key.name == GRAMMAR_MONEY.name || !super::currency::reuses_price_sign(doc, s))
+                    && (key.name == GRAMMAR_MONEY.name || !super::currency::reuses_price_sign(doc, s, &[]))
             }) {
                 return true;
             }
