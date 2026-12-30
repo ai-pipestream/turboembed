@@ -972,10 +972,10 @@ calibration step, on the frames of 256 tokens that GLiNER small uses.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
 | GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
-| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | not recorded | not recorded |
 | GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
 | GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
-| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | not recorded | not recorded |
 | GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
 | GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
 | GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
