@@ -11,7 +11,7 @@ use turbo_zoo::ZooError;
 
 use super::{PENDING_TRIES, is_delete_pending, is_gone};
 
-pub(super) static REVOKES: AtomicU64 = AtomicU64::new(0);
+static REVOKES: AtomicU64 = AtomicU64::new(0);
 
 /// How long a rename refused as a pending delete keeps trying the name it
 /// reserved before it gives that name up: a holder of the new file (a

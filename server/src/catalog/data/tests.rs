@@ -211,10 +211,26 @@ fn a_record_deleted_while_held_on_windows_leaves_its_name_free() {
         let a = data.acceptances().unwrap();
         assert!(a.has(&bob, &r) && !a.has(&alice, &r));
         data.record(&alice, &r, &Shown::default()).unwrap();
-        // The next reservation asks for the pending name itself, as under a
-        // pid that came round again: refused, not AlreadyExists, and passed over.
-        let n: u64 = tombstone.extension().unwrap().to_str().unwrap().parse().unwrap();
-        REVOKES.store(n, Ordering::Relaxed);
+        // Try the pending name once, as under a pid that came round again.
+        // Rewinding the shared counter here could repeat a name in another test.
+        let mut first = true;
+        let removed = remove_by_rename_with(
+            &path,
+            |candidate| {
+                if std::mem::take(&mut first) {
+                    let err = create_new(&tombstone).unwrap_err();
+                    assert!(is_delete_pending(&err), "{err}");
+                    return Err(err);
+                }
+                create_new(candidate)
+            },
+            is_delete_pending,
+            |from, to| fs::rename(from, to),
+            |p| fs::remove_file(p),
+        );
+        assert!(removed.unwrap());
+        assert!(!first);
+        data.record(&alice, &r, &Shown::default()).unwrap();
         assert!(data.revoke(&alice, &r).unwrap());
         drop(held);
         assert_eq!(fs::File::open(&tombstone).unwrap_err().kind(), ErrorKind::NotFound);
