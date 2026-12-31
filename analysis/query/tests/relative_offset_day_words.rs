@@ -39,7 +39,7 @@ const ENGLISH: &[&str] = &[
     "at tea", "over tea", "at the end of the workday", "at the end of my shift", "at the start of the night shift",
     "during the workday", "during my shift", "on the night shift", "on the late shift", "on my break",
     "during the break", "during recess", "on the school run", "at school pickup", "at school drop-off",
-    "during my shift at the plant", "on my break for lunch", "after the break", "towards the end of my shift",
+    "during my shift at the plant", "on my break for lunch", "after the break", "after my shift yesterday", "towards the end of my shift",
     "this eve", "this midday", "the following day", "the previous day", "yesterday's",
 ];
 
@@ -59,7 +59,7 @@ const SPANISH: &[&str] = &[
     "entrada la tarde", "con las primeras luces", "a las primeras luces", "a la luz del día", "a plena luz del día",
     "a la vuelta del trabajo", "a la vuelta de la oficina", "durante mi turno", "en el turno de noche",
     "en el aperitivo", "en el entretiempo", "en el medio tiempo",
-    "en el turno de la noche", "en el turno de la mañana", "al final del turno", "al final de mi turno",
+    "en el turno de la noche", "en el turno de la mañana", "durante el turno de trabajo", "al final del turno", "al final de mi turno",
     "al principio de la jornada", "al día siguiente", "anteanoche", "antenoche",
 ];
 
@@ -143,6 +143,16 @@ fn a_noun_of_the_search_leaves_the_period() {
         ("en", "tips on break dancing a year ago", "a year ago", "2025-01-01", Year),
         ("en", "photos after the break up a year ago", "a year ago", "2025-01-01", Year),
         ("en", "on recess appointments a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "during the shift that changed everything a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a year ago after the break that ended it", "a year ago", "2025-01-01", Year),
+        ("en", "after the shift on immigration a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "before the shift on tariffs a year ago", "a year ago", "2025-01-01", Year),
+        ("nl", "in de rust op de veluwe een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "in de rust bij de zee een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "in de rust op het platteland een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("es", "12 horas por turno de trabajo hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "sobre el turno de trabajo hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "a su turno de trabajo hace un año", "hace un año", "2025-01-01", Year),
         ("en", "sales by shift a year ago", "a year ago", "2025-01-01", Year),
         ("nl", "vakantie in de rust van de natuur een jaar geleden", "een jaar geleden", "2025-01-01", Year),
         ("nl", "een jaar geleden in de rust van het bos", "een jaar geleden", "2025-01-01", Year),

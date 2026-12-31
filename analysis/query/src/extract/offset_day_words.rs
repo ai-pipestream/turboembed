@@ -129,20 +129,44 @@ fn time_of_day(words: &[&str]) -> bool {
     }
 }
 
-/// Whether nothing follows a time in its text, or only a word that opens
-/// a phrase of its own (`during my shift at the plant`). Any other word
-/// goes on with the noun: `the shift key`, `the break of the season`, `de
-/// rust van de natuur`.
+/// Whether `words`, after `on` or `op`, start with a weekday or a date
+/// (`on monday`, `on the 5th`).
+#[rustfmt::skip]
+fn dated(words: &[&str]) -> bool {
+    let words = if let ["the" | "de", rest @ ..] = words { rest } else { words };
+    words.first().is_some_and(|w| {
+        w.starts_with(|c: char| c.is_ascii_digit())
+            || matches!(
+                *w,
+                "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"
+                    | "maandag" | "dinsdag" | "woensdag" | "donderdag" | "vrijdag" | "zaterdag" | "zondag"
+            )
+    })
+}
+
+/// Whether nothing follows a time in its text, or only words that tell
+/// when it was (`tijdens de rust om 9 uur`, `after my shift on monday`).
+#[rustfmt::skip]
+fn stands_beside_a_time(next: &[&str]) -> bool {
+    match next {
+        ["on" | "op", rest @ ..] => dated(rest),
+        [word, ..] => matches!(*word, "today" | "yesterday" | "om" | "toen" | "vandaag" | "gisteren"),
+        [] => true,
+    }
+}
+
+/// Whether a time stands alone or before a word that opens a phrase of
+/// its own (`during my shift at the plant`). Any other word goes on with
+/// the noun: `the shift key`, `the break of the season`, `the shift that
+/// changed everything`, `the shift on immigration`.
 #[rustfmt::skip]
 fn stands_alone(next: &[&str]) -> bool {
-    next.first().is_none_or(|w| {
-        matches!(
-            *w,
-            "at" | "on" | "for" | "before" | "after" | "until" | "till" | "around" | "during" | "when" | "while" | "and"
-                | "this" | "that" | "last" | "today" | "yesterday"
-                | "op" | "om" | "bij" | "voor" | "na" | "tijdens" | "toen" | "vandaag" | "gisteren"
+    stands_beside_a_time(next)
+        || matches!(
+            next,
+            ["at" | "for" | "before" | "after" | "until" | "till" | "around" | "during" | "when" | "while" | "and" | "this"
+                | "last" | "bij" | "voor" | "na" | "tijdens", ..]
         )
-    })
 }
 
 /// Whether `words`, after `opener` and `filled` words, start with a part
@@ -155,6 +179,8 @@ fn stands_alone(next: &[&str]) -> bool {
 fn part_of_a_working_day(opener: &str, filled: usize, words: &[&str]) -> bool {
     // `sales by shift` and `over the break` name no time of day.
     let within = matches!(opener, "at" | "on" | "during" | "before" | "after" | "until" | "till" | "around");
+    // `a su turno`, `por turno` and `sobre el turno` are no time.
+    let en_turno = matches!(opener, "en" | "durante" | "antes" | "después" | "despues" | "tras" | "hasta" | "desde");
     match words {
         ["start" | "beginning" | "middle" | "end", "of", part @ ..] => {
             let part = &part[part.iter().take_while(|w| fills(w)).count()..];
@@ -177,16 +203,17 @@ fn part_of_a_working_day(opener: &str, filled: usize, words: &[&str]) -> bool {
         ["tea"] | ["tea", "with" | "and" | "at" | "on" | "in", ..] => matches!(opener, "at" | "over" | "during"),
         ["turno", "de", part @ ..] => {
             let part = if let ["la" | "el", rest @ ..] = part { rest } else { part };
-            matches!(part, ["noche" | "día" | "tarde" | "mañana" | "madrugada" | "trabajo", ..])
+            matches!(part, ["noche" | "día" | "tarde" | "mañana" | "madrugada", ..])
+                || en_turno && matches!(part, ["trabajo", ..])
         }
-        // `a su turno`, `por turno` and `sobre el turno` are no time.
-        ["turno"] => matches!(opener, "en" | "durante" | "antes" | "después" | "despues" | "tras" | "hasta" | "desde"),
+        ["turno"] => en_turno,
         ["turno", ..] => opener == "durante",
         ["medio", "tiempo", ..] | ["entretiempo" | "aperitivo", ..] => !matches!(opener, "a" | "por" | "sobre"),
         ["vroege" | "late", "dienst", ..] => true,
         ["dienst", next @ ..] => matches!(opener, "tijdens" | "na") && stands_alone(next),
         ["rust", next @ ..] => {
-            (opener == "tijdens" || filled > 0 && matches!(opener, "in" | "na" | "voor" | "vóór")) && stands_alone(next)
+            (opener == "tijdens" || filled > 0 && matches!(opener, "in" | "na" | "voor" | "vóór"))
+                && stands_beside_a_time(next)
         },
         _ => false,
     }
@@ -279,6 +306,16 @@ mod tests {
             for text in texts {
                 assert!(names_a_time_of_day(text, language), "{text}");
             }
+        }
+        for (language, text) in [
+            (Language::English, "after my shift on monday"),
+            (Language::English, "on my break on the 5th"),
+            (Language::English, "during my shift at the plant"),
+            (Language::Dutch, "tijdens mijn dienst op vrijdag"),
+            (Language::Dutch, "in de rust om 9 uur"),
+            (Language::Spanish, "durante mi turno de trabajo"),
+        ] {
+            assert!(names_a_time_of_day(text, language), "{text}");
         }
         for (language, text) in [
             (Language::English, ""),
