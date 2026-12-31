@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "gold_file": "multiconer-en-test.tsv",
+  "gold_sha256": "200c831eebb31201c19894149a3b4a1bb0a1f3a2651af67811970c485822a498",
+  "sentences": 249980,
+  "tokens": 3773671,
+  "resamples": 1000,
+  "seed": 42,
+  "conditioning": [
+    "entities: exact-span F1 from BIO labels; lenient decoding (an I- with no open span of its type starts one); paired bootstrap resampling sentences",
+    "tokenization: gold tokens are given to every system; a prediction must label every gold token",
+    "label mapping: each peer runner maps its label set to the gold labels and documents the map beside its record"
+  ],
+  "systems": [
+    {
+      "system": "gliner-0.2.21-small-v2.1",
+      "entities": {
+        "correct": 181727,
+        "selected": 412410,
+        "target": 377805,
+        "score": 45.99431800206272,
+        "low": 45.82240035442454,
+        "high": 46.15414861048447
+      },
+      "per_type": [
+        {
+          "kind": "CW",
+          "correct": 2455,
+          "selected": 7518,
+          "target": 53164,
+          "score": 8.091361524010415
+        },
+        {
+          "kind": "GRP",
+          "correct": 8377,
+          "selected": 25980,
+          "target": 60026,
+          "score": 19.480036276538844
+        },
+        {
+          "kind": "LOC",
+          "correct": 42063,
+          "selected": 112301,
+          "target": 67901,
+          "score": 46.68427653411172
+        },
+        {
+          "kind": "MED",
+          "correct": 6543,
+          "selected": 14359,
+          "target": 22491,
+          "score": 35.511533242876524
+        },
+        {
+          "kind": "PER",
+          "correct": 113502,
+          "selected": 220577,
+          "target": 137681,
+          "score": 63.36327451166479
+        },
+        {
+          "kind": "PROD",
+          "correct": 8787,
+          "selected": 31675,
+          "target": 36542,
+          "score": 25.76190685606227
+        }
+      ]
+    }
+  ]
+}
