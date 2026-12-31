@@ -7,8 +7,12 @@ needs: task embed
 
 # Precision tiers and GPU acceleration
 
-[Serve `potion-base-8M` twice](#serve-one-model-twice), once in
-**float32** and once in **int8**. Click **Run**.
+A model can be a quarter of its size and give you nearly the same answer.
+How nearly? Click **Run** and read it off a watch.
+
+One copy of `potion-base-8M` has its numbers in **float32**, the other in
+**int8**. A server started with `--learn` has both
+already. If yours doesn't, [serve one model twice](#serve-one-model-twice).
 
 ```turbo run tiers
 models: potion-base-8M, potion-base-8M-fast
@@ -73,8 +77,10 @@ You choose the type of the numbers when you load a model, and a request
 can't change it. To offer two types, load the model under two names. If
 your server is running, stop it with **Ctrl+C**, and start this one from
 the repository root. It uses the bundle, the folder with the model, that
-you made in
-[Your first call](../start/first-call.md#start-a-local-workbench).
+the second way in
+[Your first call](../start/first-call.md#start-a-local-workbench) makes.
+A server started with `--learn` doesn't put it there, so make it first if
+you want to use one of the commands on this page.
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
@@ -170,12 +176,8 @@ a fair coin would come out at least that far to either side. With
 wins at least 15. A coin comes out that one-sided about once in 24
 tries. Run it again before you believe it.
 
-A browser's clock can give two trips the same time. Leave those
-rounds out of the test. Say that 14 rounds were ties and the same
-copy won the other 6. Now you need only 6 tosses. All heads or all
-tails accounts for 2 of the 64 possible results. That's less than
-one chance in 20, the cutoff the page uses. If all 20 rounds tie,
-there's nothing to test.
+The browser's clock often can't separate two such short trips. The page
+marks those rounds as ties and leaves them out.
 
 Remember what you timed. The model may need only microseconds for
 the sentence. The round trip also includes passing the messages
