@@ -97,12 +97,7 @@ its dot.
 
 ## Read the scores
 
-The first table under the globe has a row for each new sentence.
-An exact tie goes to the first of the tied labels in the examples.
-Even when the table shows **no label**, the probability belongs to
-the nearest label. The threshold decides whether to use it.
-
-With
+The first table under the globe has a row for each new sentence. With
 `potion-base-8M` it reads:
 
 | New sentence | sea | rail | money | label | probability |
@@ -337,12 +332,10 @@ cosine.
 
 Set **Clusters** to 4, click **Play** and compare the seeds again. Then
 do the same with 2. The best mean cosine over the 50 seeds is 0.513
-for two clusters, 0.588 for three and 0.625 for four. The best score rose
-each time here. It can also stay put or fall. Each seed gives one
-start and the trainer stops after at most 25 iterations. If every
-sentence is the same, one cluster already scores 1. So the mean
-cosine can't choose k for you. Compare runs that have the same k,
-and read the sentences to decide whether a split means something.
+for two clusters, 0.588 for three and 0.625 for four. More clusters
+usually score higher, so the mean cosine can't choose k for you. Compare
+runs that have the same k, and read the sentences to decide whether a
+split means something.
 
 The page does these sums in your browser, step for step as the
 library's trainer does them: the same seed gives the same picks and
@@ -374,7 +367,10 @@ cargo run --release -p turbo-bundle -- make \
     bundles/potion-multilingual-128M
 ```
 
-Start the server again with both models.
+If you started your server with `--learn`, you don't have
+the folder `bundles/potion-base-8M` yet.
+[Make it first](../start/first-call.md#start-a-local-workbench). Then
+start the server again with both models.
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
