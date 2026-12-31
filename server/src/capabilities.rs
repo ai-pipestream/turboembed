@@ -148,6 +148,7 @@ fn with_devices(state: &State, found: devices::Detected) -> api::Result<Capabili
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
     Ok(CapabilitiesResponse {
+        pii_rewritten_text_allowed: None,
         bundles,
         limits: Some(result_limits()),
         server: Some(server_limits()),

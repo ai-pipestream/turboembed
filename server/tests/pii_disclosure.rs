@@ -21,7 +21,7 @@ use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::typed_annotation::Value;
 use turbo_kserve::proto::result::{
-    AnalyzePipelineRequest, DocumentGraphRequest, DocumentGraphResponse, FormatDocumentRequest,
+    AnalyzePipelineRequest, CapabilitiesRequest, DocumentGraphRequest, DocumentGraphResponse, FormatDocumentRequest,
     InspectDocumentGraphRequest, OffsetMode, PiiOutputOptions, PiiValueForm, TypedDocumentResult, TypedResultOptions,
     pii_value,
 };
@@ -128,6 +128,16 @@ async fn inspect(s: &Server, graph: &[u8], view: u32, pii_output: Option<PiiOutp
         pii_policy: None,
     };
     client(s).await.inspect_document_graph(req).await.unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn capabilities_distinguishes_a_mask_refusal_from_a_server_without_the_field() {
+    for (pii_output, expected) in [(Serve::default().pii_output, true), (PiiOutputPolicy::NONE, false)] {
+        let s = server(Serve { pii_output, ..Serve::default() }).await;
+        let caps = client(&s).await.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+        assert_eq!(caps.pii_rewritten_text_allowed, Some(expected));
+        s.stop().await;
+    }
 }
 
 #[tokio::test]

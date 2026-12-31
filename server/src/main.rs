@@ -14,6 +14,8 @@ use turbo_kserve::pii_policy::PolicyFiles;
 use turbo_kserve::probe::{self, HEALTH_USAGE, Probe};
 use turbo_kserve::proto::health::health_check_response::ServingStatus;
 use turbo_kserve::{Serve, Server};
+#[cfg(feature = "full")]
+use turbo_numeric::EcbRates;
 
 /// Resolves to the name of the first stop signal: SIGINT (Ctrl-C) or, on
 /// Unix, SIGTERM as well, what an orchestrator sends to stop a service.
@@ -192,6 +194,15 @@ fn read_pii_policies(paths: &[PathBuf]) -> Result<PolicyFiles, String> {
     Ok(PolicyFiles(files))
 }
 
+/// Reads the `--exchange-rates` file, the history of reference rates as the
+/// European Central Bank publishes it. An error is about the file's rows or
+/// how it could not be read, and does not have its path.
+#[cfg(feature = "full")]
+fn read_exchange_rates(path: Option<&std::path::Path>) -> Result<Option<std::sync::Arc<EcbRates>>, String> {
+    let rates = path.map(EcbRates::load).transpose().map_err(|e| format!("--exchange-rates: {e}"))?;
+    Ok(rates.map(std::sync::Arc::new))
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let program = std::env::args_os().next();
@@ -213,6 +224,13 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(feature = "workbench")]
+    if let Some(learn) = &args.learn
+        && let Err(e) = learn.prepare()
+    {
+        eprintln!("turbo-kserve: {e}");
+        return ExitCode::FAILURE;
+    }
     // Before anything slow: a SIGHUP from here on waits for the reload loop.
     let hangups = hangups(args.reload.is_some());
     let catalog = match &args.catalog_dir {
@@ -225,6 +243,13 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    #[cfg(feature = "workbench")]
+    if let (Some(learn), Some(catalog)) = (&args.learn, &catalog)
+        && let Err(e) = learn.check_models(&args, &catalog.index)
+    {
+        eprintln!("turbo-kserve: {e}");
+        return ExitCode::FAILURE;
+    }
     // Without a catalog, a load's licence check reads the zoo home's
     // acceptance file, as the by-id resolution does.
     let zoo_home = match catalog {
@@ -243,7 +268,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let drive = match turbo_kserve::catalog::DriveSignIn::from_vars(|k| std::env::var(k).ok()) {
+    let drive = match turbo_kserve::catalog::DriveSignIn::from_vars(|k| {
+        #[cfg(feature = "workbench")]
+        if args.learn.is_some() {
+            return None;
+        }
+        std::env::var(k).ok()
+    }) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("turbo-kserve: {e}");
@@ -258,6 +289,14 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(feature = "full")]
+    let exchange_rates = match read_exchange_rates(args.exchange_rates.as_deref()) {
+        Ok(rates) => rates,
+        Err(e) => {
+            eprintln!("turbo-kserve: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     #[cfg(feature = "workbench")]
     let workbench_token = args.workbench.as_ref().is_some_and(|w| w.token.is_some());
     // The light build's `Serve` has no field this leaves to its default.
@@ -265,6 +304,8 @@ async fn main() -> ExitCode {
     let serve = Serve {
         #[cfg(feature = "full")]
         pii_policies,
+        #[cfg(feature = "full")]
+        exchange_rates,
         admin: args.admin,
         #[cfg(feature = "full")]
         search_snapshot_sync: args.search_snapshot_sync,

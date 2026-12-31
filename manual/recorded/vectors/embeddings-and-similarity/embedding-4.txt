@@ -1,0 +1,17 @@
+model minishlab/potion-multilingual-128M
+revision 1
+source 73908c3438cf03b6a01bcb9611d62b23d0726f08
+sha256 910ad62e2fffadd67a4069337e7ffa8ad7e2b69b7d491b477e412ab6a78e4e39
+device CPU FP32
+request-response-sha256 4c13a7b6e751b2c9752c9d3e54d0983c22fcf93cf21bd44aecda4241e52eb2ef d7e6aae27c8aaaae60afc7d45806ddc840d8b1ff08e849ddf8d8d9cef178923b
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block nearest
+model potion-multilingual-128M
+query un gentleman bien mis, de bonnes manières, l’air distingué
+text Mr. Fogg is a tall, handsome gentleman, always calm and perfectly dressed.
+text Passepartout is a cheerful French servant with tousled brown hair.
+text Sir Francis Cromarty is a brigadier-general on his way back to his brigade.
+text The Reverend Decimus Smith is a clergyman returning to his parish in Bombay.
+text A tax collector is travelling to his post at Goa.
+text The Mongolia is an iron steamer of 2,800 tons.
+text James Strand robbed the Bank of England and was arrested in Edinburgh.

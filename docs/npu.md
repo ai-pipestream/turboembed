@@ -620,10 +620,449 @@ python -m bundle.reference.deberta_relative_shift .\s256 .\s256-shift --cpu-sha2
 Use the new receipt digest to run the intact Windows probe on the new IR.
 Layer splitting expects the original gather graph.
 
+The driver's compiler lowers every F32 layer to F16, and the residual
+stream of GLiNER small v2.1 does not keep its rows through that. One
+dimension of the normalised stream sits near -15 while the others stay
+near unit size, and the last layer norm scales what the stream lost by
+up to 3. `deberta_f16.py`
+shows this without a device: it rounds each layer's result to F16 on the
+CPU, once and to nearest, which is the best a device can do, and sets a
+result below the smallest normal F16, 2^-14, to zero, since the NPU keeps
+no subnormals. A graph
+outside the row limits there is not expected to pass on the NPU. A graph
+inside them still needs the physical run.
+
+The compiler keeps a layer in F32 when two things hold together: the IR
+marks the layer with OpenVINO's `DisablePrecisionConversion` attribute,
+and the compile sets `EXECUTION_MODE_HINT` to `ACCURACY`. Either one
+alone changes nothing. The mark is matched by layer name and type when
+precision is lowered. The compiler turns a rank-3 MVN into its rank-4
+form before that, so a mark on a rank-3 MVN is lost, and an unmarked
+reshape between two marked layers is a step through F16.
+
+The mark has two spellings, and which one a compiler reads depends on
+its version. OpenVINO wrote it as `precise` before 2026.3. From 2026.3
+it writes `DisablePrecisionConversion`, reads both, and never writes the
+older one again. The compiler looks only for the older one up to 8.2 and
+for either from 8.3. Intel's own builds of the compiler show this
+without a device:
+
+| Compiler | Shipped in | Marks it keeps in F32 |
+| --- | --- | --- |
+| 8.1 | OpenVINO 2026.2.1 | `precise` only |
+| 8.2 | OpenVINO 2026.3.1 | none: its OpenVINO renames the mark before the compiler looks |
+| 8.5 | OpenVINO 2026.5.1 | either |
+
+The 32.0.100.4778 driver reports compiler 8.1. Its build reads marks
+as the 8.1 above does: it keeps the stream in F32 only for an IR file
+that still carries `precise`. The OpenVINO 2026.5.1 plugin rewrites the
+model before it hands it to the driver, which drops that spelling, and
+the 8.1 compiler then builds the same blob it builds for the unmarked
+graph. The library sends the IR file as it is, so the older spelling
+reaches the driver.
+
+The stream exporter therefore moves the stream to rank 4,
+`[1, seq, 3, 256]` for 768 units, with the opset2 MVN the compiler
+imports as it is: the layer norms, their gain and bias, the residual
+adds with the bias of the branch they close, and the embedding mask. It
+marks each of those layers in both spellings, writing the file itself
+because OpenVINO would keep only the newer one, and leaves the attention
+and feed-forward branches in F16.
+
+The rows of 256 are there for the driver's compiler. The 8.1 compiler
+builds an F32 addition whose time depends on the shape. With the stream
+as `[1, seq, 768, 1]` the 37 additions took 123 of the encoder's 159 ms.
+One addition over 256 tokens of 768 units, alone in a graph, as the
+NPU's profiler counted its time over the four processors that run it:
+
+| Units as rows by columns | Busy ms, F32 addition |
+| --- | ---: |
+| 768 by 1 | 18 |
+| 1 by 768 | 5.4 |
+| 2 by 384 | 5.2 |
+| 3 by 256 | 0.47 |
+| 8 by 96 | 0.52 |
+| 24 by 32 | 0.9 |
+| 48 by 16 | 1.4 |
+
+F32 subtraction and division are as slow as addition at 768 by 1. F32
+multiplication and MVN take the same time in every shape, and so does
+the whole encoder with the 8.5 compiler. The shape changes no row: every
+figure of the sealed cases is the same in both.
+
+It refuses a graph whose stream it cannot identify. It checks the saved
+IR on the CPU against the sealed cases, checks it again with every
+unmarked layer rounded to F16, and refuses to write an export outside the
+limits in either. The receipt lists both sets of rows, the emulated rows
+of the parent export, and the number of marked layers.
+
+The F32 stream is not enough on its own. Three things the device does
+inside the F16 branches still take the rows outside the limits, and the
+emulation above shows the first and the third, so the stream exporter
+refuses the relative-shift export as it stands. `deberta_kernels.py`
+rewrites that export first. Each point was measured on the NPU with a
+model of one layer, over every F16 input:
+
+* A value below 2^-14 arrives as zero. A softmax weight under 6.1e-5 is
+  such a value, and in a row of 256 keys the thin weights together carry
+  a share the context needs. The Softmax kernel's rows also sum to
+  between 0.996 and 1.002. The exporter builds softmax from
+  `exp(x - max + 4)`, sums a row as a product with a column of ones,
+  scales each weight by 256 over that sum, and multiplies the context by
+  1 / 256 after its product. A weight then stays above zero down to
+  about 1e-6 of the largest in its row, and 4, 256 and 1 / 256 are exact
+  in F16.
+* The Gelu kernel computes the tanh approximation whatever the layer
+  asks for, and with a bias of its own: 69% of its results are the
+  nearest F16. Exp and Sigmoid returned every result within one F16
+  step. The exporter writes GELU as `x * sigmoid(a x + b x^3 + c x^5)`,
+  which follows the exact function within 3e-5, folds `a` into the
+  dense layer before it and `1 / a` into the one after, and holds the
+  even part of the polynomial from `|x| = 8`, because the polynomial
+  turns over at 8.35, crosses zero at 11.1, and the encoder drives
+  units well past both.
+* A scalar constant is rounded to F16 like any other value. The score
+  scale `1 / sqrt(3 * 64)` becomes 3.5e-4 too small, on every score
+  alike. The exporter scales the key projection so that the layer that
+  scaled the keys multiplies by 1 / 16, and moves the rest into the two
+  relative-position tables. The two layers that scaled the position
+  scores are gone.
+
+It also lets the mask select the kept positions directly instead of
+their negation, and fills the others with the lowest finite F16 value.
+It refuses a layout it does not recognise, checks the saved IR on the
+CPU against the sealed cases, and writes its own receipt, which names
+the parent export.
+
+`deberta_calibrate.py` runs between those two. The kernels export is
+exact in F32, and what is left on the device is rounding: every weight
+and every result becomes an F16 value. The step changes how large those
+errors come out on ordinary text. It fits constants to frames of such
+text and adds one layer to each attention, a subtraction on the keys.
+
+* Row offsets. Softmax ignores a value added to every score of a row,
+  and F16 does not: a score near zero is kept forty times finer than one
+  near eight, and the keys that get the attention sit at scores of size
+  3 to 5 in GLiNER small. The step takes one vector from every key,
+  after the layer that scales the keys, and another from every row of
+  the content-to-position table. Each moves a whole row of scores by an
+  amount that depends only on its query. Both are fitted by least
+  squares so that the scores the calibration rows attend to come close
+  to zero each time the device rounds them: as content score, as
+  position score, as the sum of the position scores and as the total.
+* Error feedback. The compiler rounds each weight of a dense layer to
+  its nearest F16 value, and the errors of a row add up at random. The
+  step rounds a layer one input column at a time and takes what a column
+  lost out of the columns not yet rounded, in proportion to how the
+  inputs of the calibration frames move together. Every weight it writes
+  is an F16 value, so the compiler has nothing left to round. Five in
+  six stay within one F16 step of their own value and none moves more
+  than 5e-4.
+
+It never scales a weight matrix down. A weight under 2^-14 arrives as
+zero, and folding the keys' scale of 1 / 16 into their projection would
+put one weight in eighty there.
+
+The frames are `bundle/reference/calibration/gliner.frames`: 72 frames,
+10,525 tokens, cut by `deberta_calibration.py` from 24 of this
+repository's documents. Each text gives a full frame, a short one and
+one laid out as GLiNER packs a request, with one of five label sets.
+No sealed case and no text of the tables below is among them, and the
+step does not read the sealed cases for the fit. It checks the saved IR
+against them on the CPU and writes a receipt that names the parent
+export, the digest of the frames, the share of the attended scores'
+size that is left (0.17 for GLiNER small S256) and each layer's error
+against nearest rounding (0.22 over all 36 layers).
+
+```powershell
+python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_kernels bundle.reference.test_deberta_calibrate bundle.reference.test_deberta_stream
+$shift = (Get-FileHash .\s256-shift\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_kernels .\s256-shift .\s256-kernels --cpu-sha256 $shift
+$kernels = (Get-FileHash .\s256-kernels\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_calibrate .\s256-kernels .\s256-calibrated --cpu-sha256 $kernels --frames bundle\reference\calibration\gliner.frames
+$calibrated = (Get-FileHash .\s256-calibrated\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_stream .\s256-calibrated .\s256-stream --cpu-sha256 $calibrated
+```
+
+The step was chosen on the emulation, which rounds every unmarked layer
+to F16 on the CPU. Over 64 development texts that are neither
+calibration frames nor rows of the tables below, held to the limits of
+those tables:
+
+| Export, emulated | Root mean square error | Texts outside the limits |
+| --- | ---: | ---: |
+| kernels, stream | 0.001198 | 15 of 64 |
+| kernels, calibrated, stream | 0.001030 | 5 of 64 |
+
+The error fell on 62 of the 64 texts, by 13% at the median. Eight of
+the texts are packed as GLiNER requests, and those went from 3 outside
+to none. The fit uses the CPU's own arithmetic, so another machine or
+another OpenVINO version writes a slightly different `model.bin`. Name
+an export by its receipt, and measure the one that will be used.
+
+#### Without the calibration
+
+The first of two sessions on Windows Arrow Lake (`Intel(R) AI Boost`,
+driver 32.0.100.4778, OpenVINO 2026.5.1) ran exports without that step,
+written by the commands above less the two calibration lines. It ran the
+ten sealed GLiNER small v2.1 S256 cases, batch 1, on `NPU.0` and on the
+CPU of the same machine. The
+NPU rows were compiled by the 8.5 compiler that ships in the OpenVINO
+plugin (`NPU_COMPILER_TYPE` `PLUGIN`), in accuracy mode, with the driver
+cache bypassed. Each timing is 50 runs of the full frame after 5
+warm-ups.
+
+| Export | Device | p50 ms | p95 ms | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| sealed | CPU, F32 | 44.20 | 46.11 | 10 of 10 | 0.00779 | 0.99999995 |
+| relative shift, stream | NPU | 26.43 | 26.93 | 1 of 10 | 0.05149 | 0.99999037 |
+| relative shift, kernels, stream | NPU | 34.73 | 34.94 | 10 of 10 | 0.01857 | 0.99999887 |
+
+The limits are a worst row under 0.025 and a cosine of at least 0.99999.
+The CPU ran again after the NPU rows, at 43.84 ms (p95 46.06). The last
+row compiled in 3.0 s. Its exports were written on that machine
+by the commands above, and its `model.bin` has SHA-256
+`021ef866ac7efa1013bea3eda6f905436913cb519c87b7419e6e494e114ff318`.
+The margin to the row limit is small. Rounding decides which case comes
+out worst: the emulation gives the same export 0.0195 on that machine
+and 0.0212 on another CPU, and the device 0.0186.
+
+The sealed cases are a small sample: only one of their texts fills the
+frame. The same session therefore ran fourteen other texts on `NPU.0`,
+none of which any step above was compared on: contract, clinical,
+incident and narrative prose, German and French, a code fragment, a
+table of figures, one phrase repeated to the end of the frame, and
+short inputs. Seven of them fill the frame. Each was held to the same
+limits against the sealed export's rows on the CPU, taken before their
+last conversion to F16.
+
+| Export | Device | Texts inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: |
+| sealed | CPU, F32 | 14 of 14 | 0.00781 | 0.99999995 |
+| relative shift, stream | NPU | 0 of 14 | 0.07279 | 0.99997810 |
+| relative shift, kernels, stream | NPU | 12 of 14 | 0.02704 | 0.99999763 |
+
+The two texts outside are the German one, at 0.0259, and the repeated
+phrase, at 0.0270. Both keep their cosine. The emulation had put the
+first inside at 0.0217 and the second outside at 0.0297. So the kernels
+export passes the sealed cases, and a text it has not seen can still
+come out a little over the row limit.
+
+#### With the calibration
+
+The second session, on the same machine, driver and OpenVINO, ran the
+export with the calibration step. The two NPU compilers are the 8.5 one
+in the OpenVINO plugin, called through OpenVINO by `deberta_device.py`
+below, and the 8.1 one in the driver, called by the library itself in
+the Rust test described after it. The machine was otherwise idle. The NPU row
+is the typical one of nine runs, whose p50 lay between 34.7 and 36.2 ms.
+Two of them had a p95 near 45 ms, with the same p50.
+
+| Export | Where | p50 ms | p95 ms | Compile s | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sealed | CPU, F32, OpenVINO | 44.4 | 46.8 | 0.8 | 10 of 10 | 0.00779 | 0.99999995 |
+| calibrated, stream | NPU, plugin's compiler | 34.8 | 35.2 | 3.0 | 10 of 10 | 0.01435 | 0.99999930 |
+| calibrated, stream | NPU, the library with the driver's compiler | 39.6 | 47.0 | 3.1 | 10 of 10 | 0.01435 | 0.99999930 |
+
+The CPU rows are OpenVINO's, and not the library's own CPU encoder,
+which was not timed there. A request alone is therefore answered 1.28
+times as fast as on that CPU with the plugin's compiler, and 1.12 times
+as fast with the driver's. The worst row and the lowest cosine of the
+two compilers agree to every digit shown. The driver's takes 5 ms more:
+it still builds F32 additions slower, and makes copies that the 8.5
+compiler does not.
+
+The fourteen other texts ran once, on the calibrated export with the
+plugin's compiler: 14 of 14 inside the limits, worst row 0.02258, lowest
+cosine 0.99999824. That run came before the stream was laid out in rows
+of 256. The German text and the repeated phrase, outside before, came to
+0.0198 and 0.0226. The margin to the row limit stays small, so a text
+outside it remains possible, and the served heads have not been compared
+on these rows.
+
+What did not help: the NPU's turbo mode (34.7 ms), and more requests at
+once. The NPU encodes at most 29.3 full frames a second with any
+performance hint and any number of requests.
+
+`deberta_device.py` is that check as one command. It holds an export to
+the limits where `--on` says: `cpu`, in F32; `f16`, the emulation, which
+needs no device; `plugin` or `driver`, the NPU with the compiler of that
+name. Without frames it runs the export's sealed cases. With frames it
+runs those texts against the sealed export on the CPU, taken before its
+last conversion to F16. It writes a report with every text's rows, the
+timing of the longest frame over 50 runs after 5 warm-ups, and for the
+NPU the device, the driver, the compiler that built the blob and the
+compile time. A text outside the limits fails the run after the report
+is written. On the NPU it also refuses a blob built by the other
+compiler, any execution device but the one NPU, and a marked export
+whose accuracy-mode blob is the default-mode blob.
+`--turbo` asks the driver for the NPU's turbo mode, for both of the
+compiles whose blobs are compared, and the report records that it was
+asked. It holds the driver's compiler to the marks too, so through
+OpenVINO 2026.5.1 `--on driver` stops on this driver, as described below.
+
+The fourteen texts are the files of `bundle/reference/held_out/texts`,
+and `bundle/reference/held_out/gliner.frames` is what
+`deberta_calibration --whole` cuts from them: the first 256 ids of each
+text as the tokenizer encodes it. Do not fit or compare a step on them.
+
+```powershell
+python -m unittest bundle.reference.test_deberta_device
+$sealed = (Get-FileHash .\s256\cpu.json -Algorithm SHA256).Hash.ToLower()
+$stream = (Get-FileHash .\s256-stream\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_device .\s256-stream .\sealed-plugin.json --cpu-sha256 $stream --on plugin
+python -m bundle.reference.deberta_device .\s256-stream .\held-out-plugin.json --cpu-sha256 $stream --on plugin --frames bundle\reference\held_out\gliner.frames --sealed .\s256 --sealed-sha256 $sealed
+```
+
+The rows of the two tables without the calibration were taken by scripts
+typed in that session, before this command existed. With `--on f16` it
+returns the
+emulated figures quoted there for the export without calibration: 13 of
+14 texts inside, the repeated phrase at 0.0297.
+
+A machine with an NPU has a CPU and usually a GPU beside it, and an
+indexing run can feed all three. `deberta_together.py` counts the
+frames each of them encodes in a second, each alone and then all at
+once. Every device named gets its own export and is compiled for that
+device only. A device first has to keep its export's sealed cases
+inside the limits, and every sixteenth frame it encodes under load is
+held to them again, so a device is never counted for frames it gets
+wrong. The NPU is compiled and checked as `deberta_device` does it.
+The three share one power budget and one memory bus, so the total at
+once is a measurement of its own and not the sum of the three alone.
+
+```powershell
+python -m unittest bundle.reference.test_deberta_together
+python -m bundle.reference.deberta_together .\together.json --cpu .\s256 $sealed --cpu-hint throughput --gpu .\s256 $sealed --npu .\s256-stream $stream
+```
+
+`--gpu-precision f16` asks the GPU for F16, `--cpu-threads` leaves
+cores to the threads that feed the other two, `--npu-compiler` names
+the compiler as above, and `--npu-turbo` asks for turbo mode.
+
+Full frames of 256 tokens a second in the second session, with the
+sealed export on the CPU (throughput hint, five requests) and on the GPU
+(F32), the calibrated one on the NPU, and every frame that was checked
+inside the limits:
+
+| Devices | CPU | GPU | NPU | Together |
+| --- | ---: | ---: | ---: | ---: |
+| CPU alone | 33.3 | | | 33.3 |
+| GPU alone | | 25.2 | | 25.2 |
+| NPU alone | | | 28.4 | 28.4 |
+| CPU and GPU | 26.6 | 12.4 | | 39.0 |
+| GPU and NPU | | 16.7 | 22.1 | 38.8 |
+| CPU and NPU | 27.2 | | 13.2 | 40.4 |
+| all three | 22.7 | 9.2 | 11.4 | 43.3 |
+
+So all three give 1.3 times the frames of the CPU alone. With enough
+requests waiting, the CPU alone does more than the NPU alone; the NPU's
+gain is one request at a time, and the CPU it leaves free. The GPU has
+to compute in F32: in F16 it puts 9 of the 10 sealed cases outside the
+limits, on the sealed export and on the marked one.
+
+#### Other encoders and 512 tokens
+
+The same steps export GLiNER2 base v1, GLiREL large v0 and frames of 512
+tokens. A third session on that machine ran their sealed cases, batch 1,
+with the timing of the tables above. All three exports have the
+calibration step, on the frames of 256 tokens that GLiNER small uses.
+
+| Export | Where | p50 ms | p95 ms | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
+| GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
+| GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
+| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
+| GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
+| GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
+
+GLiNER2 gains what GLiNER small does. Without the calibration step it
+also keeps all ten cases (worst row 0.01428, 67.7 ms). A frame of 512
+tokens gains nothing: attention costs four times what it does at 256, so
+one frame of 512 takes the NPU longer than two of 256, which take about
+70 ms. Its worst row is also close to the limit.
+
+**GLiREL is faster on the NPU and outside the limits.** Its one text
+that fills the frame has a row at 0.0754. `deberta_stream` refuses to
+write the export for that reason, and the row was measured on a copy
+written without that check. The cause is the model and not one layer.
+Followed through the layers, the error of that row grows about a
+hundredfold between layers 9 and 16, while the median row's stays level.
+Rounding only the query projections to F16 already puts it outside, and
+so does rounding only the keys or only the scores. The emulation shows
+how often this happens, on the 72 calibration frames (10,525 rows), each
+export against itself in F32:
+
+| Export | Median row | 99% of rows below | Worst row | Rows outside | Frames outside |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER2 base, no calibration | 0.0037 | 0.0156 | 0.0312 | 1 | 1 |
+| GLiREL large, no calibration | 0.0044 | 0.0156 | 0.1953 | 9 | 8 |
+| GLiREL large, calibrated | 0.0039 | 0.0156 | 0.2109 | 9 | 7 |
+
+So the typical GLiREL row is as good as GLiNER2's, about one row in a
+thousand is outside, and the calibration does not change that, even on
+the frames it was fitted to. One frame in ten would miss the limits,
+whatever the sealed cases say. What such a row does to the relations
+GLiREL returns has not been measured.
+
+#### The library and the driver's compiler
+
+Through OpenVINO the driver's 8.1 compiler does not see the marks, as
+described above. The probe below, on the export without the calibration
+in the first session, stops with
+`the compiler ignored the precision marks`. The rows of the F16 graph it
+built are outside the limits in 8 of 10 cases (worst row 0.0449, p50
+32.5 ms).
+
+The library hands the driver the IR file as it is, and the compiler
+finds the older spelling. `core/tests/npu_deberta.rs` holds an export to
+its sealed rows on that path: it loads the IR with the npu backend, reads
+every live row, checks that the encoder ran on the device, and applies
+the limits of the tables. Then it removes the marks and asks for other
+rows, so a compiler that ignores them fails the test. It prints the time
+of a full frame with one row read and with all of them.
+
+```powershell
+$env:TURBO_TEST_NPU_DEBERTA = (Resolve-Path .\s256-stream).Path
+cargo test --release -p turbo --features npu --test npu_deberta -- --include-ignored --nocapture
+```
+
+The test calls the backend and not a served model. `model_load` refuses
+a DeBERTa-v2 encoder on the NPU, so no package runs one there yet.
+
+The probe compiles an IR that carries marks in accuracy mode and records
+`precise_layers` and `execution_mode` in its report. An IR without marks
+compiles as before. A reimported blob keeps the mode it was compiled
+with. The marked layers run as F32 software kernels on the NPU, so read
+the timings of the marked export as their own measurement.
+
+A compiler that cannot read the marks reports nothing and builds the F16
+graph. The probe therefore compiles a marked IR in the default mode
+first and keeps that blob's digest under `default_mode`. When accuracy
+mode then builds the same blob, the marks changed nothing, and the probe
+fails with `the compiler ignored the precision marks` after the fresh
+rows, which are then the rows of the unmarked graph. With the OpenVINO
+2026.5.1 plugin and a driver whose compiler is older than 8.3, that is
+the expected result. It is not a measurement of the marked export.
+
+The library's own compile sends the marks. For an IR with marked
+computing layers, `core/src/npu/ir.rs` appends
+`--config EXECUTION_MODE_HINT="ACCURACY"` to the build flags, in the
+spelling OpenVINO's plugin sends the driver. A mark on a constant asks
+for nothing. It refuses an IR that marks a layer only in the newer
+spelling when the device's compiler is older than 8.3, since that
+compiler would lower the layer without a word.
+
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
 would round to negative infinity in F16. With every key masked, softmax
-can then produce NaNs that spread to live rows in the next layer.
+can then produce NaNs that spread to live rows in the next layer. An
+export from `deberta_kernels` already fills with that value. The option
+checks it there and changes nothing.
 
 To investigate a reset or zero rows, try `--layers-per-stage 2`. This
 submits up to two complete encoder layers per call. Each stage runs
@@ -788,7 +1227,9 @@ A missing device is a skip line, not a measured session.
 What it does not run: the five tests in `core/tests/npu.rs` and the
 one in `core/tests/npu_native.rs` marked
 `needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it`.
-Those stay ignored. Conformance with `TURBO_TEST_DEVICE=npu` is the
+Those stay ignored, and so does the one in `core/tests/npu_deberta.rs`,
+which needs an Intel NPU and an exported encoder in
+`TURBO_TEST_NPU_DEBERTA`. Conformance with `TURBO_TEST_DEVICE=npu` is the
 ignored test in `core/tests/conformance.rs`, and this job does not
 include it. `turbo-bench` is not pointed at an NPU in that job either.
 

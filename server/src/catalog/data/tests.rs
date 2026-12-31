@@ -213,8 +213,22 @@ fn a_record_deleted_while_held_on_windows_leaves_its_name_free() {
         data.record(&alice, &r, &Shown::default()).unwrap();
         // The next reservation asks for the pending name itself, as under a
         // pid that came round again: refused, not AlreadyExists, and passed over.
-        let n: u64 = tombstone.extension().unwrap().to_str().unwrap().parse().unwrap();
-        REVOKES.store(n, Ordering::Relaxed);
+        let mut asked = 0;
+        let create = |p: &Path| {
+            asked += 1;
+            if asked > 1 {
+                return create_new(p);
+            }
+            let e = create_new(&tombstone).unwrap_err();
+            assert!(is_delete_pending(&e), "the create meets the pending delete: {e}");
+            Err(e)
+        };
+        let rename = |from: &Path, to: &Path| fs::rename(from, to);
+        assert!(remove_by_rename_with(&path, create, is_delete_pending, rename, |p| fs::remove_file(p)).unwrap());
+        assert!(asked > 1, "the pending name was passed over");
+        assert!(record(&path, &key).unwrap().is_none());
+        // The name is free: a new record goes in, and its revoke works too.
+        data.record(&alice, &r, &Shown::default()).unwrap();
         assert!(data.revoke(&alice, &r).unwrap());
         drop(held);
         assert_eq!(fs::File::open(&tombstone).unwrap_err().kind(), ErrorKind::NotFound);

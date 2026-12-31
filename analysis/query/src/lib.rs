@@ -342,8 +342,14 @@ pub(crate) struct QueryCursorNumericAnnotator {
     pub(crate) temporal: turbo_numeric::TemporalExtractor,
 }
 
+fn has_decimal_digit(text: &str) -> bool {
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    text.chars().any(|c| c.is_ascii_digit() || (!c.is_ascii() && general_category(c) == GeneralCategory::Nd))
+}
+
 impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     const ID: &'static str = "turbo-numeric:cursor";
+    const VERSION: &'static str = turbo_numeric::MoneyExtractor::VERSION;
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens);
     type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Quantities, turbo_analysis_layers::Temporals);
 
@@ -352,22 +358,21 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
         let mut d_wins: Vec<(usize, usize)> = Vec::new();
-        let (mut prev_d, mut ft, mut lt) = (usize::MAX, None, 0usize);
+        let (mut ft, mut lt) = (None, 0usize);
         for (k, (&s, &e)) in starts.iter().zip(ends).enumerate() {
             let tok = &text[s as usize..e as usize];
-            if tok.bytes().any(|b| b.is_ascii_digit()) {
+            if has_decimal_digit(tok) {
                 let lo = if k >= 2 && (ends[k - 1] - starts[k - 1]) <= 2 { k - 2 } else { k.saturating_sub(1) };
                 let hi = (k + 5).min(n);
+                // Merge overlapping windows even when only the prefix
+                // overlaps. Cutting CDN$40 at the 40 would leave $40.
                 if let Some(last) = d_wins.last_mut()
-                    && prev_d != usize::MAX
-                    && (k <= prev_d + 1 || k < last.1)
+                    && lo < last.1
                 {
                     last.1 = last.1.max(hi);
                 } else {
-                    let clamped_lo = d_wins.last().map_or(lo, |last| lo.max(last.1));
-                    d_wins.push((clamped_lo.min(k), hi));
+                    d_wins.push((lo, hi));
                 }
-                prev_d = k;
             }
             if crate::lang_model::is_temporal_cursor_token(tok)
                 && !turbo_grammar::engine::lexer::in_address(text, s as usize, e as usize)

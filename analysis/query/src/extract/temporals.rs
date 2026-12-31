@@ -45,10 +45,8 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
-/// Whether a money mention really starts at source offset `at`, in
-/// either money layer the document carries. The priced-minutes
-/// guard asks this before a code that is not in capitals may
-/// suppress minutes, so the call stays the money reader's own.
+/// A currency code in mixed or lower case can suppress minutes only
+/// when either money layer found an amount starting at `at`.
 fn money_starts_at(doc: &Document, at: usize) -> bool {
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
         if let Some(m) = doc.get_key(&key) {
@@ -84,11 +82,9 @@ fn unsigned_len(src: &str, span: Span) -> u32 {
     rest.trim_start_matches(horizontal).len() as u32
 }
 
-/// Whether a longer money or quantity reading covers the time mention at
-/// `span`. For a signed `length`, the leading sign goes to whichever
-/// reading wins, since a quantity widens over it too, so the sign does
-/// not decide which one wins: `≤ 3 dagen oud` is the age `3 dagen oud`,
-/// as `<= 3 dagen oud` is.
+/// Does a longer money or quantity span cover this time? Either reading
+/// can take the comparison sign, so compare lengths without it for
+/// signed durations. Both `≤ 3 dagen oud` and `<= 3 dagen oud` keep the age.
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     let value_len = if length { unsigned_len(doc.source(), span) } else { span_len };
@@ -98,9 +94,10 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> 
             if m.spans.iter().any(|(_, raw)| {
                 let s = doc.to_source(view, raw);
                 s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !(key.name == GRAMMAR_MONEY.name
-                        && super::written_amounts::ends_in_priced_fraction(doc.source(), s))
+                    && (s.end.saturating_sub(s.start) > span_len
+                        || (length && super::currency::borrows_group(doc.source(), s, span)))
+                    && !super::rejected_price(doc.source(), s, key.name == GRAMMAR_MONEY.name)
+                    && (key.name == GRAMMAR_MONEY.name || !super::currency::reuses_price_sign(doc, s, &[]))
             }) {
                 return true;
             }
@@ -325,6 +322,15 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && covered_by_ordinal(doc, span)
                     && !clock_cue_before(doc.source(), span)
                     && !clock_range_follows(doc.source(), span)
+                {
+                    continue;
+                }
+                // "a day_1" begins an identifier. An ideograph or kana can
+                // start another word without a space, as in "2 hours会议".
+                if m.kind == TimeKind::Duration
+                    && surface.ends_with(char::is_alphabetic)
+                    && !super::word_end(doc.source(), span.end as usize)
+                    && !doc.source()[span.end as usize..].starts_with(super::unspaced_letter)
                 {
                     continue;
                 }

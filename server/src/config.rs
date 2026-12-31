@@ -33,10 +33,16 @@ pub use workbench::{
 /// a service it does not serve (`lite.rs`), so what they set stays empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
+    /// Expansion of the loopback tutorial preset, when requested.
+    #[cfg(feature = "workbench")]
+    pub learn: Option<learn::Learn>,
     pub listen: SocketAddr,
     /// Binary `RedactionPolicy` files, each served by its id
     /// (`--pii-policy PATH`, repeatable), loaded and converted at start.
     pub pii_policies: Vec<PathBuf>,
+    /// The history of the European Central Bank's reference rates
+    /// (`--exchange-rates PATH`), loaded at start.
+    pub exchange_rates: Option<PathBuf>,
     pub models: Vec<ModelConfig>,
     /// The models named by id (`id=`), each one of `models` by its name,
     /// whose bundle the start fills in (catalog::by_id).
@@ -242,18 +248,30 @@ impl Args {
         let mut auth_flags = auth::AuthFlags::default();
         let mut workbench_flags = workbench::WorkbenchFlags::default();
         let mut catalog_flags = catalog::CatalogFlags::default();
-        let mut pii_output_allow = None;
+        let (mut pii_output_allow, mut exchange_rates) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
         let (mut config_file, mut by_id, mut accept_terms) = (None, Vec::new(), false);
         let mut batching = Vec::new();
-        let mut it = args.into_iter();
-        while let Some(a) = it.next() {
+        #[cfg(feature = "workbench")]
+        let (mut preset, mut learn) = (learn::Flags::default(), None);
+        let mut it: std::collections::VecDeque<_> = args.into_iter().collect();
+        while let Some(a) = {
+            #[cfg(feature = "workbench")]
+            if it.is_empty() && learn.is_none() {
+                learn = preset.expand(&mut it)?;
+            }
+            it.pop_front()
+        } {
             let (flag, inline) = match a.split_once('=') {
                 Some((f, v)) if f.starts_with("--") => (f.to_string(), Some(v.to_string())),
                 _ => (a.clone(), None),
             };
-            let mut value = || inline.clone().or_else(|| it.next()).ok_or_else(|| format!("{flag} needs a value"));
+            #[cfg(feature = "workbench")]
+            if preset.take(&flag, inline.is_some())? {
+                continue;
+            }
+            let mut value = || inline.clone().or_else(|| it.pop_front()).ok_or_else(|| format!("{flag} needs a value"));
             #[cfg(not(feature = "full"))]
             lite::refuse_flag(&flag)?;
             #[cfg(feature = "full")]
@@ -285,6 +303,7 @@ impl Args {
                     }
                 }
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
+                "--exchange-rates" => path_once(&flag, value()?, &mut exchange_rates)?,
                 "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
                 "--bundle-dir" => {
                     let v = value()?;
@@ -347,6 +366,8 @@ impl Args {
         }
         #[cfg(not(feature = "full"))]
         lite::refuse_env(&env)?;
+        #[cfg(feature = "workbench")]
+        let env = |key: &str| if learn.is_some() && !learn::inherit(key, &preset) { None } else { env(key) };
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         if listen.is_none()
             && let Some(v) = env(ENV_LISTEN).filter(|v| !v.is_empty())
@@ -394,6 +415,7 @@ impl Args {
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
+        let exchange_rates = from_env(exchange_rates, ENV_EXCHANGE_RATES).map(PathBuf::from);
         let cat = catalog_flags.resolve(&env, || turbo_zoo::Home::from_vars(&vars).is_some())?;
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
@@ -457,7 +479,9 @@ impl Args {
         names_with(&models, admin || zoo)?;
         batching::distinct(&batching)?;
         let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, env)?;
-        Ok(Args {
+        let parsed = Args {
+            #[cfg(feature = "workbench")]
+            learn,
             listen,
             models,
             by_id,
@@ -493,13 +517,19 @@ impl Args {
             #[cfg(feature = "workbench")]
             workbench,
             pii_policies,
+            exchange_rates,
             batching,
             otlp,
             config_file,
             reload,
             #[cfg(feature = "full")]
             profiles,
-        })
+        };
+        #[cfg(feature = "workbench")]
+        if parsed.learn.is_some() {
+            learn::Learn::check(&parsed)?;
+        }
+        Ok(parsed)
     }
 }
 
@@ -508,6 +538,8 @@ mod batching;
 mod bundles;
 mod catalog;
 pub mod file;
+#[cfg(feature = "workbench")]
+mod learn;
 #[cfg(not(feature = "full"))]
 mod lite;
 mod model;

@@ -1,0 +1,7 @@
+model none (value rules)
+device CPU
+request-response-sha256 d8ad585ad685ee07bead9e011fa60ae6f3cd7d5ebd27f1f7e856e101f25da7b0 2bd6c557a912c6e787dc3ef3be5e33f27d17750a3e6ea2a01d42ab8d5acec043
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block filters
+query bets over £10,000 that end in 80 days
+today 1872-10-02

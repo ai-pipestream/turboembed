@@ -179,6 +179,14 @@ runners, then give each runner a settings file and start it:
 
     systemctl enable --now turbo-ci-runner@1
 
+GitHub gives no more jobs to a runner version some weeks after a newer
+one is out. Until then every job on these runners carries the date as a
+warning ("Runner Version ... will no longer be able to run jobs on ...").
+Before that date, raise `RUNNER_VERSION` and `RUNNER_SHA256` in the
+Dockerfile to the newest release of actions/runner and build the image
+again on each host, with the images made from it (below). Each job starts
+in a new container, so the next one has the new version, with no restart.
+
 A host with docker but no gh login is driven from one that has both, with
 `DOCKER=ssh -T <host> docker` in the settings file; the image must be
 loaded on that host.

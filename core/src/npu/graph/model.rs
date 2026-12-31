@@ -157,6 +157,7 @@ pub(super) fn load(ctx: &Context, desc: &turbo_backend_model) -> Res<Model> {
             ),
         ));
     }
+    ir::readable_marks(&io, (maj, min)).map_err(|e| fail(UNSUPPORTED, e))?;
     let flags = ir::build_flags(&io).map_err(|e| fail(RUNTIME, e))?;
     let cflags = CString::new(flags.clone()).map_err(|_| fail(RUNTIME, "npu: a NUL in the build flags"))?;
 

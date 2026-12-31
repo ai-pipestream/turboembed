@@ -18,7 +18,7 @@ use turbo_analysis::{
     Document, Edges, Evidence, FilterRule, Groups, Key, KeyId, Provenance, Span, Spans, TagSet, View, ViewId,
 };
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
-use turbo_geo::PLACE_SCORE;
+use turbo_geo::{Locations, PLACE_SCORE};
 use turbo_kserve::offsets::OffsetMode as Offsets;
 use turbo_kserve::progressive::heads::COREF_INSTANCE;
 use turbo_kserve::progressive::{PLACES, compile_analyzer};
@@ -225,6 +225,50 @@ fn the_search_projection_has_the_places_alone() {
     assert_eq!(names, places());
     // The rows keep their places in the layer.
     assert_eq!(found.affirmed.iter().map(|e| e.entity_index).collect::<Vec<_>>(), [4, 6, 7]);
+}
+
+/// The merged entities have no nationality word. An index of the country
+/// step alone has none either, so that one text gives one index.
+#[test]
+fn the_search_projection_has_no_nationality_word() {
+    let text = "Australian coal is sold in Norway. Australia's ships sail to Oslo.";
+    let projected = |last: &str| {
+        let mut doc = Document::new(text);
+        let steps = [STEPS[0], STEPS[1], STEPS[2], "turbo-geo:countries", last];
+        let analyzer = compile_analyzer(&doc, &steps[..if last.is_empty() { 4 } else { 5 }]).unwrap();
+        analyzer.run(std::slice::from_mut(&mut doc)).into_iter().for_each(Result::unwrap);
+        let (hash, full) = ([0u8; 32], &Disclosure::FULL);
+        let got = document_to_search_projection_bound("doc", &doc, ViewId::SOURCE, Offsets::Utf8, None, &hash, full);
+        let found = got.unwrap().entities.unwrap().affirmed;
+        found
+            .iter()
+            .map(|e| &text[e.span_start as usize..e.span_end as usize])
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let want = ["Australia", "Norway", "Oslo"].into();
+    assert_eq!(projected(""), want);
+    assert_eq!(projected("turbo-namefind:rule-entities"), want);
+    // A model with such a type of its own keeps it.
+    let mut doc = analyzed(&STEPS[..2]);
+    let kinds = TagSet::new("model", &["nationality"]);
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, 4));
+    let tokens = vec![doc.get::<Tokens>().unwrap().spans.within(Span::new(0, 4))];
+    let model = Entities { spans, tokens, kind: vec![kinds.tag("nationality").unwrap()], kinds, score: vec![0.9] };
+    doc.add(&Key::DEFAULT, model, Provenance::by("test:model")).unwrap();
+    let (hash, full) = ([0u8; 32], &Disclosure::FULL);
+    let got = document_to_search_projection_bound("doc", &doc, ViewId::SOURCE, Offsets::Utf8, None, &hash, full);
+    assert_eq!(got.unwrap().entities.unwrap().affirmed.len(), 1);
+}
+
+/// The country step passes on the names that the place-name step doubts, and
+/// the coordinates are of the places alone.
+#[test]
+fn a_doubtful_name_has_no_coordinates() {
+    let doc = analyzed(&[STEPS[0], STEPS[1], STEPS[2], "turbo-geo:countries", "turbo-geo:geocode"]);
+    assert_eq!(rows(doc.get::<Entities>().unwrap()), NAMES);
+    let found = doc.get::<Locations>().unwrap().spans.iter().map(|(_, span)| &TEXT[span.range()]);
+    assert_eq!(found.collect::<Vec<_>>(), ["Paris", "Oslo", "Berlin"]);
 }
 
 #[test]

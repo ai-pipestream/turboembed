@@ -13,6 +13,8 @@ pub(crate) mod lstm;
 mod memory;
 #[cfg(feature = "levelzero-onednn")]
 mod onednn;
+#[cfg(all(target_os = "linux", any(test, feature = "levelzero-onednn")))]
+mod sysman;
 mod ze;
 
 use std::ffi::{c_char, c_void};

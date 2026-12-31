@@ -104,9 +104,11 @@ and the vocabulary artifact's id and SHA-256 when one was named. From
 model.
 
 A training that fails after admission ends the stream with
-`TURBO_E_RUNTIME` and leaves no file and no served model. A client that
-cancels is seen between steps: the distillation runs to its end, and the
-training stops before sealing or before the move, removing its staging.
+`TURBO_E_RUNTIME` and leaves no file and no served model. When the client
+disconnects or the server starts shutting down, the current teacher
+batch can finish. Training checks for cancellation before each batch,
+before and after PCA, before sealing and before publication. The worker
+removes the staging directory even if the stream has already closed.
 Publishing is one step under a lock that `DeleteStaticModel` also
 takes: the bundle is moved, registered, loaded and checked again, and if
 any of it fails the registration and the directory are removed. Once it

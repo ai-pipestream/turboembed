@@ -114,3 +114,23 @@ fn window_labels_one_word_tokens_from_word_pos_and_shows_split_words() {
     let del_anns: Vec<(u32, &str)> = del_seg.annotations.iter().map(|a| (a.item, a.label.as_str())).collect();
     assert_eq!(del_anns, [(4, "de/ADP"), (5, "el/DET")]);
 }
+
+/// The step that says when no country won its vote has a chip only for a
+/// winner. The first country of another step has one as before.
+#[test]
+fn a_vote_without_a_winner_has_no_country_chip() {
+    let countries = |shares: &[(&str, f64)], annotator: &'static str| -> Vec<String> {
+        let mut regions = Regions::default();
+        for &(code, share) in shares {
+            regions.country.push(turbo_analysis_layers::RegionCode::parse(code).unwrap());
+            regions.share.push(share);
+        }
+        let mut doc = Document::new("text");
+        doc.add(&Key::DEFAULT, regions, Provenance::by(annotator)).unwrap();
+        document_chips(&doc).into_iter().map(|chip| chip.label).collect()
+    };
+    let (even, won) = ([("AU", 0.5), ("CA", 0.5)], [("AU", 0.7), ("CA", 0.3)]);
+    assert_eq!(countries(&even, DocumentCountryAnnotator::ID), [""; 0]);
+    assert_eq!(countries(&won, DocumentCountryAnnotator::ID), ["AU"]);
+    assert_eq!(countries(&even, "turbo-geo:document-region"), ["AU"]);
+}

@@ -123,6 +123,7 @@ pub(super) fn embed(
     bm: &Manifest,
     pieces: &[Vec<i32>],
     h: usize,
+    check: &dyn Fn() -> Result<()>,
     mut done: impl FnMut(usize),
 ) -> Result<Vec<f64>> {
     if pieces.is_empty() {
@@ -144,6 +145,7 @@ pub(super) fn embed(
     let mut out = Vec::with_capacity(pieces.len() * h);
     let mut vecs = vec![0f32; batch * h];
     for chunk in pieces.chunks(batch) {
+        check()?;
         let (mut ids, mut mask) = (Vec::with_capacity(chunk.len() * seq), Vec::with_capacity(chunk.len() * seq));
         for p in chunk {
             let row: Vec<i32> = template.iter().flat_map(|t| t.map_or_else(|| p.clone(), |id| vec![id])).collect();

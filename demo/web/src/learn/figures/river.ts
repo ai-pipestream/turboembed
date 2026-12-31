@@ -60,6 +60,8 @@ export function river(m: RiverInput, link: Link): HTMLElement {
     const thick = y(edges[t].lo[widest]) - y(edges[t].hi[widest]);
     if (thick >= 14 && m.chunks[widest]) {
       const c = m.chunks[widest];
+      // Keep long names in the key when the stream is too narrow for them.
+      if (x(c.end) - x(c.start) < 14 * [...term].length + 6) return p;
       svg.append(s("text", { x: n(x((c.start + c.end) / 2)), y: n((y(edges[t].lo[widest]) + y(edges[t].hi[widest])) / 2 + 4), class: "stream-name", "text-anchor": "middle" }, term));
     }
     return p;

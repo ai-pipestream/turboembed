@@ -60,7 +60,13 @@ fn every_kind_and_tier_has_one_number_everywhere() {
     assert_eq!(PiiKind::TABLE.len(), PiiKind::MAX_BUILTIN_ID as usize);
     assert_eq!(c_kinds.len(), PiiKind::TABLE.len(), "one TURBO_PII_KIND_* per kind, no extras");
     assert_eq!(java_kinds.len(), PiiKind::TABLE.len(), "one TurboPiiKind per kind, no extras");
+    let docs = read("docs/pii.md");
+    assert!(docs.contains(&format!("stable id (1 to {})", PiiKind::MAX_BUILTIN_ID)));
+    let (_, table) = docs.split_once("| Kind | Normalized form | Confidence |\n").unwrap();
+    let rows: Vec<_> = table.lines().skip(1).take_while(|line| line.starts_with('|')).collect();
+    assert_eq!(rows.len(), PiiKind::TABLE.len());
     for row in PiiKind::TABLE {
+        assert!(rows[usize::from(row.id) - 1].starts_with(&format!("| `{}` |", row.name)), "{}", row.name);
         let id = u32::from(row.id);
         let name = upper(row.name);
         assert_eq!(row.kind.builtin_id(), Some(row.id), "{name}: the registry row and the enum agree");

@@ -35,6 +35,8 @@ pub const MAX_STALENESS_DAYS: i64 = 7;
 /// the source quote, rounded once to 16 significant digits, half to even.
 #[derive(Clone, Debug)]
 pub struct EcbRates {
+    /// Computed once at load, even if many documents use this table.
+    snapshot_key: u64,
     /// The currency of each quote column, in header order.
     currencies: Vec<Currency>,
     /// Each row's date, sorted, with the index of its quotes.
@@ -179,7 +181,9 @@ impl EcbRates {
         };
         let currencies = currency_columns(header)?;
         let columns = currencies.len() + 1;
-        let mut rates = EcbRates { currencies, dates: Vec::new(), quotes: Vec::new(), digits: String::new() };
+        let snapshot_key = turbo_analysis::Fnv1a::new().str("ecb-csv").str(text).finish();
+        let mut rates =
+            EcbRates { snapshot_key, currencies, dates: Vec::new(), quotes: Vec::new(), digits: String::new() };
         let mut by_date = BTreeMap::new();
         let mut cells = Vec::new();
         for line in lines {
@@ -239,14 +243,17 @@ impl EcbRates {
         self.dates.iter().map(|&(d, _)| d)
     }
 
-    /// The quotes of the latest row on or before `as_of`, when it is at
-    /// most [`MAX_STALENESS_DAYS`] older.
-    fn usable_row(&self, as_of: Date) -> Option<&[Option<Quote>]> {
+    /// The latest date on or before `as_of` and its row, when it is at most
+    /// [`MAX_STALENESS_DAYS`] older.
+    fn usable_date(&self, as_of: Date) -> Option<(Date, u32)> {
         let n = self.dates.partition_point(|&(d, _)| d <= as_of);
         let &(date, row) = self.dates.get(n.checked_sub(1)?)?;
-        if as_of.epoch_day() - date.epoch_day() > MAX_STALENESS_DAYS {
-            return None;
-        }
+        (as_of.epoch_day() - date.epoch_day() <= MAX_STALENESS_DAYS).then_some((date, row))
+    }
+
+    /// The quotes of the row for `as_of`.
+    fn usable_row(&self, as_of: Date) -> Option<&[Option<Quote>]> {
+        let (_, row) = self.usable_date(as_of)?;
         let width = self.currencies.len();
         Some(&self.quotes[row as usize * width..(row as usize + 1) * width])
     }
@@ -275,6 +282,10 @@ impl EcbRates {
 impl FxRates for EcbRates {
     type Error = ScaleRangeError;
 
+    fn snapshot_key(&self) -> Option<u64> {
+        Some(self.snapshot_key)
+    }
+
     /// The target quote divided by the source quote, to 16 digits; exactly
     /// 1 when the two currencies are the same.
     fn rate(&self, from: Currency, to: Currency, as_of: Date) -> Result<Option<Decimal>, ScaleRangeError> {
@@ -293,6 +304,11 @@ impl FxRates for EcbRates {
         let mut out = Decimal::default();
         write_quotient(q, false, &mut out);
         Ok(Some(out))
+    }
+
+    /// The reference date of the quotes used for `as_of`.
+    fn published(&self, as_of: Date) -> Option<Date> {
+        self.usable_date(as_of).map(|(date, _)| date)
     }
 
     /// The amount times the target quote divided by the source quote,

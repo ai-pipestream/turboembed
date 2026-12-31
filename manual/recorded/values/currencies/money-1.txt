@@ -1,0 +1,7 @@
+model none (currency rules)
+device CPU
+request-response-sha256 bf73b23aaae294e6750ae3f1e9ea591a64444ec8ef7dff235c06e1b43603785c fa277e0f2d26f1e43e44643439f67bd5965addc8b3f93b0c535f57347ee69f86
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block money
+sample flood_levy.txt
+step turbo-numeric:money

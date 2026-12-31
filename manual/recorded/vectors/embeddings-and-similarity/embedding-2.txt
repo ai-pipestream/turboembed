@@ -1,0 +1,10 @@
+model minishlab/potion-base-8M
+revision 1
+source bf8b056651a2c21b8d2565580b8569da283cab23
+sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
+device CPU FP32
+request-response-sha256 f56cdda6b39d5fee588fae49d36bba1de5932d3b55bb5d686453fd713bed816d ee3bd0a7531ff294c4784f4d79bf61fbe98e8a81ec9924e16c8da8c0d09f982d
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block cosine
+text A tall, well-dressed gentleman with fine manners and a calm face.
+text Mr. Fogg is a tall, handsome gentleman, always calm and perfectly dressed.

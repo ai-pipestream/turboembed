@@ -69,13 +69,23 @@ const EMPTY: Record<string, string> = {
 
 const EMPTY_ENDS = [" must not be empty", " is required", " is empty", " must be set"];
 
-/** The server's message without its `TURBO_E_...: ` prefix. */
+/** The server's message without its `TURBO_E_...: ` or `TURBO_E_... field N: ` prefix. */
 export function unprefixed(message: string): string {
   const at = message.indexOf(": ");
   if (at < 0 || !message.startsWith("TURBO_E_")) return message;
-  for (const ch of message.slice(0, at)) {
+  const head = message.slice(0, at);
+  const space = head.indexOf(" ");
+  const code = space < 0 ? head : head.slice(0, space);
+  for (const ch of code) {
     const ok = ch === "_" || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9");
     if (!ok) return message;
+  }
+  // The code alone, or the code and the request field it is about: `TURBO_E_X field 19`.
+  if (space >= 0) {
+    const field = head.slice(space + 1);
+    if (!field.startsWith("field ")) return message;
+    const digits = field.slice("field ".length);
+    if (!digits || [...digits].some((ch) => ch < "0" || ch > "9")) return message;
   }
   return message.slice(at + 2);
 }
@@ -100,7 +110,7 @@ function emptyField(message: string): string {
   return "";
 }
 
-function plain(code: Code, message: string): string {
+function plain(code: Code, message: string, busy: boolean): string {
   switch (code) {
     case Code.PermissionDenied: {
       const at = message.indexOf(" is not on the demo's allowlist");
@@ -116,7 +126,8 @@ function plain(code: Code, message: string): string {
     case Code.Unimplemented:
       return message ? `Not served: ${sentence(message)}` : "The server does not serve this call.";
     case Code.Unavailable:
-      return "The server is not reachable through the demo.";
+      // A busy server has answered: the same call can go through a moment later.
+      return busy ? "The server is busy with other calls. Try again in a moment." : "The server is not reachable through the demo.";
     case Code.DeadlineExceeded:
       return "The call took too long and was stopped.";
     case Code.InvalidArgument:
@@ -150,5 +161,5 @@ export function explain(e: unknown): Explained {
   const tf = e.metadata.get("turbo-field");
   if (tc) parts.push(`turbo-code ${tc}`);
   if (tf && tf !== "0") parts.push(`field ${tf}`);
-  return { text: plain(e.code, message), details: `${parts.join(", ")}: ${e.rawMessage}` };
+  return { text: plain(e.code, message, e.rawMessage.startsWith("TURBO_E_BUSY")), details: `${parts.join(", ")}: ${e.rawMessage}` };
 }
