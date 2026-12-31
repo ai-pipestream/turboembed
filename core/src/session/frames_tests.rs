@@ -1,7 +1,7 @@
 //! Sessions of a model with shorter frames, on a backend that compiles
 //! nothing: its vectors say which frame gave them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
@@ -14,6 +14,8 @@ use crate::backend::{TURBO_FORMAT_OPENVINO_IR, format_bit, turbo_backend_model, 
 thread_local! {
     /// Models and sessions made and not released, on this test's thread.
     static LIVE: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
+    /// The frames of the released models, in order.
+    static GONE: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     /// The frame a session is refused on; 0 for none.
     static REFUSED: Cell<u32> = const { Cell::new(0) };
     /// The frame the device has no room for; 0 for none.
@@ -47,7 +49,8 @@ unsafe extern "C" fn model_load(
 unsafe extern "C" fn model_release(m: *mut c_void) {
     assert_eq!(LIVE.get()[1], 0, "a session outlives its model");
     live(0, -1);
-    drop(unsafe { Box::from_raw(m.cast::<u32>()) });
+    let frame = unsafe { Box::from_raw(m.cast::<u32>()) };
+    GONE.with_borrow_mut(|gone| gone.push(*frame));
 }
 
 struct Fake {
@@ -246,6 +249,7 @@ fn a_write_runs_in_the_shortest_frame_its_rows_fit() {
     assert_eq!(LIVE.get(), [3, 0]);
     let s = open(m, 0, 100).unwrap();
     assert_eq!(LIVE.get(), [3, 3]);
+    assert_eq!(unsafe { session_frames(s) }.unwrap(), [32, 64, 128]);
     for (lengths, ranges, want) in [
         ([3, 5], 0, 32),
         ([3, 32], 0, 32),
@@ -275,6 +279,8 @@ fn a_write_runs_in_the_shortest_frame_its_rows_fit() {
     assert_eq!(LIVE.get(), [3, 3], "the session holds the model");
     unsafe { turbo_session_release(s) };
     assert_eq!(LIVE.get(), [0, 0]);
+    // The model's own frame last: its context goes with it.
+    assert_eq!(GONE.take().last(), Some(&128));
 }
 
 /// A session takes no frame its rows never need, and the model's length and
@@ -291,6 +297,7 @@ fn a_session_opens_the_frames_its_length_needs() {
 
     let s = open(m, 48, 0).unwrap();
     assert_eq!(LIVE.get(), [4, 3], "the model's own, 32 and 64");
+    assert_eq!(unsafe { session_frames(s) }.unwrap(), [32, 48], "of 64 the session has 48");
     write(s, [48, 2], 0);
     assert_eq!(ran(s, &dir), 64);
     unsafe { turbo_session_release(s) };

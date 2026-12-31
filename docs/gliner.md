@@ -594,8 +594,9 @@ What to expect:
 - About 2 GB of compiled graphs fit into one process on that NPU. The four
   lengths take 1.2 GB for GLiNER small and 1.6 GB for GLiNER2 base, so a
   server process holds either of them, and both only with fewer lengths. A
-  load that does not fit fails with `TURBO_E_OUT_OF_MEMORY`. A second
-  process has room of its own.
+  load that does not fit fails with `TURBO_E_OUT_OF_MEMORY`, also with
+  `device=select`, which does not go on to the CPU then. A second process
+  has room of its own.
 - Every run costs its whole frame. The CPU runs a text at its own length,
   so it stays the faster one for a sentence of a few words. The encoder's
   times for each frame are in [npu.md](npu.md#shorter-frames).
@@ -604,6 +605,10 @@ What to expect:
 - The first load in a process compiles each length by itself, 2 to 4
   seconds each. Later loads of the same package in that process take the
   compiled graphs from memory.
+- The first run of each length takes 60 to 90 ms longer than the next
+  ones. A config reload makes those runs before the new model serves. A
+  model loaded at the start or with `LoadBundle` makes them in its first
+  calls.
 
 #### Serving examples
 

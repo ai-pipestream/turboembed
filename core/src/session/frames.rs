@@ -75,6 +75,19 @@ pub(super) fn open_shorter(
     Ok(made)
 }
 
+/// The lengths of the frames `s` runs rows in, shortest first: one, its
+/// max_seq, unless its model was compiled at several. A write runs in the
+/// first that holds its batch's `seq`, padding included.
+///
+/// # Safety
+/// `s` is NULL or a live handle returned by [`turbo_session_create`].
+pub unsafe fn session_frames(s: *mut turbo_session) -> Result<Vec<u32>> {
+    let s = &unsafe { session(s) }?.inner;
+    let mut lengths: Vec<u32> = s.shorter.iter().map(|f| f.max_seq).chain([s.info.max_seq]).collect();
+    lengths.dedup();
+    Ok(lengths)
+}
+
 impl SessionInner {
     /// The shortest frame that holds rows of `seq` tokens and `ranges`
     /// ranges, by its place in `shorter`; None is the model's own.

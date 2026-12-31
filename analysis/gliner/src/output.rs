@@ -252,6 +252,10 @@ impl BatchDriver for DebertaBatch<'_, '_> {
     }
 
     fn batch_limit(&self) -> usize {
+        self.model.batch_limit()
+    }
+
+    fn call_limit(&self) -> usize {
         self.model.call_limit()
     }
 
@@ -273,13 +277,9 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         acc
     }
 
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
-        self.model.score_batch_for(
-            packed,
-            &self.annotator.schema,
-            Some(self.annotator.schema.threshold()),
-            &mut self.work,
-        )
+    fn score(&mut self, packed: &[&PackedInput], scored: &mut Vec<Vec<Candidate>>) -> Result<(), RunFailure> {
+        let schema = &self.annotator.schema;
+        self.model.score_runs(packed, schema, Some(schema.threshold()), &mut self.work, scored)
     }
 
     fn score_error(&mut self, failure: RunFailure) -> Error {
