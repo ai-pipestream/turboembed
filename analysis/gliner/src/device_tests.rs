@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use turbo_analysis::{Annotator, Document, Error, Key, ModelRef, Span, Spans, View};
 use turbo_analysis_layers::{Sentences, Tokens};
+use turbo_scratch::Scratch;
 
 use super::*;
 use crate::{Config, Decode, ExtractionSchema, GlinerAnnotator, Model};
@@ -168,6 +169,11 @@ fn an_exact_stride_is_accepted_and_a_later_over_long_row_changes_nothing() {
 /// past the SentencePiece model's pieces and inside the encoder's
 /// vocabulary.
 fn model_at(max_batch: u32, max_seq: u32, sessions: u32) -> Model {
+    model_of(&root().join("testdata/tiny-deberta-bundle"), max_batch, max_seq, sessions)
+}
+
+/// As `model_at`, over the encoder bundle at `dir`.
+fn model_of(dir: &Path, max_batch: u32, max_seq: u32, sessions: u32) -> Model {
     let config = Config {
         hidden: 16,
         projection_factor: 4,
@@ -185,10 +191,7 @@ fn model_at(max_batch: u32, max_seq: u32, sessions: u32) -> Model {
     let identity = ModelRef { id: "turboembed/tiny-deberta".into(), revision: "1".into(), sha256: String::new() };
     let heads = include_bytes!("../tests/fixtures/heads.safetensors");
     let o = EncoderOptions { max_batch, max_seq, cpu_threads: 1, ..EncoderOptions::default() };
-    Model::open_on(&root().join("testdata/tiny-deberta-bundle"), &o, config, heads, &spm, identity)
-        .unwrap()
-        .with_sessions(sessions)
-        .unwrap()
+    Model::open_on(dir, &o, config, heads, &spm, identity).unwrap().with_sessions(sessions).unwrap()
 }
 
 fn model(max_batch: u32, sessions: u32) -> Model {
@@ -295,6 +298,41 @@ fn a_max_seq_shorter_than_a_window_is_refused_and_a_fitting_span_round_trips() {
     let Error::OverLimit { annotator, limit, max, got } = err else { panic!("{err}") };
     assert_eq!((annotator, limit, max), ("turbo:gliner", "encoder max_sequence", 48));
     assert!(got > max, "{got} over {max}");
+}
+
+/// An artifact compiled for one length, as an accelerator's is, is the
+/// sequence windows are packed to when the caller names none. A longer
+/// document is read whole, in several windows, and no window is longer.
+#[test]
+fn a_document_over_the_artifacts_frame_is_read_in_windows() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-frame-{}", std::process::id())));
+    let source = root().join("testdata/tiny-deberta-bundle");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(source.join("manifest.json")).unwrap()).unwrap();
+    for file in manifest["files"].as_array().unwrap() {
+        let path = file["path"].as_str().unwrap();
+        std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+        std::fs::copy(source.join(path), dir.join(path)).unwrap();
+    }
+    manifest["artifacts"][0]["fixed_seq"] = 48.into();
+    manifest["artifacts"][0]["fixed_batch"] = 1.into();
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let framed = Arc::new(model_of(&dir, 0, 0, 0));
+    assert_eq!((framed.context_limit(), framed.model_max_seq()), (48, 48));
+
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let long = Document::new("aa ".repeat(200).trim_end());
+    let view = long.require(&Key::<View>::DEFAULT).unwrap();
+    let (tokens, _) = word_tokens(view, false);
+    let windows = crate::window::pack_windows(&framed, &schema, view, &tokens, None).unwrap();
+    assert!(windows.len() > 4, "{} windows", windows.len());
+    assert!(windows.iter().all(|w| w.packed.ids.len() <= 48));
+    let read: std::collections::BTreeSet<usize> = windows.iter().flat_map(|w| w.tokens.clone()).collect();
+    assert_eq!(read.into_iter().collect::<Vec<_>>(), (0..200).collect::<Vec<_>>(), "every word is in a window");
+    let (entities, _) = GlinerAnnotator::new(framed, schema).annotate((view, &tokens, None)).unwrap();
+    spans_are_token_bytes(view, &tokens, &entities);
+    let last = entities.tokens.iter().map(|t| t.end.get()).max().unwrap();
+    assert!(last > 100, "an entity past the first windows, not {last}");
 }
 
 /// Two loaded bundles do not share a session list: holding one of the

@@ -24,14 +24,20 @@ impl Manifest {
             }
             return positive("architecture.token_types", a.token_types);
         }
+        // The relative positions of a compiled encoder are in its graph. The
+        // HEF's word rows are looked up on the host, the IR's in the graph.
         if let Some(art) = self.artifacts.iter().find(|art| {
-            art.format != Format::Safetensors
-                && !(art.format == Format::Hef
-                    && art.graph_input == GraphInput::Embeddings
-                    && art.graph_output == GraphOutput::HiddenStates)
+            let hidden_states_from = |input| art.graph_input == input && art.graph_output == GraphOutput::HiddenStates;
+            !match art.format {
+                Format::Safetensors => true,
+                Format::Hef => hidden_states_from(GraphInput::Embeddings),
+                Format::OpenvinoIr => hidden_states_from(GraphInput::TokenIds),
+                _ => false,
+            }
         }) {
             return Err(invalid(format!(
-                "manifest.json: artifacts {:?}: FAMILY_DEBERTA_V2 requires raw weights or an embeddings-to-hidden-states HEF",
+                "manifest.json: artifacts {:?}: FAMILY_DEBERTA_V2 requires raw weights, an \
+                 embeddings-to-hidden-states HEF or a token-ids-to-hidden-states OpenVINO IR",
                 art.name
             )));
         }

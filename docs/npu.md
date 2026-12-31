@@ -876,9 +876,10 @@ The fourteen other texts ran once, on the calibrated export with the
 plugin's compiler: 14 of 14 inside the limits, worst row 0.02258, lowest
 cosine 0.99999824. That run came before the stream was laid out in rows
 of 256. The German text and the repeated phrase, outside before, came to
-0.0198 and 0.0226. The margin to the row limit stays small, so a text
-outside it remains possible, and the served heads have not been compared
-on these rows.
+0.0198 and 0.0226. The margin to the row limit stays small, and other
+texts do cross it: two of the four in the library's row test, by up to
+0.0269. What a server answers with these rows, beside the CPU's, is in
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 What did not help: the NPU's turbo mode (34.7 ms), and more requests at
 once. The NPU encodes at most 29.3 full frames a second with any
@@ -972,10 +973,10 @@ calibration step, on the frames of 256 tokens that GLiNER small uses.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
 | GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
-| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | not recorded | not recorded |
 | GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
 | GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
-| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | not recorded | not recorded |
 | GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
 | GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
 | GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
@@ -1031,8 +1032,19 @@ $env:TURBO_TEST_NPU_DEBERTA = (Resolve-Path .\s256-stream).Path
 cargo test --release -p turbo --features npu --test npu_deberta -- --include-ignored --nocapture
 ```
 
-The test calls the backend and not a served model. `model_load` refuses
-a DeBERTa-v2 encoder on the NPU, so no package runs one there yet.
+The test calls the backend and not a served model. To serve the export,
+add it to the package it was made from:
+
+```sh
+turbo-bundle npu-encoder ./gliner ./s256-stream arl-npu ./gliner-npu
+```
+
+The command takes a GLiNER or a GLiNER2 package and only the last export
+of the chain above, whose receipt says that every case is inside the
+limits in F16. It refuses a GLiREL package. The IR becomes an artifact
+`openvino-arl-npu-s256` for that NPU generation, and `model_load` picks it
+for `device=npu` on such a device. See
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 The probe compiles an IR that carries marks in accuracy mode and records
 `precise_layers` and `execution_mode` in its report. An IR without marks
