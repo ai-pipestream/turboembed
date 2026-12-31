@@ -110,7 +110,7 @@ impl AmountReader<'_> {
         if owned > joined.first_ends {
             return Ok(None);
         }
-        let Some(number) = self.number_before(joined.first_ends).filter(|n| n.start >= owned) else {
+        let Some(number) = self.number_before(joined.first_ends, owned) else {
             return Ok(None);
         };
         let opener = self.opener(&joined.join, number.start);
@@ -324,8 +324,13 @@ impl AmountReader<'_> {
 
     /// The number that ends at byte `end`: digits with their marks and a
     /// scale letter (`10`, `1.500`, `5k`), digits in groups of three (`1
-    /// 000`), or number words (`five hundred`).
-    pub(super) fn number_before(&self, end: u32) -> Option<Span> {
+    /// 000`), or number words (`five hundred`). It starts at byte `floor` or
+    /// later: in `€40 500-600 kg` the price before it owns the `40`.
+    pub(super) fn number_before(&self, end: u32, floor: u32) -> Option<Span> {
+        self.number_up_to(end, floor).filter(|n| n.start >= floor)
+    }
+
+    fn number_up_to(&self, end: u32, floor: u32) -> Option<Span> {
         let run = |end: usize| {
             let head = self.src[..end].trim_end_matches(is_number_char);
             (head.len() < end && self.src[head.len()..].starts_with(char::is_numeric)).then_some(head.len())
@@ -335,6 +340,7 @@ impl AmountReader<'_> {
             while end_group(&self.src[start..end])
                 && let Some(before) = self.src[..start].strip_suffix([' ', '\u{a0}', '\u{202f}', '\u{2009}'])
                 && let Some(group) = run(before.len())
+                && group >= floor as usize
                 && self.src[group..before.len()].bytes().all(|b| b.is_ascii_digit())
                 && before.len() - group <= 3
             {

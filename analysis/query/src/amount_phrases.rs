@@ -324,9 +324,8 @@ impl AmountReader<'_> {
                 let floor = prev_value.map_or(0, |g| g.span.end);
                 let head = self.src[..join_start as usize].trim_end_matches(gap_char);
                 let join = cues::join(join_word);
-                self.number_before(head.len() as u32).is_some_and(|n| {
-                    n.start >= floor
-                        && n.end as usize == head.len()
+                self.number_before(head.len() as u32, floor).is_some_and(|n| {
+                    n.end as usize == head.len()
                         && join.as_ref().is_some_and(|j| self.opener(j, n.start).is_some())
                         && !units::with_unit_of(&self.src[n.range()], &self.src[f.value_span.range()]).is_empty()
                 })
