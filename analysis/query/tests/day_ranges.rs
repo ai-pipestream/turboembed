@@ -460,7 +460,7 @@ fn a_number_after_a_date_keeps_its_own_filter() {
     for (query, surfaces) in [
         ("llegaron el 15 de junio a 20 km de la costa", vec!["15 de junio", "20 km"]),
         ("vendió el 15 de junio a 30 dólares", vec!["15 de junio", "30 dólares"]),
-        ("pagó el 15 de junio hasta 30 euros", vec!["15 de junio", "30 euros"]),
+        ("pagó el 15 de junio hasta 30 euros", vec!["15 de junio", "hasta 30 euros"]),
         ("del 15 de junio a 20 euros", vec!["15 de junio", "20 euros"]),
         ("del 15 de junio al 20", vec!["del 15 de junio al 20"]),
     ] {

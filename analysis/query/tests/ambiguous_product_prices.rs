@@ -357,10 +357,14 @@ fn an_adjacent_group_keeps_its_own_currency_or_duration() {
                 let text = format!("{owner} 1 200€{link}{second} at 3pm");
                 let plan = query.analyze(&text).unwrap();
                 let plain = profile.analyze(&text).unwrap();
-                for (i, span) in ["1 200€", second.as_str(), "3pm"].into_iter().enumerate() {
-                    assert_eq!(plan.filters[i].surface, span, "{text}");
+                let spans = ["1 200€", second.as_str(), "3pm"];
+                for (i, span) in spans.into_iter().enumerate() {
                     assert_eq!(plain.filters[i].surface, span, "{text}");
                 }
+                // `to` joins two prices of one currency into one range.
+                let range = format!("1 200€ to {second}");
+                let spans = if link == " to " && mark == "€" { vec![range.as_str(), "3pm"] } else { spans.to_vec() };
+                assert_eq!(plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), spans, "{text}");
             }
         }
     }

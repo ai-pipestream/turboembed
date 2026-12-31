@@ -353,10 +353,14 @@ fn a_model_number_or_product_count_is_not_a_price_group() {
         let prices = plan
             .filters
             .iter()
-            .filter_map(|f| match &f.payload {
-                StructuredFilterPayload::Money { amount_f64, .. } => Some(*amount_f64),
-                _ => None,
+            .flat_map(|f| match &f.payload {
+                // One range holds both prices of `between $10 and $20`.
+                StructuredFilterPayload::Money { amount_f64, upper, .. } => {
+                    [Some(*amount_f64), upper.as_ref().map(|u| u.amount_f64)]
+                }
+                _ => [None, None],
             })
+            .flatten()
             .collect::<Vec<_>>();
         let simple = plain
             .filters
