@@ -23,6 +23,7 @@ const PHRASES: &[&str] = &[
     "todo el día", "toda la noche", "toda la mañana", "toda la tarde", "toda la madrugada", "durante el día",
     "de noche", "de día", "de madrugada", "hora punta", "horas punta", "hora pico", "horas pico", "altas horas",
     "a primera hora", "a primeras horas", "a última hora", "a últimas horas", "en plena noche", "tomando café",
+    "entrada la noche", "entrada la tarde", "entrada la madrugada", "con las primeras luces", "a plena luz del día",
     // Dutch
     "hele dag", "hele nacht", "hele ochtend", "hele middag", "hele avond", "gehele dag", "gehele nacht",
     "overdag", "begin van de dag", "einde van de dag", "eind van de dag", "nachts", "ochtends", "morgens", "middags", "avonds", "in het donker", "in de kleine uurtjes",
@@ -82,12 +83,20 @@ fn time_of_day(words: &[&str]) -> bool {
         [kind, "time", ..] => !points(kind),
         ["first" | "last", "light", ..] | ["close", "of", "business" | "play" | "day", ..] => true,
         ["peak" | "office" | "business" | "working" | "opening" | "closing" | "visiting" | "school", "hour" | "hours", ..] => true,
+        ["crack" | "break", "of", "dawn" | "day", ..] | ["golden" | "blue" | "magic", "hour", ..] => true,
         ["puesta" | "salida", "de" | "del", "sol", ..] => true,
+        ["caer", "la", "noche" | "tarde", ..] | ["caer", "el", "sol", ..] => true,
+        ["primeras", "luces", ..] | ["luz", "del", "día", ..] => true,
+        // `bij het krieken van de dag`; `krieken` alone are cherries.
+        ["krieken", "van", ..] => true,
         ["lunch" | "coffee" | "tea" | "dinner" | "school", "break" | "hour", ..] => true,
         ["waking" | "getting", "up", ..] | ["getting" | "coming", "home", ..] | ["going", "to", "bed" | "sleep" | "work", ..] => true,
         // `a la hora de comer`, `a la hora del té`.
         ["hora", "de" | "del", _, ..] => true,
-        ["salida" | "entrada", "de" | "del", "trabajo" | "colegio" | "cole" | "escuela" | "clase" | "oficina", ..] => true,
+        ["salida" | "entrada" | "vuelta", "de" | "del", place @ ..] => {
+            let place = if let ["la", rest @ ..] = place { rest } else { place };
+            matches!(place, ["trabajo" | "colegio" | "cole" | "escuela" | "clase" | "oficina", ..])
+        }
         ["empezar" | "comenzar" | "acabar" | "terminar", "el", "día", ..] => true,
         ["principio" | "comienzo" | "inicio" | "final" | "fin", "del", "día", ..] => true,
         [word, ..] => {
@@ -102,6 +111,8 @@ fn time_of_day(words: &[&str]) -> bool {
                     | "spitsuur" | "borreluur" | "sluitingsuur" | "openingsuur" | "daglicht" | "ontbijt" | "eten" | "avondeten" | "diner" | "koffie" | "borrel"
                     | "slapengaan" | "opstaan" | "ontwaken" | "thuiskomst" | "thuiskomen"
                     | "pausa" | "recreo" | "descanso" | "pauze"
+                    | "aperitivo" | "entretiempo" | "siësta" | "nachtdienst" | "dagdienst" | "avonddienst"
+                    | "ochtenddienst" | "middagdienst" | "vroegdienst"
             )
             // `al salir del trabajo`, `antes de acostarme`, `tijdens de lunchpauze`.
             || starts_or_ends_the_day(word)
@@ -111,6 +122,48 @@ fn time_of_day(words: &[&str]) -> bool {
             || word.strip_suffix("tijd").is_some_and(|kind| kind.len() > 2 && !matches!(kind, "zomer" | "winter"))
         }
         [] => false,
+    }
+}
+
+/// Whether `words`, after `opener` and `filled` words, start with a part
+/// of a working or a school day (`during my shift`, `on the school run`,
+/// `at the end of the workday`, `en el medio tiempo`, `in de rust`). Most
+/// of these words name other things too (`the shift to remote work`,
+/// `a medio tiempo`, `in dienst`).
+#[rustfmt::skip]
+fn part_of_a_working_day(opener: &str, filled: usize, words: &[&str]) -> bool {
+    let alone = |next: &[&str]| {
+        !matches!(
+            next,
+            ["to" | "from" | "toward" | "towards" | "away" | "in" | "with" | "between" | "room" | "rooms" | "supervisor" | "manager" | "even" | "work", ..]
+        )
+    };
+    match words {
+        ["start" | "beginning" | "middle" | "end", "of", part @ ..] => {
+            let part = &part[part.iter().take_while(|w| fills(w)).count()..];
+            matches!(part, ["workday" | "night" | "evening" | "morning" | "afternoon", ..])
+                || matches!(part, ["work" | "working" | "school", "day", ..])
+                || part_of_a_working_day(opener, filled, part)
+        }
+        ["night" | "day" | "morning" | "evening" | "late" | "early" | "graveyard", "shift", next @ ..] => alone(next),
+        ["shift" | "break" | "recess", next @ ..] => alone(next),
+        // `on a workday` is a kind of day, as `on a tuesday` is.
+        ["workday", ..] => opener != "on",
+        ["school", "run" | "pickup" | "pick-up" | "dropoff" | "drop-off", ..]
+        | ["school", "pick", "up", ..]
+        | ["school", "drop", "off", ..] => true,
+        // `at tea`; `deals at tea shops` is a search for shops.
+        ["tea"] | ["tea", "with" | "and" | "at" | "on" | "in", ..] => matches!(opener, "at" | "over" | "during"),
+        ["turno"] => opener != "por",
+        ["turno", "de", part @ ..] => {
+            matches!(part, ["noche" | "día" | "tarde" | "mañana" | "madrugada" | "trabajo", ..])
+        }
+        ["turno", ..] => opener == "durante",
+        ["medio", "tiempo", ..] => !matches!(opener, "a" | "por"),
+        ["vroege" | "late", "dienst", ..] => true,
+        ["dienst", ..] => matches!(opener, "tijdens" | "na"),
+        ["rust", ..] => opener == "tijdens" || filled > 0,
+        _ => false,
     }
 }
 
@@ -149,6 +202,7 @@ pub(super) fn names_a_time_of_day(text: &str, language: Language) -> bool {
         // `a la hora de comer` opens at `hora`, not at a word it fills.
         let rest = &rest[filled..];
         time_of_day(rest)
+            || part_of_a_working_day(words[i], filled, rest)
             || matches!(
                 words[i],
                 "before" | "after" | "antes" | "después" | "despues" | "tras" | "na" | "voor" | "vóór"
@@ -204,6 +258,18 @@ mod tests {
         for (language, text) in [
             (Language::English, ""),
             (Language::English, "sunset photos"),
+            (Language::English, "during the shift to remote work"),
+            (Language::English, "a book on tea"),
+            (Language::English, "on a workday"),
+            (Language::English, "notes on the shift supervisor"),
+            (Language::English, "deals at tea shops"),
+            (Language::Spanish, "empleo a medio tiempo"),
+            (Language::Spanish, "en el turno de preguntas"),
+            (Language::Spanish, "a la vuelta de la esquina"),
+            (Language::Dutch, "in dienst"),
+            (Language::Dutch, "in alle rust"),
+            (Language::Dutch, "voor de dienst burgerzaken"),
+            (Language::Dutch, "bij krieken"),
             (Language::English, "a sunset"),
             (Language::English, "a full time job"),
             (Language::English, "at the time"),

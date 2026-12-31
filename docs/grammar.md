@@ -1493,7 +1493,8 @@ where they choose a reading:
   words that count to the day (`exactly a year ago`, `hace un año
   exacto`, `op de kop af een jaar geleden`) make it the day as well. So
   does a time inside one day that the grammar reads no hour from, beside
-  a written count: `at sunset a year ago`, `after work`, `all day`,
+  a written count: `at sunset a year ago`, `at the crack of
+  dawn`, `during my shift`, `after work`, `all day`,
   `a la hora de comer hace un año`, `in de spits een jaar geleden`;
   `sunset photos a year ago` and `on my birthday a year ago` are that
   year. A list of the two

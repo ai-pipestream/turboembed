@@ -35,6 +35,10 @@ const ENGLISH: &[&str] = &[
     "during the day", "at the start of the day", "at this instant", "at the same instant", "at this very second", "at this minute",
     "at that very minute", "at this stage", "at this juncture", "on that occasion", "during lunch break", "during my lunch break", "after waking up", "over lunch", "over dinner",
     "during dinner", "over breakfast", "over brunch", "over coffee", "over drinks",
+    "at the crack of dawn", "by the crack of dawn", "at the break of day", "at golden hour", "during the golden hour",
+    "at tea", "over tea", "at the end of the workday", "at the end of my shift", "at the start of the night shift",
+    "during the workday", "during my shift", "on the night shift", "on the late shift", "on my break",
+    "during the break", "during recess", "on the school run", "at school pickup", "at school drop-off",
 ];
 
 #[rustfmt::skip]
@@ -49,6 +53,10 @@ const SPANISH: &[&str] = &[
     "durante todo el día", "durante el día", "al empezar el día", "en esa ocasión", "al salir del trabajo", "al llegar a casa", "al despertar",
     "al despertarme", "antes de acostarme", "en la pausa del almuerzo", "durante la cena", "en la cena", "en la comida",
     "durante la comida", "en la sobremesa", "tomando café",
+    "al caer la noche", "al caer la tarde", "al caer el sol", "entrada la noche", "bien entrada la noche",
+    "entrada la tarde", "con las primeras luces", "a las primeras luces", "a la luz del día", "a plena luz del día",
+    "a la vuelta del trabajo", "a la vuelta de la oficina", "durante mi turno", "en el turno de noche",
+    "en el aperitivo", "en el entretiempo", "en el medio tiempo",
 ];
 
 #[rustfmt::skip]
@@ -57,6 +65,8 @@ const DUTCH: &[&str] = &[
     "rond etenstijd", "rond bedtijd", "in de spits", "tijdens het spitsuur", "na het werk", "na sluitingstijd",
     "aan het begin van de dag", "op die seconde", "op deze minuut", "op dit punt", "de hele dag", "die hele dag", "bij die gelegenheid", "tijdens de lunchpauze", "bij thuiskomst", "na het opstaan",
     "tijdens het eten", "onder het eten", "bij de koffie",
+    "bij het krieken van de dag", "tijdens de siësta", "tijdens mijn dienst", "na mijn dienst", "in de nachtdienst",
+    "tijdens de late dienst", "tijdens de rust", "in de rust",
 ];
 
 #[test]
@@ -110,6 +120,23 @@ fn a_noun_of_the_search_leaves_the_period() {
         ("en", "2 years ago & at this time", "2 years ago", "2024-01-01", Year),
         ("es", "fotos de la puesta de sol hace un año", "hace un año", "2025-01-01", Year),
         ("es", "a esta altura del año hace un año", "hace un año", "2025-01-01", Year),
+        ("en", "crack repair a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "golden hour photos a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "tea a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a book on tea a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "deals at tea shops a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "shift work a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "during the shift to remote work a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a year ago during the break with tradition", "a year ago", "2025-01-01", Year),
+        ("en", "at the crack of dawn 2 years ago", "2 years ago", "2024-01-01", Year),
+        ("es", "empleo a medio tiempo hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "en el turno de preguntas hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "entrada al museo hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "a la vuelta de la esquina hace un año", "hace un año", "2025-01-01", Year),
+        ("nl", "in dienst een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "bij de dienst een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "in alle rust een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "bier met krieken een jaar geleden", "een jaar geleden", "2025-01-01", Year),
         ("nl", "problemen op het werk een jaar geleden", "een jaar geleden", "2025-01-01", Year),
     ] {
         assert_eq!(offset(language, query, surface), (day(start), grain), "{language} {query}");
