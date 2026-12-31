@@ -5,11 +5,12 @@ import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
-import { vectorsOf } from "../../vectors.js";
+import { cosine, vectorsOf } from "../../vectors.js";
 import { recipe, type Context, type Recipe, type Settings } from "../contract.js";
 import { requireDirections } from "../directions.js";
 import { where } from "../devices.js";
 import { similarity } from "../figures/similarity.js";
+import { pairList } from "../pairlist.js";
 
 /** The served embedding models, in the server's order. */
 function models(served: CapabilitiesResponse | null): string[] {
@@ -65,7 +66,9 @@ const embedding: Recipe<ModelInferRequest, ModelInferResponse> = {
     requireDirections(vectors);
     similarity(figure, texts, vectors);
     const on = where(ctx.served, request.modelName);
-    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure);
+    const [a, b] = texts;
+    const pairs = texts.length === 2 ? pairList(box, { model: request.modelName, texts: [a, b], cosine: cosine(vectors[0], vectors[1]) }) : null;
+    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), ...(pairs ? [pairs] : []), figure);
   },
 };
 

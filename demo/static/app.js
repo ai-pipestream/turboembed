@@ -9368,8 +9368,8 @@ function legend(segs, filter2) {
   return [...out.values()];
 }
 function unmarked(segs, filter2) {
-  const shown4 = segs.flatMap((s2) => kept2(s2.annotations, filter2));
-  if (shown4.some((a2) => a2.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
+  const shown5 = segs.flatMap((s2) => kept2(s2.annotations, filter2));
+  if (shown5.some((a2) => a2.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
   if (filter2.size) return "Nothing is marked: the layers picked above have nothing on this page.";
   return "Nothing is marked: pick a layer above to mark it in the text.";
 }
@@ -9721,7 +9721,7 @@ async function run() {
   let source2 = "";
   const layers = /* @__PURE__ */ new Map();
   const t0 = performance.now();
-  let shown4 = false;
+  let shown5 = false;
   let failure3 = "";
   settle = null;
   say(note6, "Analyzing\u2026", "busy");
@@ -9785,8 +9785,8 @@ async function run() {
         );
         if (b.graph.length) graph2 = b.graph;
         layersBox.replaceChildren(layerRows(layers));
-        if (!shown4) settle = reveal(layersBox.closest(".results"));
-        shown4 = true;
+        if (!shown5) settle = reveal(layersBox.closest(".results"));
+        shown5 = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
         failure3 ||= f.failure?.message || f.stepId;
@@ -9914,11 +9914,11 @@ var allFormats = [];
 var formatsLoaded = false;
 function formatOptions() {
   if (!formatsLoaded) return;
-  const shown4 = analyzeFormats(allFormats, doc()?.layers ?? null);
+  const shown5 = analyzeFormats(allFormats, doc()?.layers ?? null);
   options(
     select("analyze-format"),
-    shown4.map((x) => x.formatId),
-    shown4.map((x) => `${x.displayName} (${x.mediaType})`),
+    shown5.map((x) => x.formatId),
+    shown5.map((x) => `${x.displayName} (${x.mediaType})`),
     allFormats.length ? "no format fits this document's layers" : "the server lists no format"
   );
 }
@@ -10140,8 +10140,8 @@ function enumName(e, n3) {
 }
 function list2(f, v, depth) {
   if (f.listKind === "message") {
-    const shown4 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
-    return `[${v.length}]${shown4.length ? ` ${shown4.join(" ")}${v.length > shown4.length ? " \u2026" : ""}` : ""}`;
+    const shown5 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
+    return `[${v.length}]${shown5.length ? ` ${shown5.join(" ")}${v.length > shown5.length ? " \u2026" : ""}` : ""}`;
   }
   const one3 = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
   return `[${v.slice(0, LISTED).map(one3).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
@@ -11645,19 +11645,19 @@ function catalogTable(entries, w) {
   });
   const none = el("p", { class: "muted", text: "No entry matches.", hidden: "" });
   function apply2() {
-    let shown4 = 0;
+    let shown5 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
       rows6[i].hidden = !on;
-      if (on) shown4++;
+      if (on) shown5++;
     });
     for (const [k, chip] of chips3) {
       chip.classList.toggle("on", k === filterKind);
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
-    count8.textContent = shown4 === entries.length ? `${entries.length} entries` : `${shown4} of ${entries.length} entries`;
-    list7.hidden = shown4 === 0;
-    none.hidden = shown4 !== 0;
+    count8.textContent = shown5 === entries.length ? `${entries.length} entries` : `${shown5} of ${entries.length} entries`;
+    list7.hidden = shown5 === 0;
+    none.hidden = shown5 !== 0;
   }
   box6.addEventListener("input", () => {
     filterText = box6.value;
@@ -12300,7 +12300,7 @@ function river(m, link2) {
   const y = scale(-reach2, reach2, H2 - PAD2.b, PAD2.t);
   const svg = figure(W3, H2, `Term river: ${m.terms.join(", ")}`);
   const stops3 = m.chunks.flatMap((c) => [x(c.start + (c.end - c.start) * 0.25), x(c.start + (c.end - c.start) * 0.75)]);
-  const along = (v) => {
+  const along2 = (v) => {
     const pts = v.flatMap((w, c) => [[stops3[2 * c], y(w)], [stops3[2 * c + 1], y(w)]]);
     return pts.length ? [[x(m.chunks[0].start), pts[0][1]], ...pts, [x(m.chunks[m.chunks.length - 1].end), pts[pts.length - 1][1]]] : pts;
   };
@@ -12315,8 +12315,8 @@ function river(m, link2) {
     svg.append(s("text", { x: n(x((c.start + c.end) / 2)), y: 12, class: "tick", "text-anchor": "middle" }, String(i + 1)));
   });
   const paths = m.terms.map((term, t) => {
-    const up = along(edges[t].hi);
-    const down2 = along(edges[t].lo).reverse();
+    const up = along2(edges[t].hi);
+    const down2 = along2(edges[t].lo).reverse();
     const p = s("path", { d: `${curve2(up, "M")} ${curve2(down2, "L")} Z`, class: "stream", style: `fill: var(--m${t})`, tabindex: 0, role: "button", "aria-label": `${term}, ${m.occurrences(term)} occurrences` }, s("title", {}, term));
     const on = () => link2.term(term);
     p.addEventListener("mouseenter", on);
@@ -13874,8 +13874,8 @@ async function roundTrip() {
   if (!d) return say(note4(), "Analyze a document or open a graph file.", "error");
   try {
     const r = await analysis.roundTripDocumentGraph({ graph: d.graph });
-    const same6 = r.graph.length === d.graph.length && r.graph.every((b, i) => b === d.graph[i]);
-    say(note4(), `The server re-exported ${size(r.graph.length)}, ${r.layers.length} layers and ${r.views.length} views: ${same6 ? "byte for byte the same" : "different bytes"}.`, same6 ? "" : "error");
+    const same7 = r.graph.length === d.graph.length && r.graph.every((b, i) => b === d.graph[i]);
+    say(note4(), `The server re-exported ${size(r.graph.length)}, ${r.layers.length} layers and ${r.views.length} views: ${same7 ? "byte for byte the same" : "different bytes"}.`, same7 ? "" : "error");
   } catch (e) {
     say(note4(), explain(e));
   }
@@ -14282,8 +14282,8 @@ function residual(rows6, dirs) {
   return rows6.map((row3) => {
     const left = row3.slice();
     for (const dir of dirs) {
-      const along = dot(row3, dir);
-      for (let d = 0; d < left.length; d++) left[d] -= along * dir[d];
+      const along2 = dot(row3, dir);
+      for (let d = 0; d < left.length; d++) left[d] -= along2 * dir[d];
     }
     return left;
   });
@@ -15643,8 +15643,8 @@ function stepInLane(s2, r, key4) {
   const i = key4 === "first" ? 0 : key4 === "last" ? n3 - 1 : Math.min(n3 - 1, Math.max(0, r.i + (key4 === "next" ? 1 : -1)));
   return { lane: r.lane, i };
 }
-function stepLane(s2, r, dir, b, shown4 = s2.lanes.length) {
-  for (let k = r.lane + dir; k >= 0 && k < shown4; k += dir) {
+function stepLane(s2, r, dir, b, shown5 = s2.lanes.length) {
+  for (let k = r.lane + dir; k >= 0 && k < shown5; k += dir) {
     const lane2 = s2.lanes[k];
     if (!lane2.items.length) continue;
     const at7 = innermost(lane2, b) ?? lane2.items.filter((it) => it.start >= b).sort((x, y) => x.start - y.start)[0] ?? lane2.items[lane2.items.length - 1];
@@ -17162,8 +17162,8 @@ function marks(views2, upper3, lower) {
   const merged = [];
   for (const m of changed2) {
     const last4 = merged[merged.length - 1];
-    const same6 = last4 && last4.upper.start === m.upper.start && last4.upper.end === m.upper.end && last4.lower.start === m.lower.start && last4.lower.end === m.lower.end;
-    if (last4 && (same6 || m.upper.start < last4.upper.end || m.lower.start < last4.lower.end)) {
+    const same7 = last4 && last4.upper.start === m.upper.start && last4.upper.end === m.upper.end && last4.lower.start === m.lower.start && last4.lower.end === m.lower.end;
+    if (last4 && (same7 || m.upper.start < last4.upper.end || m.lower.start < last4.lower.end)) {
       last4.upper = { start: Math.min(last4.upper.start, m.upper.start), end: Math.max(last4.upper.end, m.upper.end) };
       last4.lower = { start: Math.min(last4.lower.start, m.lower.start), end: Math.max(last4.lower.end, m.lower.end) };
       for (const view of m.by) if (!last4.by.includes(view)) last4.by.push(view);
@@ -18800,8 +18800,8 @@ function keyFrom(checks2, from2, key4) {
     case "ArrowUp": {
       if (!from2) return all[0];
       const num2 = Math.min(checks2.length - 1, Math.max(0, from2.num + (key4 === "ArrowDown" ? 1 : -1)));
-      const along = place6 - all.findIndex((f) => f.num === from2.num);
-      return { num: num2, mark: checks2[num2].order[Math.min(along, checks2[num2].order.length - 1)] };
+      const along2 = place6 - all.findIndex((f) => f.num === from2.num);
+      return { num: num2, mark: checks2[num2].order[Math.min(along2, checks2[num2].order.length - 1)] };
     }
     case "Home":
       return all[0];
@@ -18894,9 +18894,9 @@ init_dom();
 // demo/web/src/viz/stemstory.ts
 function partsOf(from2, to2) {
   const [a2, b] = [[...from2], [...to2]];
-  let same6 = 0;
-  while (same6 < a2.length && same6 < b.length && a2[same6] === b[same6]) same6++;
-  const [x, y] = [a2.slice(same6), b.slice(same6)];
+  let same7 = 0;
+  while (same7 < a2.length && same7 < b.length && a2[same7] === b[same7]) same7++;
+  const [x, y] = [a2.slice(same7), b.slice(same7)];
   const shared = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) shared[i][j] = x[i] === y[j] ? shared[i + 1][j + 1] + 1 : Math.max(shared[i + 1][j], shared[i][j + 1]);
   const parts4 = [];
@@ -18905,7 +18905,7 @@ function partsOf(from2, to2) {
     if (last4?.kind === kind) last4.text += text;
     else if (text) parts4.push({ kind, text });
   };
-  put3("keep", a2.slice(0, same6).join(""));
+  put3("keep", a2.slice(0, same7).join(""));
   if (2 * shared[0][0] < y.length) {
     put3("cut", x.join(""));
     put3("add", y.join(""));
@@ -18965,7 +18965,7 @@ function story3(doc2) {
   const groups4 = groupsOf(words4);
   const found3 = foundIn(doc2);
   const changed2 = words4.filter((w) => !w.stop && w.folded !== w.stem).length;
-  const shown4 = example(doc2, groups4);
+  const shown5 = example(doc2, groups4);
   const frames = [
     { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} before stemming finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
     { stage: "stopwords", says: stopsSay(doc2, stops3) }
@@ -18973,7 +18973,7 @@ function story3(doc2) {
   if (rest2) {
     frames.push(
       { stage: "words", says: restSays(doc2) },
-      { stage: "cut", says: shown4 ? say2`The ${doc2.language} stemmer cuts endings off. ${changed2 === 1 ? `It changes only ${quoted2(shown4.written)}, to ${quoted2(shown4.stem)}.` : `It changes ${changed2} of the ${rest2}: ${quoted2(shown4.written)}, for one, becomes ${quoted2(shown4.stem)}.`}` : say2`The ${doc2.language} stemmer finds no ending to cut off.` },
+      { stage: "cut", says: shown5 ? say2`The ${doc2.language} stemmer cuts endings off. ${changed2 === 1 ? `It changes only ${quoted2(shown5.written)}, to ${quoted2(shown5.stem)}.` : `It changes ${changed2} of the ${rest2}: ${quoted2(shown5.written)}, for one, becomes ${quoted2(shown5.stem)}.`}` : say2`The ${doc2.language} stemmer finds no ending to cut off.` },
       { stage: "cards", says: say2`Words with the same stem go on the same card: ${count2(rest2, "word")}, ${count2(groups4.length, "card")}.` }
     );
   }
@@ -19005,9 +19005,9 @@ function searchSays(doc2, found3) {
   const stems2 = listed2(looked.map(quoted2));
   const takes = say2`The search takes the same steps and ${doc2.asked.every((w) => !w.stop && w.stem === w.written) ? "stays" : "becomes"} ${stems2}.`;
   if (!found3.stems.length) return say2`${takes} No card has ${looked.length === 1 ? "that stem" : "one of these stems"}, so it finds nothing.`;
-  const same6 = tally(doc2.words, found3.stems);
-  if (same6.length === 1 && same6[0].times > 1) return say2`${takes} Now it finds ${quoted2(same6[0].word)} ${often(same6[0].times)}.`;
-  return say2`${takes} Now it finds ${count2(found3.stems.length, "word")}: ${withTimes(same6)}.`;
+  const same7 = tally(doc2.words, found3.stems);
+  if (same7.length === 1 && same7[0].times > 1) return say2`${takes} Now it finds ${quoted2(same7[0].word)} ${often(same7[0].times)}.`;
+  return say2`${takes} Now it finds ${count2(found3.stems.length, "word")}: ${withTimes(same7)}.`;
 }
 var often = (n3) => n3 === 1 ? "once" : n3 === 2 ? "twice" : `${n3} times`;
 var withTimes = (all) => listed2(all.map((t) => t.times > 1 ? `${t.word} (${t.times} times)` : t.word));
@@ -20006,16 +20006,16 @@ function leaving(table3, stays) {
   return copy2;
 }
 function listMoves(root, table3, body2) {
-  let shown4 = [];
+  let shown5 = [];
   let ghost = null;
   let settled3 = 0;
   return (rows6, ms2) => {
-    const tops = new Map(shown4.map((r) => [r.key, r.tr.offsetTop]));
+    const tops = new Map(shown5.map((r) => [r.key, r.tr.offsetTop]));
     const next = new Set(rows6.map((r) => r.key));
-    const stays = shown4.map((r) => next.has(r.key));
+    const stays = shown5.map((r) => next.has(r.key));
     ghost?.remove();
     ghost = ms2 > 0 && stays.includes(false) ? leaving(table3, stays) : null;
-    shown4 = rows6;
+    shown5 = rows6;
     body2.replaceChildren(...rows6.map((r) => r.tr));
     clearTimeout(settled3);
     root.classList.toggle("moving", ms2 > 0);
@@ -20042,10 +20042,10 @@ function contextList(passages, rows6, followed3, label) {
   const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows6}` }, table3);
   let tell = () => {
   };
-  let shown4 = [];
+  let shown5 = [];
   let before2 = false;
   const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown4[i].row.passage, by));
+  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.passage, by));
   const rowOf5 = (row3, context2) => {
     if (row3 === "gap") return el("tr", { class: "cx-gap" }, el("td", { class: "cx-place", text: "\u22EE" }), el("td", {}), el("td", {}));
     const passage = passages[row3.passage];
@@ -20059,22 +20059,22 @@ function contextList(passages, rows6, followed3, label) {
       el("td", { class: "cx-text" }, around3, el("span", { class: "cx-own" }, own4)),
       el("td", { class: "cx-score" }, el("span", { text: f33(row3.cosine) }), el("span", { class: "cx-bar", "aria-hidden": "true" }, bar5))
     );
-    shown4.push({ row: row3, tr, bar: bar5 });
+    shown5.push({ row: row3, tr, bar: bar5 });
     return tr;
   };
   return {
     root,
     show(frame2, ms2) {
-      const widths2 = new Map(shown4.map((s2) => [s2.row.passage, s2.bar.style.width]));
+      const widths2 = new Map(shown5.map((s2) => [s2.row.passage, s2.bar.style.width]));
       const had = before2;
       before2 = frame2.context;
-      shown4 = [];
+      shown5 = [];
       root.classList.toggle("bare", !frame2.context);
       root.classList.toggle("old", frame2.context && !frame2.scored);
       put3(frame2.rows.map((row3) => ({ key: row3 === "gap" ? row3 : row3.passage, tr: rowOf5(row3, frame2.context) })), ms2);
-      walk2.moved(shown4.map((s2) => s2.tr));
+      walk2.moved(shown5.map((s2) => s2.tr));
       if (!(ms2 > 0)) return;
-      for (const { row: row3, tr, bar: bar5 } of shown4) {
+      for (const { row: row3, tr, bar: bar5 } of shown5) {
         const width = widths2.get(row3.passage);
         if (width !== void 0 && width !== bar5.style.width) bar5.animate([{ width }, { width: bar5.style.width }], { duration: ms2, easing: EASING });
         if (!frame2.context || had) continue;
@@ -20084,7 +20084,7 @@ function contextList(passages, rows6, followed3, label) {
       }
     },
     light(passage) {
-      for (const { row: row3, tr } of shown4) tr.classList.toggle("lit", row3.passage === passage);
+      for (const { row: row3, tr } of shown5) tr.classList.toggle("lit", row3.passage === passage);
     },
     onPoint(f) {
       tell = f;
@@ -20298,8 +20298,8 @@ function compare(sent5, back) {
   if (sent5.length !== back.length) return { total: sent5.length, compared: Math.min(sent5.length, n3 + 1), differs: n3 };
   return { total: sent5.length, compared: n3, differs: null };
 }
-function countLine(c, compared3 = c.compared) {
-  return `${group(compared3)} of ${group(c.total)} bytes compared`;
+function countLine(c, compared4 = c.compared) {
+  return `${group(compared4)} of ${group(c.total)} bytes compared`;
 }
 function verdict(c) {
   return c.differs === null ? "the same, byte for byte" : `byte ${c.differs} differs`;
@@ -20362,8 +20362,8 @@ function story5(saved, outcome) {
     frames.push(frame2("back", `The server refused the graph and sent nothing back: ${lastPart(outcome.refused)}.`, [], rest2, { change: changed2, back: true }));
   } else {
     frames.push(frame2("back", `The server read them, built the document again and wrote it out: ${group(outcome.back?.length ?? 0)} bytes came back.`, [], rest2, { change: changed2, back: true }));
-    const same6 = comparison3?.differs === null ? "Compared one by one, every byte is the same as the byte that was sent." : `Compared one by one, byte ${comparison3?.differs} differs from the byte that was sent.`;
-    frames.push(frame2("same", changed2 && comparison3?.differs === null ? `${same6} Your change is still in them.` : same6, [], rest2, { change: changed2, back: true, compared: true }));
+    const same7 = comparison3?.differs === null ? "Compared one by one, every byte is the same as the byte that was sent." : `Compared one by one, byte ${comparison3?.differs} differs from the byte that was sent.`;
+    frames.push(frame2("same", changed2 && comparison3?.differs === null ? `${same7} Your change is still in them.` : same7, [], rest2, { change: changed2, back: true, compared: true }));
   }
   return {
     saved,
@@ -20637,8 +20637,8 @@ function strip(s2) {
     }
     path3.setAttribute("d", line2);
     fill2.setAttribute("d", `${line2}L${r2(endX)} ${r2(yTotal(0))}Z`);
-    const shown4 = r2(Math.min(1, v.upto * 4));
-    for (const e of [path3, fill2, end2, endSays2]) e.style.opacity = shown4;
+    const shown5 = r2(Math.min(1, v.upto * 4));
+    for (const e of [path3, fill2, end2, endSays2]) e.style.opacity = shown5;
     end2.setAttribute("cx", r2(endX));
     end2.setAttribute("cy", r2(yTotal(last4)));
     endSays2.setAttribute("x", r2(endX + 8));
@@ -21190,7 +21190,7 @@ var flips = null;
 function noteFlips() {
   if (flips || typeof MutationObserver === "undefined" || typeof document === "undefined") return;
   flips = new MutationObserver((records) => {
-    for (const r of records) for (const added of r.addedNodes) if (added instanceof HTMLElement && added.classList.contains("turbo-call-body")) flipLine(added);
+    for (const r of records) for (const added2 of r.addedNodes) if (added2 instanceof HTMLElement && added2.classList.contains("turbo-call-body")) flipLine(added2);
   });
   flips.observe(document.body, { childList: true, subtree: true });
 }
@@ -21444,8 +21444,8 @@ var NONE3 = 1e-9;
 function placement(query, texts3, ranking = rank2(query, texts3)) {
   const rest2 = texts3.map((v, i) => v.map((x, d) => x - ranking.cosines[i] * query[d]));
   const [u1, u2] = directions(rest2, 2);
-  const along = (u) => rest2.map((r) => u ? dot4(r, u) : 0);
-  let [a2, b] = [along(u1), along(u2)];
+  const along2 = (u) => rest2.map((r) => u ? dot4(r, u) : 0);
+  let [a2, b] = [along2(u1), along2(u2)];
   const sign2 = (parts4, from2) => {
     const first3 = ranking.order.slice(from2).find((i) => Math.abs(parts4[i]) > NONE3);
     return first3 !== void 0 && parts4[first3] < 0 ? -1 : 1;
@@ -21937,7 +21937,7 @@ function strip2(text, labels3) {
   let width = 0;
   let L = lane(text.tokens, wide2, 100);
   let left = 0;
-  let shown4 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
+  let shown5 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
   let max = 0;
   let target = 0;
   const plansOf = { fill: null, best: null };
@@ -22136,18 +22136,18 @@ function strip2(text, labels3) {
   function apply2(still) {
     if (!parts4) return;
     root.classList.toggle("still", still);
-    parts4.bar.classList.toggle("off", !shown4.bar);
-    parts4.posts.classList.toggle("off", !shown4.posts);
-    const fillOn = shown4.fill && labels3.fill !== null;
-    const bestOn = labels3.fill === null ? shown4.server : shown4.best;
+    parts4.bar.classList.toggle("off", !shown5.bar);
+    parts4.posts.classList.toggle("off", !shown5.posts);
+    const fillOn = shown5.fill && labels3.fill !== null;
+    const bestOn = labels3.fill === null ? shown5.server : shown5.best;
     parts4.rows.fill.g.classList.toggle("off", !fillOn);
     parts4.rows.fill.marksG.classList.toggle("off", !fillOn);
-    parts4.rows.fill.costs.classList.toggle("off", !(fillOn && shown4.costs));
+    parts4.rows.fill.costs.classList.toggle("off", !(fillOn && shown5.costs));
     parts4.rows.best.g.classList.toggle("off", !bestOn);
     parts4.rows.best.marksG.classList.toggle("off", !bestOn);
     parts4.rows.best.costs.classList.toggle("off", !bestOn);
     const [f, b] = [plansOf.fill?.total, plansOf.best?.total];
-    const both3 = fillOn && shown4.costs && bestOn && f !== void 0 && b !== void 0;
+    const both3 = fillOn && shown5.costs && bestOn && f !== void 0 && b !== void 0;
     parts4.rows.fill.total.classList.toggle("lower", both3 && f < b);
     parts4.rows.best.total.classList.toggle("lower", both3 && b < f);
     if (still) {
@@ -22176,7 +22176,7 @@ function strip2(text, labels3) {
     if (line2 === null) root.removeAttribute("aria-valuetext");
     else root.setAttribute("aria-valuetext", line2);
   }
-  const rowOn = (name) => name === "fill" ? shown4.fill && labels3.fill !== null : labels3.fill === null ? shown4.server : shown4.best;
+  const rowOn = (name) => name === "fill" ? shown5.fill && labels3.fill !== null : labels3.fill === null ? shown5.server : shown5.best;
   const bandsOf = (name) => rowOn(name) ? plansOf[name]?.chunks.length ?? 0 : 0;
   const setCursor = (p) => {
     cursor = p;
@@ -22230,7 +22230,7 @@ function strip2(text, labels3) {
   return {
     root: wrap2,
     show(next, ms2) {
-      shown4 = next;
+      shown5 = next;
       apply2(!(ms2 > 0));
     },
     plans(m, t, fill2, best2, ms2) {
@@ -22271,10 +22271,10 @@ function highest(served2, model5) {
 function askedSays(max, server, page2) {
   const total = server.reduce((s2, c) => s2 + c.cost, 0);
   const cuts2 = serverCuts(server);
-  const same6 = agrees(page2, server);
-  const where2 = !cuts2.length ? "keeps the whole text in one chunk" : `splits the text ${same6 ? splitsAt(cuts2) : `after ${list5(cuts2)}`}`;
+  const same7 = agrees(page2, server);
+  const where2 = !cuts2.length ? "keeps the whole text in one chunk" : `splits the text ${same7 ? splitsAt(cuts2) : `after ${list5(cuts2)}`}`;
   const head2 = `At a budget of ${max} the server ${where2}, for a total of ${total}`;
-  if (same6) return `${head2}: the same as the page.`;
+  if (same7) return `${head2}: the same as the page.`;
   const mine = cutsOf(page2);
   return `${head2}. The page's calculation ${mine.length ? `splits it after ${list5(mine)}` : "keeps it in one chunk"}, for ${page2.total}. The figure now shows the server's chunks.`;
 }
@@ -22559,6 +22559,49 @@ function similarity(box6, texts3, vectors) {
   );
 }
 
+// demo/web/src/learn/pairlist.ts
+init_dom();
+
+// demo/web/src/viz/pairruns.ts
+var KEPT = 6;
+var same5 = (a2, b) => a2.model === b.model && a2.texts[0] === b.texts[0] && a2.texts[1] === b.texts[1];
+function added(runs2, next) {
+  if (!runs2.length) return [next];
+  const [first3, ...rest2] = runs2;
+  const others = rest2.filter((r) => !same5(r, next));
+  return [first3, ...(same5(first3, next) ? others : [...others, next]).slice(1 - KEPT)];
+}
+function compared(first3, now) {
+  if (same5(first3, now)) return say2`This is your first pair again, with the same ${now.cosine.toFixed(3)}.`;
+  const [a2, b] = [0, 1].map((i) => first3.texts[i] !== now.texts[i]);
+  const scores = `${first3.cosine.toFixed(3)} to ${now.cosine.toFixed(3)}`;
+  if (!a2 && !b) return say2`The sentences are the same and the model is another one. The score went from ${scores}, and each model has a scale of its own.`;
+  const what = a2 && b ? "both sentences" : a2 ? "the first sentence" : "the second sentence";
+  const other = first3.model === now.model ? "" : " You changed the model too, so the two scores don't compare.";
+  return say2`You changed ${what}. The score went from ${scores}.${other}`;
+}
+var along = (cosine3) => Math.max(0, Math.min(1, (cosine3 + 0.2) / 1.2)) * 100;
+
+// demo/web/src/learn/pairlist.ts
+var shown2 = /* @__PURE__ */ new WeakMap();
+function pairList(box6, run6) {
+  const runs2 = added(shown2.get(box6) ?? [], run6);
+  shown2.set(box6, runs2);
+  if (runs2.length < 2) return null;
+  const now = runs2.findLastIndex((r) => r.model === run6.model && r.texts[0] === run6.texts[0] && r.texts[1] === run6.texts[1]);
+  const models15 = new Set(runs2.map((r) => r.model)).size > 1;
+  const rows6 = runs2.map(
+    (r, i) => el(
+      "li",
+      { class: i === now ? "pl-run pl-now" : "pl-run", "aria-current": i === now ? "true" : void 0 },
+      el("span", { class: "pl-texts" }, r.texts.map((text, k) => el("span", { class: i && text !== runs2[0].texts[k] ? "pl-new" : void 0, text })), models15 ? el("small", { text: r.model }) : null),
+      el("span", { class: "pl-scale", "aria-hidden": "true" }, el("i", { style: `left: ${along(r.cosine).toFixed(1)}%` })),
+      el("b", { class: "pl-score", text: r.cosine.toFixed(3) })
+    )
+  );
+  return el("div", { class: "pl-pairs" }, el("p", { class: "turbo-says", role: "status" }, worded(compared(runs2[0], run6))), el("ol", { class: "pl-list", "aria-label": "The pairs you compared, your first one on top" }, rows6));
+}
+
 // demo/web/src/learn/runs/embed.ts
 function models6(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
@@ -22597,14 +22640,16 @@ var embedding = {
   tab: (settings) => ({ tab: "embed", label: "Embed", fields: { "embed-texts": settings.all("text").join("\n") } }),
   draw(box6, answer3, request, ctx) {
     const decoder = new TextDecoder();
-    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
+    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b2) => decoder.decode(b2));
     const figure30 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts3, vectors);
     requireDirections(vectors);
     similarity(figure30, texts3, vectors);
     const on = where(ctx.served, request.modelName);
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure30);
+    const [a2, b] = texts3;
+    const pairs3 = texts3.length === 2 ? pairList(box6, { model: request.modelName, texts: [a2, b], cosine: cosine(vectors[0], vectors[1]) }) : null;
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), ...pairs3 ? [pairs3] : [], figure30);
   }
 };
 var embed2 = recipe(embedding);
@@ -22661,9 +22706,9 @@ function fileCard(answer3, name, text, records, binary) {
   const file = records ? fileTable(name, records) : [binary ? el("p", { class: "fc-binary", text: BINARY2 }) : null, fileText(name, text)];
   return el("div", { class: "fc-card" }, head2, file);
 }
-function formatsTable(rows6, shown4) {
+function formatsTable(rows6, shown5) {
   const trs = rows6.map(
-    (cells8) => el("tr", { "aria-current": cells8[0] === shown4 ? "true" : void 0, class: cells8[0] === shown4 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c) => el("td", { text: c })))
+    (cells8) => el("tr", { "aria-current": cells8[0] === shown5 ? "true" : void 0, class: cells8[0] === shown5 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c) => el("td", { text: c })))
   );
   const table3 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
   const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table3);
@@ -23519,7 +23564,7 @@ function scoreStage(s2) {
     idle
   );
   const root = el("div", { class: "sc-stage" }, text, score);
-  let shown4 = 0;
+  let shown5 = 0;
   let frameK = 0;
   let pointed = null;
   let held2 = null;
@@ -23600,7 +23645,7 @@ function scoreStage(s2) {
       cursorAt(b);
     }
     drawLinks(r, chain);
-    const line2 = r ? itemReads(s2, r) : b !== null ? columnReads(s2, b, shown4) : IDLE;
+    const line2 = r ? itemReads(s2, r) : b !== null ? columnReads(s2, b, shown5) : IDLE;
     tell(r, line2);
   };
   const point2 = (r) => {
@@ -23615,7 +23660,7 @@ function scoreStage(s2) {
     if (r) markEls[r.lane][r.i]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
   const firstRef = () => {
-    for (let k = 0; k < shown4; k++) if (s2.lanes[k].items.length) return { lane: k, i: 0 };
+    for (let k = 0; k < shown5; k++) if (s2.lanes[k].items.length) return { lane: k, i: 0 };
     return null;
   };
   score.addEventListener("keydown", (e) => {
@@ -23629,14 +23674,14 @@ function scoreStage(s2) {
     }
     if (!keys.includes(e.key)) return;
     e.preventDefault();
-    const at8 = held2 && held2.lane < shown4 ? held2 : null;
+    const at8 = held2 && held2.lane < shown5 ? held2 : null;
     if (!at8) return void hold2(firstRef());
     const it = s2.lanes[at8.lane].items[at8.i];
     if (e.key === "ArrowLeft") hold2(stepInLane(s2, at8, "prev"));
     else if (e.key === "ArrowRight") hold2(stepInLane(s2, at8, "next"));
     else if (e.key === "Home") hold2(stepInLane(s2, at8, "first"));
     else if (e.key === "End") hold2(stepInLane(s2, at8, "last"));
-    else hold2(stepLane(s2, at8, e.key === "ArrowUp" ? -1 : 1, s2.lanes[at8.lane].kind === "boundaries" ? Math.max(0, it.end - 1) : it.start, shown4));
+    else hold2(stepLane(s2, at8, e.key === "ArrowUp" ? -1 : 1, s2.lanes[at8.lane].kind === "boundaries" ? Math.max(0, it.end - 1) : it.start, shown5));
   });
   score.addEventListener("blur", () => {
     if (held2 && heldBy === "keys") hold2(null);
@@ -23649,7 +23694,7 @@ function scoreStage(s2) {
     if (!track) return { r: null, b };
     const k = Number(track.dataset.lane);
     const lane2 = s2.lanes[k];
-    if (!lane2 || k >= shown4) return { r: null, b };
+    if (!lane2 || k >= shown5) return { r: null, b };
     const row3 = Math.floor((e.clientY - box6.top) / ROW2[lane2.kind]);
     let hit;
     if (lane2.kind === "boundaries") {
@@ -23662,7 +23707,7 @@ function scoreStage(s2) {
     return { r: hit ? { lane: k, i: hit.i } : null, b };
   };
   const onMove = (e) => {
-    if (!shown4 || e.pointerType !== "mouse") return;
+    if (!shown5 || e.pointerType !== "mouse") return;
     const p = at7(e);
     if (!p) return;
     if (p.r) {
@@ -23692,10 +23737,10 @@ function scoreStage(s2) {
     });
   });
   onTap(score, (press2) => {
-    if (!pressOnLabel && shown4) hold2(pressed(press2.clientX, press2.clientY), "press");
+    if (!pressOnLabel && shown5) hold2(pressed(press2.clientX, press2.clientY), "press");
   });
   const pressed = (x, y) => {
-    for (let k = 0; k < shown4; k++) {
+    for (let k = 0; k < shown5; k++) {
       const lane2 = s2.lanes[k];
       const box6 = trackEls[k].getBoundingClientRect();
       if (!box6.width || !lane2.items.length || y < box6.top - 3 || y > box6.bottom + 3) continue;
@@ -23732,7 +23777,7 @@ function scoreStage(s2) {
     frameK = k;
     drawing?.stop();
     drawing = null;
-    shown4 = f.lanes;
+    shown5 = f.lanes;
     ruler2.classList.remove("sc-drawing");
     if (k === 0 && animate) {
       void ruler2.offsetWidth;
@@ -23783,7 +23828,7 @@ function scoreStage(s2) {
       held2 = null;
       heldBy = null;
       score.setAttribute("aria-activedescendant", `${uid}-idle`);
-      point2(r && r.lane < shown4 ? r : null);
+      point2(r && r.lane < shown5 ? r : null);
     },
     lightLane(k) {
       litLane = k;
@@ -25329,10 +25374,10 @@ var NAMED2 = 5;
 function rowSays2(found3) {
   const names4 = [...new Set(found3.marks.filter((m) => m.kind === "place").map((m) => m.written))];
   const count8 = (kind) => found3.marks.filter((m) => m.kind === kind).length;
-  const shown4 = names4.length > NAMED2 ? [...names4.slice(0, NAMED2), `${names4.length - NAMED2} more`] : names4;
+  const shown5 = names4.length > NAMED2 ? [...names4.slice(0, NAMED2), `${names4.length - NAMED2} more`] : names4;
   return [
     `The rules find ${counted(found3.sentences.length, "sentence")}.`,
-    names4.length ? `The list of cities has ${listed3(shown4)}.` : "The list of cities has no place in this sample.",
+    names4.length ? `The list of cities has ${listed3(shown5)}.` : "The list of cities has no place in this sample.",
     `The rules read ${count8("date") ? counted(count8("date"), "date") : "no date"}.`,
     `The rules read ${count8("money") ? counted(count8("money"), "amount of money", "amounts of money") : "no amount of money"}.`
   ];
@@ -25539,9 +25584,9 @@ function becauseLines(entry, asked9) {
 function creditOf(attribution) {
   const parts4 = [...new Set(attribution.split(" | "))];
   if (parts4.length === 1) return parts4[0];
-  let same6 = 0;
-  while (parts4.every((p) => same6 < p.length && p[same6] === parts4[0][same6])) same6++;
-  const end2 = parts4[0].lastIndexOf(". ", same6 - 1);
+  let same7 = 0;
+  while (parts4.every((p) => same7 < p.length && p[same7] === parts4[0][same7])) same7++;
+  const end2 = parts4[0].lastIndexOf(". ", same7 - 1);
   if (end2 < 0) return parts4.join(" | ");
   return `${parts4[0].slice(0, end2 + 2)}${parts4.map((p) => p.slice(end2 + 2)).join("; ")}`;
 }
@@ -26640,14 +26685,14 @@ function valueOf2(f, message, depth = 0) {
   if (f.fieldKind === "list") {
     const items = v;
     if (!items.length) return "";
-    const shown4 = items.slice(0, SHOWN).map((x) => one2(f, x, depth));
-    return `[${shown4.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
+    const shown5 = items.slice(0, SHOWN).map((x) => one2(f, x, depth));
+    return `[${shown5.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
   }
   if (f.fieldKind === "map") {
     const entries = Object.entries(v);
     if (!entries.length) return "";
-    const shown4 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one2(f, x, depth)}`);
-    return `{${shown4.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
+    const shown5 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one2(f, x, depth)}`);
+    return `{${shown5.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
   }
   const unset2 = v === "" || v === 0 || v === false || v === 0n || v instanceof Uint8Array && !v.length;
   if (unset2 && !f.oneof && !f.proto.proto3Optional) return "";
@@ -26689,7 +26734,7 @@ function drawn2(draw2) {
     return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
-function shown2(fill2) {
+function shown3(fill2) {
   try {
     fill2();
     return "";
@@ -26765,7 +26810,7 @@ function mount(block, recipe2, page2) {
   let looks = 0;
   const showCall = () => {
     const fill2 = () => {
-      const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context2(never)))));
+      const why2 = shown3(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context2(never)))));
       if (why2) body2.replaceChildren(el("p", { text: why2 }));
     };
     if (!recipe2.ready) return fill2();
@@ -27187,13 +27232,13 @@ function drawSample(found3) {
   );
   let held2 = null;
   let over = null;
-  let shown4 = null;
+  let shown5 = null;
   const light = () => {
     const next = over ?? held2;
-    if (next === shown4) return;
-    if (shown4 !== null) for (const e of spots.get(shown4) ?? []) e.classList.remove("lit");
+    if (next === shown5) return;
+    if (shown5 !== null) for (const e of spots.get(shown5) ?? []) e.classList.remove("lit");
     if (next !== null) for (const e of spots.get(next) ?? []) e.classList.add("lit");
-    shown4 = next;
+    shown5 = next;
   };
   const hold2 = (k) => {
     held2 = k;
@@ -27925,9 +27970,9 @@ function countriesSay(doc2) {
   const agency = !doc2.agency ? "" : doc2.agencyAt ? ` It says that it comes from ${quoted2(cut3(doc2.text, doc2.agencyAt))}, an international news agency.` : " The server takes it for a story of an international news agency.";
   if (!named11.length) return `The text names no country.${agency}`;
   if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0])}. It names no other country.${agency}`;
-  const shown4 = named11.slice(0, MOST_COUNTRIES);
-  const each3 = shown4.map((c) => `${countryName(c.country)} ${often2(c)}`);
-  const more = named11.length - shown4.length;
+  const shown5 = named11.slice(0, MOST_COUNTRIES);
+  const each3 = shown5.map((c) => `${countryName(c.country)} ${often2(c)}`);
+  const more = named11.length - shown5.length;
   return `The text names ${listed2([...each3, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
 }
 function byEvidence(doc2) {
@@ -28078,21 +28123,21 @@ function marksOf2(doc2) {
   const all = [...doc2.amounts.map((_, amount) => ({ amount })), ...doc2.names.map((_, name) => ({ name })), ...doc2.dateAt ? [{ date: 0 }] : [], ...doc2.agencyAt ? [{ agency: 0 }] : []];
   return all.sort((a2, b) => spanAt(doc2, a2).start - spanAt(doc2, b).start);
 }
-var same5 = (a2, b) => Object.entries(a2 ?? {}).join() === Object.entries(b ?? {}).join();
+var same6 = (a2, b) => Object.entries(a2 ?? {}).join() === Object.entries(b ?? {}).join();
 function keyFrom2(doc2, from2, key4) {
   if (key4 === "Escape") return from2 === null ? void 0 : null;
   const marks2 = marksOf2(doc2);
   const down2 = [...coinsOf(doc2).map((_, coin) => ({ coin })), ...ratesOf(doc2).map((_, rate) => ({ rate })), ...doc2.amounts.map((_, amount) => ({ amount }))];
-  const along = (all, step2) => all[Math.min(all.length - 1, Math.max(0, all.findIndex((f) => same5(f, from2)) + step2))];
+  const along2 = (all, step2) => all[Math.min(all.length - 1, Math.max(0, all.findIndex((f) => same6(f, from2)) + step2))];
   switch (key4) {
     case "ArrowRight":
-      return along(marks2, 1);
+      return along2(marks2, 1);
     case "ArrowLeft":
-      return along(marks2, -1);
+      return along2(marks2, -1);
     case "ArrowDown":
-      return along(down2, 1);
+      return along2(down2, 1);
     case "ArrowUp":
-      return along(down2, -1);
+      return along2(down2, -1);
     case "Home":
       return marks2[0];
     case "End":
@@ -28491,11 +28536,11 @@ function moneyPicture(doc2, narrow) {
   const light = () => {
     const country = focus === null ? "" : "coin" in focus ? coins[focus.coin] : "name" in focus ? doc2.names[focus.name].country : "amount" in focus ? homeOf(codeOf3(focus.amount)) : "";
     const whole4 = focus !== null && "coin" in focus;
-    const its2 = (i) => focus !== null && (same5(focus, { amount: i }) || whole4 && homeOf(codeOf3(i)) === country);
-    marks2.forEach((m, k) => markEls[k].classList.toggle("lit", "amount" in m ? its2(m.amount) : same5(m, focus) || whole4 && from2("names") && "name" in m && doc2.names[m.name].country === country));
+    const its2 = (i) => focus !== null && (same6(focus, { amount: i }) || whole4 && homeOf(codeOf3(i)) === country);
+    marks2.forEach((m, k) => markEls[k].classList.toggle("lit", "amount" in m ? its2(m.amount) : same6(m, focus) || whole4 && from2("names") && "name" in m && doc2.names[m.name].country === country));
     rowEls.forEach((r, i) => r.root.classList.toggle("lit", its2(i)));
     coinEls.forEach((c) => c.root.classList.toggle("lit", c.country === country));
-    rateEls.forEach((r, k) => r.root.classList.toggle("lit", same5(focus, { rate: k })));
+    rateEls.forEach((r, k) => r.root.classList.toggle("lit", same6(focus, { rate: k })));
   };
   const settle5 = () => {
     root.dataset.stage = at7;
@@ -28543,7 +28588,7 @@ function moneyPicture(doc2, narrow) {
   const pop = (what, delay2) => moves.animate(what, [{ transform: "scale(0.4)" }, { transform: "scale(1.25)", offset: 0.6 }, { transform: "none" }], { delay: delay2, duration: 320, easing: "ease-out", fill: "none" });
   const shake = (what, delay2, size2) => moves.animate(what, [{ transform: "none" }, { transform: `rotate(-16deg) scale(${size2})`, offset: 0.25 }, { transform: `rotate(13deg) scale(${size2})`, offset: 0.5 }, { transform: `rotate(-7deg) scale(${(1 + size2) / 2})`, offset: 0.75 }, { transform: "none" }], { delay: delay2, duration: 640, fill: "none" });
   const start4 = (k, n3, ms2, takes) => Math.max(0, ms2 - takes) * k / Math.max(1, n3 - 1);
-  const markOf2 = (f) => markEls[marks2.findIndex((m) => same5(m, f))];
+  const markOf2 = (f) => markEls[marks2.findIndex((m) => same6(m, f))];
   const coinOf = (country) => coinEls.find((c) => c.country === country);
   const into = {
     found(ms2) {
@@ -28794,7 +28839,7 @@ function figure13(doc2, credit) {
       show: (frame2, ms2) => view.show(frames[frame2], ms2),
       light(focus) {
         view.light(focus);
-        rowEls.forEach((tr, amount) => tr.classList.toggle("lit", same5(focus, { amount })));
+        rowEls.forEach((tr, amount) => tr.classList.toggle("lit", same6(focus, { amount })));
       }
     },
     reduced
@@ -29927,12 +29972,12 @@ function byName(chars2) {
   };
   return groups4.map(({ ch, n: n3 }) => n3 === 1 ? one3(ch) : ch === " " ? `${n3} spaces` : `${n3} ${named5(ch, true)}`);
 }
-var shown3 = (ch) => ch !== " " && !labelled3(ch) && !combining(ch);
+var shown4 = (ch) => ch !== " " && !labelled3(ch) && !combining(ch);
 function things(text) {
   const chars2 = [...text];
   if (chars2.every((ch) => ch === " " || labelled3(ch))) return byName(chars2);
   const accents = chars2.findIndex(combining);
-  if (accents > 0 && chars2.slice(0, accents).every(shown3) && chars2.slice(accents).every(combining)) return [sentName(chars2.slice(0, accents).join("")), ...byName(chars2.slice(accents))];
+  if (accents > 0 && chars2.slice(0, accents).every(shown4) && chars2.slice(accents).every(combining)) return [sentName(chars2.slice(0, accents).join("")), ...byName(chars2.slice(accents))];
   return [sentName(text)];
 }
 var said2 = (text) => list6(things(text));
@@ -30135,8 +30180,8 @@ function stepText(doc2, frames, motion) {
   const edits2 = editRows(doc2);
   const tapes = el("div", { class: "nz-tapes" });
   const bands = el("div", { class: "nz-bands" });
-  const shown4 = rows6.map((_, i) => ({ cell: el("span", { class: "nz-c", "data-i": String(i) }), face: null, key: "none ", line: 0 }));
-  const text = el("div", { class: "nz-text", "aria-hidden": "true" }, tapes, bands, shown4.map((s2) => s2.cell));
+  const shown5 = rows6.map((_, i) => ({ cell: el("span", { class: "nz-c", "data-i": String(i) }), face: null, key: "none ", line: 0 }));
+  const text = el("div", { class: "nz-text", "aria-hidden": "true" }, tapes, bands, shown5.map((s2) => s2.cell));
   const spoken = el("p", { class: "nz-spoken" });
   const sheet = el("section", { class: "nz-sheet", role: "tabpanel", tabindex: "0", id: `nz-sheet-${++stages}` }, text, spoken);
   const home = frames.findIndex((f) => f.back);
@@ -30192,7 +30237,7 @@ function stepText(doc2, frames, motion) {
   const clear = () => {
     for (const e of leaving2) e.remove();
     leaving2 = [];
-    for (const s2 of shown4) s2.cell.classList.remove("hop");
+    for (const s2 of shown5) s2.cell.classList.remove("hop");
   };
   const put3 = (e, x, y, width) => {
     e.style.transform = `translate(${n(x)}px, ${n(y)}px)`;
@@ -30209,7 +30254,7 @@ function stepText(doc2, frames, motion) {
   };
   const drawCells = (l, still) => {
     clear();
-    shown4.forEach((s2, i) => {
+    shown5.forEach((s2, i) => {
       const face = l.faces[i];
       if (!still && s2.line !== l.places[i].line) s2.cell.classList.add("hop");
       s2.line = l.places[i].line;
@@ -30340,11 +30385,11 @@ function stepText(doc2, frames, motion) {
     }
   };
   const comeIn = (l) => {
-    const drawn3 = shown4.filter((_, i) => l.faces[i].look !== "none");
+    const drawn3 = shown5.filter((_, i) => l.faces[i].look !== "none");
     const pace = Math.min(TYPED_CHAR_MS, TYPED_MS / Math.max(1, drawn3.length));
     const from2 = /* @__PURE__ */ new Map();
     let k = 0;
-    shown4.forEach((s2, i) => {
+    shown5.forEach((s2, i) => {
       if (l.faces[i].look === "none") return;
       s2.cell.style.setProperty("--in", `${Math.round(k * pace)}ms`);
       const row3 = l.places[i].line;
@@ -30444,9 +30489,9 @@ function queriesOf(settings) {
   return queries;
 }
 function sameSteps(settings) {
-  const same6 = settings.one("normalize-query") ?? "yes";
-  if (same6 !== "yes" && same6 !== "no") throw new Error(`normalize-query is ${same6}, and it must be yes or no`);
-  return same6 === "yes";
+  const same7 = settings.one("normalize-query") ?? "yes";
+  if (same7 !== "yes" && same7 !== "no") throw new Error(`normalize-query is ${same7}, and it must be yes or no`);
+  return same7 === "yes";
 }
 function queryPick(settings) {
   const options2 = [
@@ -30482,8 +30527,8 @@ var normalize2 = recipe({
   ],
   request: (settings) => normalizeRequest(settings),
   async call(request, ctx) {
-    const { queries, same: same6 } = asked4.get(request) ?? { queries: [], same: false };
-    const [answer3, ...answers3] = await Promise.all([analyzed(request, ctx), ...same6 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
+    const { queries, same: same7 } = asked4.get(request) ?? { queries: [], same: false };
+    const [answer3, ...answers3] = await Promise.all([analyzed(request, ctx), ...same7 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
     alongside2.set(answer3, answers3);
     return answer3;
   },
@@ -32313,9 +32358,9 @@ function tabbed(parses) {
       t.tabIndex = k === at7 ? 0 : -1;
     });
     panel.setAttribute("aria-labelledby", tabs[at7].id);
-    const shown4 = figure18(parses[at7]);
-    panel.replaceChildren(shown4.root);
-    if (turned) shown4.end();
+    const shown5 = figure18(parses[at7]);
+    panel.replaceChildren(shown5.root);
+    if (turned) shown5.end();
   };
   tabs.forEach((t, k) => t.addEventListener("click", () => choose(k, true)));
   tabKeys(row3, tabs, (k) => choose(k, true));
@@ -32384,9 +32429,9 @@ function finding(doc2) {
   const by = (...tiers2) => found3.flatMap((f, i) => tiers2.includes(f.tier) ? [i] : []);
   const rows6 = rowsOf6(doc2).sort((a2, b) => b.risk.points - a2.risk.points);
   const list7 = rows6.length > MOST_NAMED2 ? ` of ${words3(rows6.length)} kinds` : `: ${kinds2(doc2, found3.map((_, i) => i))}`;
-  const same6 = (f) => found3.findIndex((e) => e.start === f.start && e.end === f.end);
-  const again2 = found3.find((f, i) => same6(f) !== i);
-  const twice = again2 ? ` ${quoted2(cut4(text, again2))} counts twice, as ${some(found3[same6(again2)].kind, 1)} and as ${some(again2.kind, 1)}.` : "";
+  const same7 = (f) => found3.findIndex((e) => e.start === f.start && e.end === f.end);
+  const again2 = found3.find((f, i) => same7(f) !== i);
+  const twice = again2 ? ` ${quoted2(cut4(text, again2))} counts twice, as ${some(found3[same7(again2)].kind, 1)} and as ${some(again2.kind, 1)}.` : "";
   const frames = [opening3, { stage: "found", says: [`The rules find ${pieces4(found3.length)}${list7}.${twice}`] }];
   const checked2 = by("checksum", "labelled-checksum");
   if (checked2.length) frames.push({ stage: "checksum", lit: checked2, wrong, says: [`${checksOf(doc2, checked2)}${refused3 ? ` ${refused3}` : ""}`] });
@@ -32626,12 +32671,12 @@ function piiText(doc2) {
     let from2 = 0;
     rows6.forEach(({ kind }, k) => {
       const its = to2.kinds.find((r) => r.kind === kind)?.points ?? 0;
-      const shown4 = Math.min(its, Math.max(0, at7 - from2));
+      const shown5 = Math.min(its, Math.max(0, at7 - from2));
       bars[k].style.left = share5(from2);
-      bars[k].style.width = share5(shown4);
-      bars[k].classList.toggle("pi-none", shown4 === 0);
-      pointsOf[k].textContent = points(shown4);
-      pointsOf[k].classList.toggle("pi-none", shown4 === 0);
+      bars[k].style.width = share5(shown5);
+      bars[k].classList.toggle("pi-none", shown5 === 0);
+      pointsOf[k].textContent = points(shown5);
+      pointsOf[k].classList.toggle("pi-none", shown5 === 0);
       from2 += its;
     });
     pin.style.left = share5(at7);
@@ -32655,7 +32700,7 @@ function piiText(doc2) {
     if (!its.length) return () => 0;
     const end2 = its[its.length - 1];
     const way = end2.from + end2.right - end2.left;
-    const steps3 = its.flatMap((l) => [0, l.right - l.left].map((along) => ({ transform: `translate(${l.left + along}px, ${l.top}px)`, opacity: 1, offset: (l.from + along) / way })));
+    const steps3 = its.flatMap((l) => [0, l.right - l.left].map((along2) => ({ transform: `translate(${l.left + along2}px, ${l.top}px)`, opacity: 1, offset: (l.from + along2) / way })));
     moves.animate(scan, steps3, { duration: ms2, fill: "none" });
     return (piece2) => {
       const all2 = piece2.querySelectorAll(".pi-word");
@@ -32702,9 +32747,9 @@ function piiText(doc2) {
     now.words.filter((w) => !w.closest(".pi-piece")).forEach((word, k) => {
       const [from2, is] = [before2[k], word.getBoundingClientRect()];
       const dx = from2.left - is.left;
-      const same6 = Math.abs(from2.top - is.top) < 2;
-      if (same6 && Math.abs(dx) < 0.5) return;
-      if (same6) return moves.animate(word, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: ms2 * 0.4, delay: ms2 * 0.28, easing: TRAVEL });
+      const same7 = Math.abs(from2.top - is.top) < 2;
+      if (same7 && Math.abs(dx) < 0.5) return;
+      if (same7) return moves.animate(word, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: ms2 * 0.4, delay: ms2 * 0.28, easing: TRAVEL });
       leave(word, from2, ms2 * 0.14, "pi-gone pi-plain");
       moves.animate(word, [{ opacity: 0 }, { opacity: 1 }], { duration: ms2 * 0.22, delay: ms2 * 0.56 });
     });
@@ -33699,12 +33744,12 @@ async function baseline(ctx, v) {
   const { vocabulary: vocabulary2 } = ctx.clients;
   const opts = { signal: ctx.signal, timeoutMs };
   const list7 = await vocabulary2.listVocabularies({}, opts);
-  const same6 = (other) => equals(VocabularyArtifactDescriptorSchema, v, other);
-  if (!list7.vocabularies.some(same6)) throw new Error("The stored vocabulary is missing.");
+  const same7 = (other) => equals(VocabularyArtifactDescriptorSchema, v, other);
+  if (!list7.vocabularies.some(same7)) throw new Error("The stored vocabulary is missing.");
   const bytes4 = [];
   let header = false;
   for await (const { frame: frame2 } of vocabulary2.downloadVocabulary({ artifactId: v.artifactId }, opts)) {
-    if (!header && frame2.case === "vocabulary" && same6(frame2.value)) header = true;
+    if (!header && frame2.case === "vocabulary" && same7(frame2.value)) header = true;
     else if (header && frame2.case === "data" && bytes4.length + frame2.value.length <= 65536) {
       for (const b of frame2.value) bytes4.push(b);
     } else throw new Error("Unexpected vocabulary frame.");
@@ -33934,7 +33979,7 @@ init_dom();
 init_turbo_analysis_pb();
 var steps2 = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:chunk-vectors"];
 var got2 = /* @__PURE__ */ new WeakMap();
-function compared(items, together4, separate) {
+function compared2(items, together4, separate) {
   const n3 = items.length;
   if (together4.length !== n3 * (n3 - 1) / 2 || separate.length !== n3 || !together4.every(Number.isFinite)) {
     throw new Error("The server did not return all the pairs.");
@@ -33988,7 +34033,7 @@ var pooled = recipe({
       throw new Error("Each chunk needs a nonzero vector.");
     }
     const separate = await embedded(request.model, chunks.map((c) => c.text), ctx);
-    got2.set(event2, { chunks, pieces: pieces5, pairs: compared(items, pairwise.cosines, separate) });
+    got2.set(event2, { chunks, pieces: pieces5, pairs: compared2(items, pairwise.cosines, separate) });
     return event2;
   },
   draw(box6, event2, request, ctx) {
@@ -34311,14 +34356,14 @@ function quantView(doc2, dims2, reads8) {
     fade(outKey, marks2.length ? at7.outside : 0);
   };
   const drawRuler = () => {
-    const shown4 = dims2[chosen ?? now];
-    const from2 = chosen === null && at7.slide < 1 ? dims2[before2] : shown4;
+    const shown5 = dims2[chosen ?? now];
+    const from2 = chosen === null && at7.slide < 1 ? dims2[before2] : shown5;
     const slide = chosen === null ? smooth2(at7.slide) : 1;
-    const [a2, b] = [rulerMap(from2, width), rulerMap(shown4, width)];
+    const [a2, b] = [rulerMap(from2, width), rulerMap(shown5, width)];
     const mix3 = (of2) => lerp5(of2(a2), of2(b), slide);
-    const d = slide < 0.5 ? from2 : shown4;
+    const d = slide < 0.5 ? from2 : shown5;
     const m = slide < 0.5 ? a2 : b;
-    const col = lerp5(column(from2.at), column(shown4.at), slide);
+    const col = lerp5(column(from2.at), column(shown5.at), slide);
     cursor.setAttribute("d", ROWS4.map((row3, k) => `M${n(col)} ${row3.top - 2}V${k === 2 ? CARD2 - 4 : row3.top + row3.h + 2}`).join(""));
     const [left, right] = [Math.max(0.5, col - 7), Math.min(width - 0.5, col + 7)];
     const corners = [left < 9 ? `M0.5 ${CARD2 + 1}` : `M0.5 ${CARD2 + 9}q0 -8 8 -8`, right > width - 9 ? `H${n(width - 0.5)}` : `H${n(width - 8.5)}q8 0 8 8`];
@@ -34329,7 +34374,7 @@ function quantView(doc2, dims2, reads8) {
     fade(key4, part3(at7.rain, 0, 0.3));
     const room = LINE3 - PIN - 10;
     const r = dotSize(doc2.samples.length, width, room);
-    const places = [from2, shown4].map((dim, k) => {
+    const places = [from2, shown5].map((dim, k) => {
       const map2 = k ? b : a2;
       const xs = doc2.samples.map((v) => map2.x(v[dim.at]));
       return { xs, ups: piles(xs, r, room) };
@@ -34590,10 +34635,10 @@ function figure20(doc2) {
         view.show(frames[frame2], ms2);
       },
       light(dim, frame2) {
-        const shown4 = view.point(dim);
+        const shown5 = view.point(dim);
         clearTimeout(coming);
-        if (move2 > 0 && dim === null) coming = window.setTimeout(() => fill2(shown4, frames[frame2].part), move2 * ARRIVES);
-        else fill2(shown4, frames[frame2].part);
+        if (move2 > 0 && dim === null) coming = window.setTimeout(() => fill2(shown5, frames[frame2].part), move2 * ARRIVES);
+        else fill2(shown5, frames[frame2].part);
         move2 = 0;
         rowEls.forEach((tr, i) => tr.classList.toggle("lit", i === dim));
       }
@@ -34729,18 +34774,18 @@ function catView(total, grin, label) {
   const drawing = cat(total, grin);
   const squares = drawing.squares.map((s2) => s("rect", { class: `rc-${s2.part}`, x: s2.col + 0.08, y: s2.row + 0.08, width: 0.84, height: 0.84, rx: 0.17 }));
   const root = s("svg", { class: "rc-cat", viewBox: `0 0 ${drawing.cols} ${drawing.rows}`, role: "img", "aria-label": label(0) }, ...squares);
-  let shown4 = 0;
+  let shown5 = 0;
   let moving = null;
   const set3 = (count8) => {
-    for (let i = Math.min(shown4, count8); i < Math.max(shown4, count8); i++) squares[i].classList.toggle("on", i < count8);
-    shown4 = count8;
+    for (let i = Math.min(shown5, count8); i < Math.max(shown5, count8); i++) squares[i].classList.toggle("on", i < count8);
+    shown5 = count8;
   };
   return {
     root,
     show(count8, ms2) {
       moving?.stop();
       root.setAttribute("aria-label", label(count8));
-      const from2 = shown4;
+      const from2 = shown5;
       moving = move(count8 === from2 ? 0 : ms2, (t) => set3(Math.round(from2 + (count8 - from2) * ease3(t))), () => root.isConnected);
     }
   };
@@ -34757,22 +34802,22 @@ function hitList(text, label) {
   const root = el("div", { class: "rc-list", tabindex: "0", role: "group", "aria-label": label }, table3);
   let tell = () => {
   };
-  let shown4 = [];
+  let shown5 = [];
   const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown4[i].hit.sentence, by));
+  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].hit.sentence, by));
   return {
     root,
     show(hits, scored2, ms2) {
       scoredEl.textContent = scored2;
-      shown4 = hits.map((hit) => ({
+      shown5 = hits.map((hit) => ({
         hit,
         tr: el("tr", { class: rowClass(hit) || void 0 }, el("td", { class: "rc-place" }, placeMark2(grouped(hit.place), hit.wanted)), el("td", { class: "rc-text", title: text(hit.sentence) }, el("span", { text: text(hit.sentence) })), el("td", { class: "rc-score", text: hit.score }))
       }));
-      put3(shown4.map(({ hit, tr }) => ({ key: hit.sentence, tr })), ms2);
-      walk2.moved(shown4.map((r) => r.tr));
+      put3(shown5.map(({ hit, tr }) => ({ key: hit.sentence, tr })), ms2);
+      walk2.moved(shown5.map((r) => r.tr));
     },
     light(sentence5) {
-      for (const { hit, tr } of shown4) tr.classList.toggle("lit", hit.sentence === sentence5);
+      for (const { hit, tr } of shown5) tr.classList.toggle("lit", hit.sentence === sentence5);
     },
     onPoint(f) {
       tell = f;
@@ -35400,11 +35445,11 @@ function solveFigure(doc2, s2) {
     cells8.forEach((c, i) => {
       const filled2 = i >= f.filled;
       const fresh2 = f.kind === "start" && i === f.start;
-      const shown4 = filled2 ? fresh2 ? grow : 1 : 0;
+      const shown5 = filled2 ? fresh2 ? grow : 1 : 0;
       c.g.classList.toggle("filled", filled2);
       c.g.classList.toggle("now", fresh2);
       c.g.classList.toggle("walk", starts.has(i) && walk2 > 0);
-      for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown4);
+      for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown5);
       c.lift.setAttribute("transform", fresh2 ? `translate(0 ${n(-(1 - settle4(grow)) * 8)})` : "");
     });
   }
@@ -35610,11 +35655,11 @@ function cutsLine(s2) {
   return `Split after ${cuts2.length === 1 ? "sentence" : "sentences"} ${listed10(cuts2)}: total cost ${s2.total}.`;
 }
 function countLine2(s2, ways) {
-  const compared3 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
+  const compared4 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
   const within3 = withinWords(s2);
-  if (ways === 1n) return `${compared3} One way to split the text ${within3}.`;
+  if (ways === 1n) return `${compared4} One way to split the text ${within3}.`;
   const count8 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
-  return `${compared3} ${count8} ways to split the text ${within3}.`;
+  return `${compared4} ${count8} ways to split the text ${within3}.`;
 }
 var solveRun = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
@@ -36283,10 +36328,10 @@ function timeline3(run6, reduced) {
     }
     for (const st of stagesOf(rows6)) {
       if (rows6.slice(st.first, st.last + 1).every((r) => r.arrival === void 0 || r.arrival >= k)) continue;
-      const shown4 = rows6.map((r, i) => ({ r, i })).filter(({ r, i }) => i >= st.first && i <= st.last && r.arrival !== void 0 && r.arrival < k && r.stage === st.stage);
-      if (!shown4.length) continue;
-      const y1 = L.laneY(shown4[0].i) - 9;
-      const y2 = L.laneY(shown4[shown4.length - 1].i) + 9;
+      const shown5 = rows6.map((r, i) => ({ r, i })).filter(({ r, i }) => i >= st.first && i <= st.last && r.arrival !== void 0 && r.arrival < k && r.stage === st.stage);
+      if (!shown5.length) continue;
+      const y1 = L.laneY(shown5[0].i) - 9;
+      const y2 = L.laneY(shown5[shown5.length - 1].i) + 9;
       const bx = L.stageW - 8;
       out.push(
         s("path", { class: "tl-bracket", d: `M${bx + 5},${n(y1)}H${bx}V${n(y2)}H${bx + 5}` }),
@@ -37182,7 +37227,7 @@ function tokenRows(doc2, f, label) {
   const box6 = el("div", { class: "turbo-scroll tk-box" });
   const capped = drawnCells < total ? el("p", { class: "turbo-note tk-capped", text: `The picture shows the first ${drawnCells.toLocaleString("en-US")} characters. The tables below have every sentence and word.` }) : null;
   const root = el("div", { class: "tk-wrap" }, counts4, legend2, box6, capped);
-  let shown4 = [];
+  let shown5 = [];
   let rings = [];
   let faint = false;
   let lit = null;
@@ -37379,12 +37424,12 @@ function tokenRows(doc2, f, label) {
   };
   const paintRows = () => {
     for (const key4 of ROWS3) {
-      const on = shown4.includes(key4);
+      const on = shown5.includes(key4);
       for (const g of rowEls[key4]) g.classList.toggle("on", on);
       for (const t of nameEls[key4]) t.classList.toggle("waiting", !on);
     }
     countEls.forEach((c, k) => {
-      const on = shown4.includes(c.key);
+      const on = shown5.includes(c.key);
       c.item.classList.toggle("on", on);
       if (!cutting || cutting.row !== c.key) setCount(k, on ? marksOf5[c.key].length : 0);
     });
@@ -37432,8 +37477,8 @@ function tokenRows(doc2, f, label) {
   };
   const show4 = (frame2, ms2) => {
     finishCut();
-    const before2 = shown4;
-    shown4 = [...frame2.rows];
+    const before2 = shown5;
+    shown5 = [...frame2.rows];
     rings = [...frame2.rings];
     faint = frame2.faint;
     const row3 = frame2.cutting;
@@ -37796,14 +37841,14 @@ function piled(at7) {
 }
 var RACE_MS = 2600;
 var rounds = (doc2) => doc2.copies[0].ms.length;
-function compared2(doc2, copy2) {
-  const { before: before2, after: after2, same: same6, sure } = versus(doc2, copy2);
+function compared3(doc2, copy2) {
+  const { before: before2, after: after2, same: same7, sure } = versus(doc2, copy2);
   const [first3, other, n3] = [code(doc2.copies[0].name), code(doc2.copies[copy2].name), rounds(doc2)];
-  if (same6 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell. No round had a winner.`;
+  if (same7 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell. No round had a winner.`;
   const late = sure && after2 > before2;
   const [k, side] = late ? [after2, "after"] : [before2, "before"];
   const often3 = k === n3 ? `all ${n3} rounds` : `${k} of ${n3} rounds${k ? `, the ${late ? "empty" : "filled"} squares` : ""}`;
-  const ties = same6 ? `, and in ${words3(same6)} they took the same time. The sign test counts ${n3 - same6} ${n3 - same6 === 1 ? "round" : "rounds"}` : "";
+  const ties = same7 ? `, and in ${words3(same7)} they took the same time. The sign test counts ${n3 - same7} ${n3 - same7 === 1 ? "round" : "rounds"}` : "";
   const coin = sure ? "A tossed coin hardly ever does that." : "A tossed coin can do that too, so these round trips don't tell the two copies apart.";
   return say2`${other} was back ${side} ${first3} in ${often3}${ties}. ${coin}`;
 }
@@ -37817,7 +37862,7 @@ function story17(doc2) {
     { stage: "race", says: say2`Round 1${slowest > 0 && slowest < RACE_MS / 2 ? `, slowed down about ${roughly(RACE_MS / slowest)} times` : ""}: ${back}.` },
     ...n3 > 1 ? [{ stage: "rest", says: say2`Then ${words3(n3 - 1)} more ${n3 === 2 ? "round" : "rounds"}. Each round trip is a dot, and the further right it is, the longer the trip took.` }] : [],
     { stage: "median", says: ["The bar marks the median. Sort the times and take the middle one, or average the middle pair."] },
-    ...copies.slice(1).map((_, i) => ({ stage: "versus", copy: i + 1, says: compared2(doc2, i + 1) }))
+    ...copies.slice(1).map((_, i) => ({ stage: "versus", copy: i + 1, says: compared3(doc2, i + 1) }))
   ];
 }
 function reads6(doc2, focus) {
@@ -37945,7 +37990,7 @@ function trainLanes(doc2) {
     });
   };
   const stand = (gone) => lanes.forEach((_, i) => place6(i, gone ? 1 : 0, 0, 1));
-  const shown4 = () => root.classList.contains("tr-all") ? n3 : root.classList.contains("tr-first") ? 1 : 0;
+  const shown5 = () => root.classList.contains("tr-all") ? n3 : root.classList.contains("tr-first") ? 1 : 0;
   const clocks = (round) => lanes.forEach((l, i) => {
     l.round.textContent = `round ${round + 1}`;
     l.clock.textContent = measured(doc2, copies[i].ms[round]);
@@ -37966,7 +38011,7 @@ function trainLanes(doc2) {
       lanes[i].root.classList.toggle("lit", copy2 === i);
     }
     for (const f of flags) f.cells.forEach((c, r) => c.classList.toggle("lit", round === r));
-    if (!going) clocks(round ?? Math.max(0, shown4() - 1));
+    if (!going) clocks(round ?? Math.max(0, shown5() - 1));
   };
   const race = (ms2, slower) => {
     going = move(
@@ -38034,7 +38079,7 @@ function trainLanes(doc2) {
   const drop = () => [{ transform: "translate(-50%, -50%) translateY(-46px)", opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "translate(-50%, -50%) translateY(var(--up))", opacity: 1 }];
   const nearest3 = (i, { clientX, clientY }) => {
     let [round, near] = [null, 1.5 * DOT];
-    for (const [k, d] of rows6[i].dots.slice(0, shown4()).entries()) {
+    for (const [k, d] of rows6[i].dots.slice(0, shown5()).entries()) {
       const at7 = d.getBoundingClientRect();
       const far = Math.hypot(clientX - (at7.left + at7.right) / 2, clientY - (at7.top + at7.bottom) / 2);
       if (far < near) [round, near] = [k, far];
@@ -38043,7 +38088,7 @@ function trainLanes(doc2) {
   };
   const under = (e) => {
     const hit = e.target?.closest?.(".tr-flag, [data-copy]");
-    if (!hit || !root.contains(hit) || !shown4()) return null;
+    if (!hit || !root.contains(hit) || !shown5()) return null;
     const flag = hit.getAttribute("data-round");
     if (flag !== null) return { round: Number(flag) };
     const copy2 = Number(hit.getAttribute("data-copy"));
@@ -38051,8 +38096,8 @@ function trainLanes(doc2) {
     return round === null ? { copy: copy2 } : { round };
   };
   const step2 = (from2, key4) => {
-    if (!shown4()) return void 0;
-    const last4 = shown4() - 1;
+    if (!shown5()) return void 0;
+    const last4 = shown5() - 1;
     const round = from2 !== null && "round" in from2 ? from2.round : null;
     const copy2 = from2 !== null && "copy" in from2 ? from2.copy : null;
     if (key4 === "ArrowRight") return { round: round === null ? 0 : Math.min(last4, round + 1) };
@@ -39240,14 +39285,14 @@ function viewText(doc2, changes) {
     return null;
   };
   const steps3 = walk(doc2);
-  const same6 = (a2, b) => a2 === null || b === null ? a2 === b : "word" in a2 ? "word" in b && a2.word === b.word : "mark" in b && a2.mark === b.mark;
+  const same7 = (a2, b) => a2 === null || b === null ? a2 === b : "word" in a2 ? "word" in b && a2.word === b.word : "mark" in b && a2.mark === b.mark;
   for (const [side, body2] of [
     ["upper", upperText],
     ["lower", lowerText]
   ]) {
     let hovered = null;
     const hover = (f) => {
-      if (same6(f, hovered)) return;
+      if (same7(f, hovered)) return;
       hovered = f;
       tell(f, "hover");
     };
@@ -39266,7 +39311,7 @@ function viewText(doc2, changes) {
         return;
       }
       if (!total) return;
-      const now = steps3.findIndex((f) => same6(f, lit));
+      const now = steps3.findIndex((f) => same7(f, lit));
       const keys = { ArrowRight: now + 1, ArrowLeft: now < 0 ? 0 : now - 1, Home: 0, End: total - 1 };
       if (!(e.key in keys)) return;
       e.preventDefault();
@@ -39385,7 +39430,7 @@ function wordCard(host, options2 = {}) {
   const root = el("div", { class: "turbo-card" }, box6, options2.reads === false ? null : reads8);
   host.append(root);
   let moving = null;
-  let shown4 = null;
+  let shown5 = null;
   let drawnWidth = 0;
   const widthNow = () => Math.max(260, Math.floor(box6.clientWidth || host.clientWidth || 640));
   const draw2 = (doc2, focus, rows6, animate, kept5 = false) => {
@@ -39510,15 +39555,15 @@ function wordCard(host, options2 = {}) {
     moving = move(animate && !reduced ? MOVE_MS27 : 0, step2, () => root2.isConnected);
   };
   new ResizeObserver(() => {
-    if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown4?.doc ?? null, shown4?.focus ?? null, shown4?.part ?? "both", false);
+    if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown5?.doc ?? null, shown5?.focus ?? null, shown5?.part ?? "both", false);
   }).observe(host);
   draw2(null, null, "both", false);
   return {
     show(doc2, focus, part6 = "both") {
-      const sameFocusNow = !!shown4 && shown4.doc === doc2 && sameFocus2(shown4.focus, focus);
-      if (sameFocusNow && shown4.part === part6) return;
-      const kept5 = sameFocusNow && shown4.part === "sent" && part6 === "both";
-      shown4 = { doc: doc2, focus, part: part6 };
+      const sameFocusNow = !!shown5 && shown5.doc === doc2 && sameFocus2(shown5.focus, focus);
+      if (sameFocusNow && shown5.part === part6) return;
+      const kept5 = sameFocusNow && shown5.part === "sent" && part6 === "both";
+      shown5 = { doc: doc2, focus, part: part6 };
       draw2(doc2, focus, part6, focus !== null, kept5);
     }
   };
@@ -39686,8 +39731,8 @@ function figure29(doc2, changes) {
     const reader = hovered ?? picked2;
     const focus = reader ?? own4;
     text.light(focus);
-    const shown4 = reader ? { focus: reader, part: "both" } : frames[at7].card;
-    zoom.show(doc2, shown4.focus, shown4.part);
+    const shown5 = reader ? { focus: reader, part: "both" } : frames[at7].card;
+    zoom.show(doc2, shown5.focus, shown5.part);
     says2.textContent = frames[at7].says;
     line2.textContent = reader ? cardReads(doc2, reader) : IDLE21;
     keepInSight(line2, reader !== null);
