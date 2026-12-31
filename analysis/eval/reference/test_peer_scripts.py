@@ -4,6 +4,7 @@ a package path; run this file directly: python3
 analysis/eval/reference/test_peer_scripts.py).
 
 Covers the acceptance gate on the GLiNER checkpoint fetch, the
+GLiNER runner's label sets (through a stand-in for the model), the
 FLORES short-text cut over awkward whitespace (through the
 converter end to end), and the throughput receipt's per-run output
 digests, working-tree provenance and host-path placeholders.
@@ -173,6 +174,63 @@ class GlotLidPredict(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             with open(out, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "zho\t0.750000\nfas\t0.500000\nund\t0\n")
+
+
+GLINER_PREDICT = os.path.join(HERE, "peers", "gliner", "ner_predict.py")
+
+# A stand-in for the gliner package: it finds each prompt label's word
+# in the joined text, so the runner's label sets and write-back maps
+# run without the model.
+GLINER_STUB = """class GLiNER:
+    @classmethod
+    def from_pretrained(cls, path):
+        return cls()
+
+    def predict_entities(self, text, labels, threshold):
+        words = {"person": "ada lovelace", "location": "paris", "group": "the beatles",
+                 "corporation": "acme", "creative work": "hamlet", "medical": "aspirin"}
+        found = []
+        for score, label in enumerate(labels):
+            word = words.get(label)
+            at = text.find(word) if word else -1
+            if at >= 0:
+                found.append({"label": label, "start": at, "end": at + len(word), "score": 0.5 + score / 100})
+        return found
+"""
+
+
+class GlinerPredict(unittest.TestCase):
+    GOLD = "ada\tB-PER\nlovelace\tI-PER\ntook\tO\naspirin\tB-MED\nin\tO\nparis\tB-LOC\n\nhamlet\tB-CW\nby\tO\nacme\tB-GRP\n"
+
+    def predict(self, *label_set):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "gliner.py"), "w", encoding="utf-8") as f:
+                f.write(GLINER_STUB)
+            gold, out = os.path.join(tmp, "gold.tsv"), os.path.join(tmp, "out.txt")
+            with open(gold, "w", encoding="utf-8") as f:
+                f.write(self.GOLD)
+            done = run([sys.executable, GLINER_PREDICT, gold, out, *label_set], env=dict(os.environ, PYTHONPATH=tmp))
+            if done.returncode != 0:
+                return done, None
+            with open(out, encoding="utf-8") as f:
+                return done, f.read()
+
+    def test_multiconer_prompts_the_six_groups_and_writes_their_names(self):
+        done, out = self.predict("multiconer")
+        header = json.loads(done.stderr.splitlines()[0])
+        self.assertEqual(header["label_set"], "multiconer")
+        self.assertEqual(header["labels"], ["person", "location", "group", "product", "creative work", "medical"])
+        self.assertEqual(out, "B-PER\nI-PER\nO\nB-MED\nO\nB-LOC\n\nB-CW\nO\nO\n")
+
+    def test_the_default_stays_the_wnut_kinds(self):
+        done, out = self.predict()
+        self.assertEqual(json.loads(done.stderr.splitlines()[0])["label_set"], "wnut")
+        self.assertEqual(out, "B-person\nI-person\nO\nO\nO\nB-location\n\nB-creative-work\nO\nB-corporation\n")
+
+    def test_an_unknown_label_set_writes_nothing(self):
+        done, out = self.predict("ontonotes")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIsNone(out)
 
 
 STUB = """import sys

@@ -363,6 +363,12 @@ as on WNUT-17.
   record scores against. Recorded 2026-12-31 (accuracy record; no
   timing claimed).
 
+Because MED is reachable only for GLiNER, the like-for-like figure
+leaves MED out of correct, selected and target alike. Over the
+other five groups the entity F1 is 46.51 for GLiNER (175184
+correct of 398051 selected against 355314 gold), 26.32 for spaCy
+and 19.29 for Stanza, so GLiNER's lead does not come from MED.
+
 Reading note: these are off-the-shelf peers on a lowercased,
 fine-grained benchmark whose tuned systems train on MultiCoNER
 itself; the numbers are a peer bar under a coarse-label protocol,
