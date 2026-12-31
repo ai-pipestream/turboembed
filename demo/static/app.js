@@ -34132,10 +34132,58 @@ var search2 = recipe({
 init_esm();
 init_dom();
 init_turbo_analysis_pb();
-init_turbo_analyze_query_pb();
 init_turbo_rerank_highlight_pb();
 init_turbo_typed_annotations_pb();
-var questions = /* @__PURE__ */ new WeakMap();
+
+// demo/web/src/viz/answerstory.ts
+var f52 = (v) => v.toFixed(5);
+var spanOf2 = (a2) => a2.span ? [...a2.text].slice(a2.span.start, a2.span.end).join("") : "";
+function spanned(a2) {
+  if (!a2.span) return [{ text: a2.text }];
+  const chars2 = [...a2.text];
+  const part6 = (from2, to2) => chars2.slice(from2, to2).join("");
+  return [{ text: part6(0, a2.span.start) }, { text: spanOf2(a2), mark: true }, { text: part6(a2.span.end) }].filter((w) => w.text);
+}
+function answerStory(items) {
+  const scores = items.map((a2) => a2.score);
+  const order = orderOf(scores);
+  const sent5 = items.map((_, i) => i).sort((a2, b) => items[a2].input - items[b].input);
+  const tops = firsts(scores);
+  const [found3, silent] = [order.filter((i) => items[i].span), order.filter((i) => !items[i].span)];
+  const ids2 = (at8) => listed2(at8.map((i) => items[i].id));
+  const was = sent5.indexOf(tops[0]) + 1;
+  const one3 = say2`These are the passages in the order you sent them. No model has read them yet.`;
+  const two = say2`The first model, the reranker, reads the question together with each passage and gives every pair a score. ${ids2(tops)} ${tops.length > 1 ? "tie for first" : was === 1 ? "stays first" : `goes from place ${was} to first`} with ${f52(scores[tops[0]])}.`;
+  const points2 = found3.length ? say2`In ${listed2(found3.map((i) => `${items[i].id} it points to ${quoted2(spanOf2(items[i]))}`))}.` : say2`It finds no answer in any of them.`;
+  const quiet = found3.length && silent.length ? say2` In ${ids2(silent)} it points to nothing: it abstains.${scores[silent[0]] >= 0.5 ? ` ${items[silent[0]].id} still has its score of ${f52(scores[silent[0]])}.` : ""}` : say2``;
+  const three2 = say2`The second model reads the same passages and looks for words that answer the question. ${points2}${quiet}`;
+  const row3 = (i, frame2, place7) => ({
+    key: i,
+    place: place7,
+    tag: items[i].id,
+    words: frame2 === 2 ? spanned(items[i]) : [{ text: items[i].text }],
+    note: frame2 < 2 ? "" : items[i].span ? `answer: ${spanOf2(items[i])}` : "no answer in this passage",
+    bar: [{ share: frame2 ? shareOf(scores[i], 1) : 0, hue: 0 }],
+    score: frame2 ? f52(scores[i]) : "",
+    told: frame2 === 2 && items[i].span !== null
+  });
+  const place6 = (i) => String(1 + scores.filter((s2) => s2 > scores[i]).length);
+  return [
+    { says: one3, rows: sent5.map((i) => row3(i, 0, "")) },
+    { says: two, rows: order.map((i) => row3(i, 1, place6(i))) },
+    { says: three2, rows: order.map((i) => row3(i, 2, place6(i))) }
+  ];
+}
+function answerReads(items, i, frame2) {
+  const a2 = items[i];
+  if (frame2 === 0) return say2`${a2.id}: ${quoted2(a2.text)} It has no score yet.`;
+  const score = say2`${a2.id} has a score of ${f52(a2.score)}.`;
+  if (frame2 === 1) return score;
+  return a2.span ? say2`${score} The answer model points to ${quoted2(spanOf2(a2))}, characters ${a2.span.start} to ${a2.span.end}.` : say2`${score} The answer model abstains: it found no words here that answer the question.`;
+}
+var answerRows = (items) => items.map((a2, i) => ({ key: i, cells: [a2.id, a2.text, a2.span ? spanOf2(a2) : "abstained", a2.span ? `${a2.span.start}..${a2.span.end}` : "", f52(a2.score)] }));
+
+// demo/web/src/learn/runs/answers.ts
 function readings4(request, reply) {
   if (reply.query !== request.query || reply.offsets !== 2 /* CODE_POINT */ || reply.results.length !== request.candidates.length) {
     throw new Error("Wrong question, offsets or number of passages.");
@@ -34147,20 +34195,19 @@ function readings4(request, reply) {
     const score = r.calibratedProbability;
     if (!p || p.docId !== r.docId || seen2.has(i) || !(score >= 0 && score <= 1)) throw new Error("Invalid passage or score.");
     seen2.add(i);
-    const base2 = { id: p.docId, score };
-    if (r.qaAbstained && !r.highlights.length) return { ...base2, before: p.text, answer: "", after: "", label: "Abstained" };
+    const base2 = { id: p.docId, input: i, text: p.text, score };
+    if (r.qaAbstained && !r.highlights.length) return { ...base2, span: null };
     if (r.qaAbstained || r.highlights.length !== 1) throw new Error("Expected an answer or an explicit abstention.");
     const { spanStart: start4, spanEnd: end2, surface } = r.highlights[0];
     const chars2 = [...p.text];
     if (start4 >= end2 || end2 > chars2.length || chars2.slice(start4, end2).join("") !== surface) throw new Error("The answer does not match this passage.");
-    return { ...base2, before: chars2.slice(0, start4).join(""), answer: surface, after: chars2.slice(end2).join(""), label: `Answer ${start4}..${end2}` };
+    return { ...base2, span: { start: start4, end: end2 } };
   });
 }
 var answers2 = recipe({
   method: AnalysisService.method.rerankAndHighlight,
   lead: true,
   off: () => "",
-  calls: () => 2,
   picks(settings, ctx) {
     const models15 = (task) => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => ({ value: b.name, label: b.name }));
     return [
@@ -34188,56 +34235,24 @@ var answers2 = recipe({
       candidates: texts3.map((text, i) => ({ docId: "p" + (i + 1), text }))
     });
   },
-  async call(request, ctx) {
-    const client2 = ctx.clients.analysis;
-    const { fields: fields2 } = await client2.analyzeQuery({
-      query: request.query,
-      offsets: 2 /* CODE_POINT */,
-      fieldProfiles: [{ field: "words", language: "en", termForm: 1 /* QUERY_TERM_FORM_FOLDED */ }]
-    }, { signal: ctx.signal });
-    const terms = fields2.find((f) => f.field === "words")?.bm25Terms;
-    if (!terms) throw new Error("Missing question terms.");
-    const reply = await client2.rerankAndHighlight(request, { signal: ctx.signal });
-    questions.set(reply, terms.map((t) => t.term).join(" "));
-    return reply;
-  },
+  call: (request, ctx) => ctx.clients.analysis.rerankAndHighlight(request, { signal: ctx.signal }),
   draw(box6, reply, request) {
     const items = readings4(request, reply);
-    const idle = "Point at a passage or use the arrow keys to read its answer.";
-    const line2 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-    const rows6 = items.map((item2) => {
-      const { id, before: before2, answer: answer3, after: after2, label, score } = item2;
-      const mark2 = answer3 ? el("mark", { text: answer3 }) : null;
-      const bar5 = el("div", { class: "signals", "aria-hidden": "true" }, el("span", { style: `width:${score * 100}%` }));
-      return el("tr", {}, el("th", { scope: "row", text: id }), el(
-        "td",
-        {},
-        before2,
-        mark2,
-        after2,
-        bar5,
-        el("strong", { text: label })
-      ), el("td", { text: score.toFixed(5) }));
-    });
-    const head2 = el("thead", {}, el("tr", {}, ["Input", "Passage", "Score"].map((text) => el("th", { scope: "col", text }))));
-    const scroll2 = el(
-      "div",
-      { class: "turbo-scroll", role: "region", tabindex: "0", "aria-label": "Reranked passages" },
-      el("table", { class: "turbo-matrix" }, head2, el("tbody", {}, rows6))
+    box6.replaceChildren(
+      el("p", { class: "cx-query" }, "Question: ", el("q", { text: reply.query })),
+      rankFigure({
+        frames: answerStory(items),
+        heads: ["#", "passage", "score"],
+        label: "The passages, in the order of their score",
+        plays: "A ranking, then an answer or none in each passage",
+        idle: "Point at a passage to read its score and its answer.",
+        reads: (i, frame2) => answerReads(items, i, frame2),
+        caption: "Each passage, what the answer model pointed to in it, and its score",
+        columns: ["passage", "text", "answer", "characters", "score"],
+        rows: answerRows(items),
+        numbers: 3
+      })
     );
-    rowWalk(scroll2, rows6, (i) => {
-      rows6.forEach((row3, k) => row3.classList.toggle("lit", i === k));
-      const r = i === null ? void 0 : items[i];
-      readIn(line2, r ? `${r.id}. Score ${r.score.toFixed(5)}. ${r.label} ${r.answer}` : idle, idle);
-    });
-    const words4 = questions.get(reply);
-    box6.replaceChildren(el(
-      "div",
-      { class: "search-lesson qa-lesson" },
-      words4 === void 0 ? null : el("p", { text: "Folded words: " + words4 }),
-      line2,
-      scroll2
-    ));
   }
 });
 
@@ -34794,7 +34809,7 @@ var steps2 = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokeniz
 var FRAME_MS20 = 5200;
 var MOVE_MS20 = 900;
 var got2 = /* @__PURE__ */ new WeakMap();
-var questions2 = /* @__PURE__ */ new WeakMap();
+var questions = /* @__PURE__ */ new WeakMap();
 function compared2(items, together4, separate) {
   const n3 = items.length;
   if (together4.length !== n3 * (n3 - 1) / 2 || separate.length !== n3 || !together4.every(Number.isFinite)) {
@@ -34825,7 +34840,7 @@ var pooled = recipe({
     request.typedResult.chunkText = true;
     const query = settings.one("query")?.trim();
     if (query === "") throw new Error("there is no question: write one in the box");
-    if (query) questions2.set(request, query);
+    if (query) questions.set(request, query);
     return request;
   },
   async call(request, ctx) {
@@ -34848,7 +34863,7 @@ var pooled = recipe({
     if (!bundle || request.model !== "all-minilm-l6-v2" || pieces5.length + 2 > bundle.contextLimit) {
       throw new Error("Use all-minilm-l6-v2 and a document that fits in one window.");
     }
-    const query = questions2.get(request);
+    const query = questions.get(request);
     const { pairwise, projection, query: near } = await ctx.clients.analysis.projectChunks({ graph: finalOf(event2).graph, pairwise: { level: 0 }, query }, { signal: ctx.signal });
     if (!pairwise || pairwise.items.length !== items.length || items.some((item2, i) => item2 !== pairwise.items[i])) {
       throw new Error("Each chunk needs a nonzero vector.");

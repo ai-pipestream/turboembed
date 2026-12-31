@@ -20,7 +20,7 @@ const extra = new Map<string, number[]>([
   ["syntax/dependency-parsing", [1, 2, 3, 4]],
   ["entities/relations", [1]],
   ["retrieval/keywords-and-sparse", [2]],
-  ["retrieval/rerank-and-answers", [1]],
+  ["retrieval/rerank-and-answers", [1, 2]],
   ["models/train-static", [1]],
 ]);
 
