@@ -9,7 +9,10 @@
 //!
 //! A run that fails ends its call. The runs before it keep their results,
 //! and the windows after it go into the next call, so how many runs a call
-//! takes changes no document's outcome.
+//! takes changes no outcome of a document that has windows. One without
+//! windows is finished when it is packed, and a longer call packs further
+//! ahead: where a batch is given up (below), such a document may already
+//! have its empty result and not the error.
 //!
 //! A failed run of several documents is retried a document at a time. The
 //! retries stop, and every unfinished document takes the error, only on a

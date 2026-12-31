@@ -81,6 +81,8 @@ impl Encoder {
     /// warms the session makes a run of each.
     pub fn warm_widths(&self, seq: u32) -> Result<Vec<u32>, Error> {
         let frames = if self.session.is_null() { Vec::new() } else { unsafe { turbo::session_frames(self.session)? } };
+        #[cfg(feature = "_test-frames")]
+        let frames = test_frames::given().unwrap_or(frames);
         Ok(widths(&frames, seq))
     }
 
@@ -100,6 +102,8 @@ impl Encoder {
                 unsafe { turbo_embed_write_ranges(session.as_ptr(), &rows.batch(), ranges.as_ptr(), n, &o, &mut err) };
             check(rc, &err).map_err(|x| needs_range_write(x, &this.info.execution.backend))?;
             forwarded(rows);
+            #[cfg(feature = "_test-frames")]
+            test_frames::ran(rows.seq());
             #[cfg(test)]
             {
                 this.runs.0 += 1;
