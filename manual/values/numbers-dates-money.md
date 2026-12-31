@@ -207,6 +207,12 @@ so the same text gives you the same answer next year. It counts from the
 the one in `London, 2 October 1872.`, and the picture stamps it on the
 notice.
 
+You can check the result by hand. October has 31 days, so 29 are left
+after the 2nd. November has 30, which makes 59. The other 21 are in
+December. `in 80 days` is 21 December 1872, and the answer agrees: its
+`iso` is `1872-12-21`. Fogg names the same day in the novel, Saturday
+the 21st of December.
+
 The first full date may have nothing to do with when the writer sat
 down to write. Try this in the first box:
 
@@ -218,12 +224,6 @@ The server counts from the date of the bet and gets 4 October. A reader
 counting from the dateline would get 5 October. Check which date was
 picked before you use the answer. Click **The lesson's own** and then
 **Run** to go back to the notice.
-
-You can check the result by hand. October has 31 days, so 29 are left
-after the 2nd. November has 30, which makes 59. The other 21 are in
-December. `in 80 days` is 21 December 1872, and the answer agrees: its
-`iso` is `1872-12-21`. Fogg names the same day in the novel, Saturday
-the 21st of December.
 
 What if there is no date to count from? Delete `London, 2 October 1872. `
 from the box, with the space after it, and click **Run**. The line above
@@ -334,10 +334,6 @@ the value with distances in metres or kilometres. Restore both boxes
 with **The lesson's own** before you try the other queries.
 
 ## Optional: run it from a terminal
-
-An amount can start on one line and finish on another. In the tables
-below the programs write a line break as `\u{A}` and a tab as `\u{9}`.
-The byte positions still refer to the original text.
 
 Each example on this page is also a Rust program. If you have Rust and
 Cargo, leave the local server running and open another terminal at the
