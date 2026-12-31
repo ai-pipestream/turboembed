@@ -237,11 +237,14 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
         assert_eq!(a.len(), b.len(), "states");
         let width = a.len() / (p.prompts.len() + p.words.len());
         assert_eq!(width * (p.prompts.len() + p.words.len()), a.len(), "a state a prompt or word");
+        let mut rows = 0f32;
         for (x, y) in a.chunks(width).zip(b.chunks(width)) {
             let d = x.iter().zip(y).map(|(u, v)| (u - v).abs()).fold(0f32, f32::max);
-            row_worst = row_worst.max(d);
+            rows = rows.max(d);
             lowest = lowest.min(cosine(x, y));
         }
+        println!("{} words, {labels} labels: rows within {rows:e}", text.len());
+        row_worst = row_worst.max(rows);
         let (want, got) = (cpu.score_packed(&p, &s).unwrap(), device.score_packed(&p, &s).unwrap());
         assert_eq!(want.len(), got.len());
         for (a, b) in want.iter().zip(&got) {

@@ -34,7 +34,7 @@ async fn a_package_is_served_on_the_hailo() {
     let (server, mut client) = serve().await;
 
     let hailo = DeviceName { backend: DeviceBackend::Hailo as i32, ordinal: 0 };
-    let on = load(&mut client, &package, "hailo", Some(hailo), 0).await;
+    let on = load(&mut client, &package, "hailo", Some(hailo), 0, 1).await;
     let run = on.execution.expect("the placement");
     println!("{:?} on {} at {} tokens, {:?}", on.model, run.device_name, on.context_limit, run.parts);
     assert_eq!((run.backend(), run.compute_dtype()), (DeviceBackend::Hailo, Dtype::I8));
@@ -50,7 +50,7 @@ async fn a_package_is_served_on_the_hailo() {
     let refused = entities(&mut client, "hailo", TEXT, false).await.expect_err("a sentence over the frame");
     assert_eq!(refused.failure.as_ref().unwrap().turbo_code, TURBO_E_CAPACITY, "{refused:?}");
     let got = entities(&mut client, "hailo", TEXT, true).await.unwrap();
-    load(&mut client, &package, "cpu", cpu_name(), on.context_limit).await;
+    load(&mut client, &package, "cpu", cpu_name(), on.context_limit, 1).await;
     let want = entities(&mut client, "cpu", TEXT, true).await.unwrap();
     let find = |rows: &[Row], r: &Row| rows.iter().find(|x| (&x.1, &x.2) == (&r.1, &r.2)).map(|x| x.3);
     for r in &want {

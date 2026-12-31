@@ -25,15 +25,17 @@ const LABELS: [&str; 4] = ["person", "organization", "location", "date"];
 /// An entity: where it starts, its words, its label and its probability.
 pub type Row = (u32, String, String, f64);
 
-/// The package on `device`, as the server describes it once it is loaded.
+/// The package on `device` with `sessions` encoder sessions, as the server
+/// describes it once it is loaded.
 pub async fn load(
     client: &mut Analysis,
     package: &Path,
     name: &str,
     device: Option<DeviceName>,
     max_seq: u32,
+    sessions: u32,
 ) -> BundleCapabilities {
-    let mut request = load_req(name, package.to_str().unwrap(), 1, 0);
+    let mut request = load_req(name, package.to_str().unwrap(), sessions, 0);
     (request.device_name, request.max_seq) = (device, max_seq);
     client.load_bundle(request).await.unwrap();
     let served = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
