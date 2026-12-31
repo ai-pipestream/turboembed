@@ -62,6 +62,8 @@ blobs/sha256/d44a36cd22071f7545443839fcc6878adbe3af2b69282a7cbc2c448822f0f0cc  b
 blobs/sha256/d8a58c1a9c0c8b109c27defb28f7a10b0d18e216e336eb0e54a90a1cf0885989  bundle  BAAI/bge-small-en-v1.5 (both NPU graphs, bundle/recipes/bge-small-en-v1.5.json, #942)
 blobs/sha256/fcf51f8bf202ec9431778dc9ff42dd69a303d8d58c4dda27a64b9bfce7dc21dc  bundle  BAAI/bge-small-en-v1.5 with the Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s128 of bundle/recipes/bge-small-en-v1.5-hailo.json), for the core conformance test on the Hailo-10H
 blobs/sha256/65a0720298fc5fe7f229ee57ffbe1ccf0eb3836a91526840ca23fa30a5937ac8  bundle  answerdotai/ModernBERT-base (first recorded in benchmarks/records/m2.metal.embed.fastest-dense.b8.modernbert-base-65a07202.4cc4468fe7e1.json)
+blobs/sha256/84312a59e667bcfb29166876dfb00b1c170058803dad13baf45a685088f75fb7  bundle  colbert-ir/colbertv2.0 (first recorded in analysis/eval/records/splate-trained-913/splate-trained-913-full.json)
+blobs/sha256/1222c8b20a88743e542ac95a2803c6997265d9b7cd1b7d89e46b583a17a23d51  bundle  cross-encoder/ms-marco-MiniLM-L6-v2 (first recorded in analysis/eval/records/splate-trained-913/splate-trained-913-full.json)
 blobs/sha256/bb57a12c1646762a831dac4e7d7f52ab8ab4ab2edfd0dfa826d7f8d486a650ea  bundle  cross-encoder/ms-marco-MiniLM-L6-v2 (first recorded in benchmarks/rerank/aarch64.cpu.rerank.exact.ms-marco-minilm-l6-v2-bb57a12c.e051ae76366b.json)
 blobs/sha256/da0398773c5b3c8d547dd5b46f5f7d030eb42ebb74c3a4693ce081a3bb792630  bundle  deepset/roberta-base-squad2 (first recorded in benchmarks/qa/rtx4080super.cuda.qa.exact.roberta-base-squad2-da039877.27e47015da91.json)
 blobs/sha256/0cae92371b741b149f6362cb0664b00db3c9d0d46fd5b77484971a1a07a76732  bundle  ibm-granite/granite-embedding-30m-english (first recorded in analysis/eval/records/granite-embedding-30m-document/arguana.json)
@@ -78,6 +80,7 @@ blobs/sha256/50b7d0bd522f67037e3dc0241ac28e10f814021b612d79310734194bf5aacb3d  b
 blobs/sha256/a095d52bc7d09862f7739ab1c6bde93a2a59145e42304aa259f533f91eb4e669  bundle  minishlab/potion-multilingual-128M (first recorded in benchmarks/static/x86-64.cpu.static.fastest.potion-multilingual-128m-a095d52b.d95afdbd0727.json)
 blobs/sha256/5c6a9f6a04563236ce9b3f07c9fde9618c3ecea6a8c8df377ec66c599d186662  bundle  minishlab/potion-science-32M (first recorded in benchmarks/static/x86-64.cpu.static.fastest.potion-science-32m-5c6a9f6a.d95afdbd0727.json)
 blobs/sha256/d5877f3f1087c39095e3363927a37df73679b6e5fcd685008f36ffe4ee591ab6  bundle  nomic-ai/nomic-embed-text-v1.5 (first recorded in benchmarks/records/m2.metal.embed.fastest-dense.b8.nomic-embed-text-v1-5-d5877f3f.4cc4468fe7e1.json)
+blobs/sha256/92416a72b3135ffe9bab9cdf52c0a6b9f8a9dbf46501e3b79d03c8c7dad2dbcb  bundle  opensearch-project/opensearch-neural-sparse-encoding-v1 (first recorded in analysis/eval/records/splate-trained-913/splate-trained-913-full.json)
 blobs/sha256/0f17adc4b795ed27bbe59ec88d35d37bf10f25af15f07b09f3249e5c1001b6d3  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in analysis/eval/records/bm25-document/arguana.json)
 blobs/sha256/2d16573646925a45fcd353dd485c50429b552986e88b6f470702908eb1b53817  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in analysis/eval/records/heldout-hybrid-955/heldout-hybrid-955.json)
 blobs/sha256/3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 max compiler optimization, docs/hailo.md, #4616)
@@ -193,6 +196,8 @@ blobs/sha256/90a41b2753dbe2721fa8138a7a91bf6e829a1c9d32292119d3337949dc09f3b5  p
 blobs/sha256/fe0d948c64269ee230f34159e1f9bf77137c5875f69c18091039cd90b96d9670  package  urchade/gliner_small-v2.1 revision 4e091416cf7c3481db542c2a3d26156916f3a47f (analysis/gliner/tests/real_device.rs)
 blobs/sha256/fda86c26561d20252d48a4e412e40b9ddef507ddaa78a51dc698d37ddbde92e0  package  urchade/gliner_small-v2.1 revision 4e091416cf7c3481db542c2a3d26156916f3a47f, gliner-convert of zoo entry (embedded encoder-bundle)
 blobs/sha256/dccbf450e697ee4c40c5667197588c4e63271c5534238f9cf373880af50d0bef  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle (analysis/gliner/tests/real_device.rs)
+blobs/sha256/470e4ad72fe6478bbd6a5bc949b9c2516db41a09e28e6c326f3cb180096b4448  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle with the 256-token arl-npu export, turbo-bundle npu-encoder of the package above (server/tests/gliner_npu_served.rs)
+blobs/sha256/1d661032a2c4a4ff8ad6a2124949fb27a14377fbf28be2837a6074338451ff55  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle with the 256, 192, 128 and 64-token arl-npu exports, turbo-bundle npu-encoder of the package above (server/tests/gliner_npu_served.rs, analysis/gliner/tests/real_device.rs)
 
 # Bundles CI makes from a pinned recipe before a test loads them.
 blobs/sha256/09275a1b537fd120d5ee10ed614aa8963c65100dda824b6c14fc9f9a7715de04  bundle  minishlab/potion-base-2M as the static-parity job of ci.yml makes it
@@ -208,6 +213,10 @@ blobs/sha256/1956a158b18b776704b5a15f7ebf1b0181f070a81163ac6955e0d50ac3c144c5  b
 blobs/sha256/34314634641f8e9a4ecb674c70bf043a4e21af2d34b021a3b2286c77e2dfad38  tree  gliner2-base-v1 progressive graph release test
 blobs/sha256/6cde67b80528a03e56f292cbd2f83dd1c34d9f9a2835ce640083ca92751cc743  tree  fastino/gliner2-base-v1 revision f9634218e53580c56edf0de97ca1a7d3f1c2354e, gliner2-convert with embedded encoder-bundle
 blobs/sha256/03dad19c3578229cdf43bcf89f8f3c57129c696b66939d93ebbd5db5a998c7de  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 6cde67b8 (analysis/schema-extract/tests/device_real.rs)
+blobs/sha256/9885820a989955239b4243b657f153f2afa1cf77c6cf36fd0b381746c13acaac  tree  fastino/gliner2-base-v1 with the 256-token arl-npu export, turbo-bundle npu-encoder of tree 6cde67b8 (server/tests/gliner_npu_served.rs)
+blobs/sha256/48445bec955e6110380fdff0ec61a68a4e736acdd318794b897aa26257ec378e  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 9885820a (analysis/schema-extract/tests/device_real.rs)
+blobs/sha256/80ee5eca38db084acef3105a1730d1d6cd3c3709d9bbc82f72b50a231feb8864  tree  fastino/gliner2-base-v1 with the 256, 192, 128 and 64-token arl-npu exports, turbo-bundle npu-encoder of tree 6cde67b8 (server/tests/gliner_npu_served.rs)
+blobs/sha256/56dc6ec6e8294c82f4ef4aa5f0ede4e092f001c922083cfc791e9a9b1fca855c  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 80ee5eca (analysis/schema-extract/tests/device_real.rs)
 blobs/sha256/1acd280ce52dabc8f0297a3f93f3d26ba0cff5a86238043a836cf63d2cfcf94d  package  fastino/gliner2-base-v1 encoder/ (deberta.json) of the gliner2-convert packages, the package bundle 1956a158 is bound to (analysis/schema-extract/tests/device_real.rs)
 # Same converter inputs and revision as above, with the publisher tokenizer passed to --upstream-tokenizer.
 blobs/sha256/ac97fed7d3fa95d9d0d5946db5b0f8dee999b071c40b5d05af55179236e6c35f  tree  fastino/gliner2-base-v1 fused-unknown CPU test package
@@ -273,3 +282,7 @@ blobs/sha256/456b37325f1923afb0dce4be685674d3ed0743617ed639ec82eb19dfad44c79b  b
 blobs/sha256/d4c87a528c6465e45a72f7b5981b3d68ea9a4db69b672f4bf3289a5f65f983f9  bundle  gliner-community/gliner_small-v2.5 encoder with a 32-token Hailo-8 HEF and its fitted token projection (Dataflow Compiler 3.34.0, docs/hailo.md, analysis/gliner/tests/hailo.rs, #2888)
 blobs/sha256/50c537477edfa493d185d6c4a270dee90128b28833cba4165bf5d4ab89fdc116  bundle  urchade/gliner_small-v2.1 encoder with a 64-token Hailo-8 HEF and its fitted token projection (Dataflow Compiler 3.34.0, docs/hailo.md, analysis/gliner/tests/hailo.rs, #2888)
 blobs/sha256/ccc8145d84973c2f5ca42f863aea2e20bc8b91fce64795de25e70a497348bcfb  bundle  urchade/gliner_multi-v2.1 encoder with a 32-token Hailo-8 HEF and its fitted token projection (Dataflow Compiler 3.34.0, docs/hailo.md, analysis/gliner/tests/hailo.rs, #2888)
+blobs/sha256/c63bfbc67d16b19664c6904fc64f5960acbad199f106222865ee03a1cea0c5c5  bundle  Snowflake/snowflake-arctic-embed-m-v1.5 (manual widths, e58a8f756156a1293d763f17e3aae643474e9b8a)
+blobs/sha256/fc644da8bc36b16ed6401cd122161a4eb55262a525d5a3cab310d21e69a110d2  bundle  sentence-transformers/all-MiniLM-L6-v2 (manual pooled, c9745ed1d9f207416be6d2e6f8de32d1f16199bf)
+blobs/sha256/2c4a4890772b52ce7aebe0e8b9406c1332781099543f1adf26ce3d09c9b5b696  bundle  opensearch-project/opensearch-neural-sparse-encoding-v1 (manual salience, 708f7e68f4aada15c2d59144a5187c521da6d8db)
+blobs/sha256/b3f2c6814ea2a434e2639c845c854c7836f7358326c22eefa8d6c67c0003e7de  bundle  deepset/roberta-base-squad2 (manual answers, adc3b06f79f797d1c575d5479d6f5efe54a9e3b4)

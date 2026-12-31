@@ -10,9 +10,15 @@ pub(super) fn coded(lower: &str) -> Option<Value> {
     currency(CurrencyUnit::Code(code(lower)?))
 }
 
-pub(super) fn b_money_word(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_money_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, f) = term(&v[0]);
-    if f & NATION_ONLY != 0 {
+    // In "100k $A40" the $ cannot stand alone as a suffix on 100k.
+    // Check the source even when the grammar needs a separate pass
+    // to read the digits after the mark.
+    if f & NATION_ONLY != 0
+        || (ctx.raw(ctx.start) == "$"
+            && turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(ctx.start).start as usize..]).is_some())
+    {
         return None;
     }
     Some(Value::Unit(MONEY_WORDS[i as usize].unit))
@@ -65,6 +71,22 @@ pub(super) fn b_nation_dollar(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     coded(r.code)
+}
+
+/// A regional mark like `$A` or `A$` in a rate. Use the same
+/// case, adjacency and currency table as the numeric reader.
+pub(super) fn b_regional_dollar(_: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let next = ctx.lexeme(ctx.after()?);
+    let reversed = ctx.raw(ctx.start) == "$";
+    let gap = &ctx.text[ctx.lexeme(ctx.start + 1).end as usize..next.start as usize];
+    if next.kind != Kind::Numeral
+        || !next.glued && (reversed || gap.chars().count() != 1 || !gap.starts_with(char::is_whitespace))
+        || !turbo_numeric::scan::boundary_before(ctx.text, ctx.lexeme(ctx.start).start as usize)
+    {
+        return None;
+    }
+    let (_, iso) = turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(ctx.start).start as usize..])?;
+    currency(CurrencyUnit::Code(iso))
 }
 
 pub(super) fn nation_term(word: &str) -> Option<Value> {

@@ -6,6 +6,7 @@ mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, duration_suffix, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
+pub(crate) use duration_value::is_article_word;
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
@@ -187,7 +188,7 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
     if cue.eq_ignore_ascii_case("niet") {
         return crate::temporal_negation::dutch_gap(gap, phrase, separator_before_gap);
     }
-    if gap == "-" {
+    if comparison_dash_gap(gap) {
         if separator_before_gap {
             return false;
         }
@@ -196,11 +197,12 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
             .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
             .next()
             .unwrap_or_default();
-        return is_negatable_relation(word);
-    }
-    if comparison_dash_gap(gap) {
-        let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
+        return if gap == "-" {
+            is_negatable_relation(word)
+        } else {
+            turbo_grammar::time::negated_less(cue, word)
+                || (cue.eq_ignore_ascii_case("no") && with_lowercase(word, crate::move_head::is_mas))
+        };
     }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }

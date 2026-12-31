@@ -164,7 +164,7 @@ fn b_by_around_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(in crate::lang::en::time) fn query_rule(rule: Rule) -> Rule {
     match rule.name {
         "moded_from_around" => Rule { build: b_from_around_query, ..rule },
-        "moded_until_around" | "moded_till_around" => Rule { build: b_until_around_query, ..rule },
+        "moded_until_around" | "moded_till_around" | "moded_til_around" => Rule { build: b_until_around_query, ..rule },
         "moded_by_around" => Rule { build: b_by_around_query, ..rule },
         _ => rule,
     }
@@ -175,5 +175,6 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_from_around", MODED, &[word("from"), word("around"), node(DPOINT)], super::b_query_only),
     rr("moded_until_around", MODED, &[word("until"), word("around"), node(DPOINT)], b_until_around),
     rr("moded_till_around", MODED, &[word("till"), word("around"), node(DPOINT)], b_until_around),
+    rr("moded_til_around", MODED, &[word("til"), word("around"), node(DPOINT)], b_until_around),
     rr("moded_by_around", MODED, &[word("by"), word("around"), node(DPOINT)], b_until_around),
 ];

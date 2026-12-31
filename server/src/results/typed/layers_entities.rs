@@ -5,10 +5,11 @@
 
 use std::any::TypeId;
 
-use turbo_analysis::{Evidence, Groups, Ix, KeyId, Layer, ViewId};
+use turbo_analysis::{Annotator, Evidence, Groups, Ix, KeyId, Layer, ViewId};
 use turbo_analysis_layers::{AbbreviationForm, Abbreviations, Entities, Matches};
 use turbo_coref::{MentionKind, Mentions, Speakers};
 use turbo_entity_linker::LinkedEntities;
+use turbo_geo::{CountryAnnotator, country_of_entity};
 use turbo_gliner::Decisions;
 use turbo_glossary_layers::GlossaryTerms;
 use turbo_keywords::Keywords;
@@ -339,6 +340,9 @@ fn project_word_and_match_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option
 
 fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
     let has_model = cx.doc.provenance(key).and_then(|p| p.model.as_ref()).is_some();
+    // The country step is the one that writes entities by the names of
+    // countries; another step's `Georgia` is not said to be one.
+    let countries = cx.doc.provenance(key).is_some_and(|p| p.annotator == CountryAnnotator::ID);
     let evidence = find_aligned_to::<Evidence<Entities>>(cx.doc, key);
     let linked = find_aligned_to::<LinkedEntities>(cx.doc, key);
 
@@ -397,13 +401,19 @@ fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                     _ => (cx.target_slice(l.spans.view(), l.spans.get(ix)).to_owned(), None),
                 };
 
+                let kind = l.kinds.label(l.kind[i]);
+                let country_code = countries
+                    .then(|| country_of_entity(cx.doc.text(l.spans.view()), l.spans.get(ix), kind))
+                    .flatten()
+                    .map(|country| country.as_str().to_owned());
+
                 TypedAnnotation {
                     spans: cx.project_spans(&l.spans, ix),
                     probability,
                     model_ref: mref.clone(),
                     value: Some(Value::Entity(EntityAnnotation {
                         tagset: l.kinds.name.clone(),
-                        kind: l.kinds.label(l.kind[i]).to_owned(),
+                        kind: kind.to_owned(),
                         token_start: r.start.get() as u32,
                         token_end: r.end.get() as u32,
                         canonical,
@@ -411,6 +421,7 @@ fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                         votes,
                         iri: l.iri(ix).map(ToOwned::to_owned),
                         scheme: l.scheme(ix).map(ToOwned::to_owned),
+                        country_code,
                     })),
                 }
             })

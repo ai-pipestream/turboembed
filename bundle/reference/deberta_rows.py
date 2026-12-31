@@ -23,6 +23,12 @@ def validate_ports(graph, hidden_size, seq):
         raise ValueError("expected fixed F16 [1, seq, hidden] output")
 
 
+def precise_layers(graph):
+    """Names of the layers the IR marks to stay out of F16 (see deberta_stream)."""
+    return [node.friendly_name for node in graph.get_ordered_ops()
+            if any(key.startswith("DisablePrecisionConversion") for key in node.get_rt_info().keys())]
+
+
 def frame(ids, seq):
     n = len(ids)
     return {"input_ids": np.pad(ids[None, :], ((0, 0), (0, seq - n))),

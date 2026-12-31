@@ -24,8 +24,9 @@ turbo-tokenize = { path = "../tokenize" }
 turbo-unicode = { path = "../unicode" }
 # The fuzzy match policy gating typo and phonetic recovery.
 turbo-matcher = { path = "../matcher" }
+# Money by the document's country, the last step of `document_region_steps`.
+turbo-numeric = { path = "../numeric" }
 
 [dev-dependencies]
 turbo-sha256 = { path = "../sha256" }
 turbo-goldens = { path = "../goldens" }
-turbo-numeric = { path = "../numeric" }

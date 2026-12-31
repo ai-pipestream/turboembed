@@ -105,9 +105,12 @@ pub async fn serve() -> (Server, Analysis) {
 
 /// The default server: admin calls refused, for the opt-in test.
 pub async fn serve_no_admin() -> (Server, Analysis) {
-    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model(&tiny(), None, 2)], MAX, Serve::default())
-        .await
-        .unwrap();
+    serve_with(Serve::default()).await
+}
+
+/// A server with the options `serve`.
+pub async fn serve_with(serve: Serve) -> (Server, Analysis) {
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model(&tiny(), None, 2)], MAX, serve).await.unwrap();
     s.load().await.unwrap();
     let c = AnalysisServiceClient::connect(format!("http://{}", s.local_addr()))
         .await

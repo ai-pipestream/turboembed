@@ -274,6 +274,14 @@ the fingerprint; they say when a reading arrived.
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
 
+- With today 2026-07-14, `the day after Monday`, `the day after a Monday`
+  and `the day after the Monday` all name July 21. The article stays with
+  a weekday counted within a month. The first Monday in June is June 7, 2027,
+  so `the day after the first Monday in June` names June 8, as does
+  `the day after the first Monday of June`.
+  A date beside the weekday pins it down. `The day after the Monday
+  (August 10)` names August 11. In a range, `from the Monday to the
+  Friday` covers July 13 through 17, just as `from Monday to Friday` does.
 - A clock with no `am` or `pm` reads in both halves of the day; the first
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
@@ -351,6 +359,10 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
+- In Spanish, `hasta las 14 semanas de embarazo` asks for less than 14
+  weeks and leaves `embarazo` in the query. The number counts weeks in
+  `hasta las doce semanas` and `antes de las 3 primeras semanas` too.
+  In `hasta las 14 horas` it still names a clock time, 14:00.
 - In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
   `T14`, for hours 0 to 23 after `a la` or `a las`. The abbreviations
   `hrs` and `hs` read as `horas` does: `a las 15 hrs` and `a las 15 hs`
@@ -470,8 +482,13 @@ where they choose a reading:
   are amounts).
 - In English, a number after a relation word and `the` is a length
   before any time unit, also an abbreviated one (`before the 2000 mins`,
-  `after the 1500 nights`, `since the 1500 secs`), and a year before any
-  other word (`before the 2012 summit`).
+  `after the 1500 nights`, `since the 1500 secs`). A currency code keeps
+  the amount in a query (`before the 2000 sek limit`). Three codes also
+  have common readings as words or initials. The year keeps its bound
+  in `since the 2020 TOP 10 list`, `after the 2021 STD report` and
+  `after the 2020 SIT exam`. A price noun on the same line makes these
+  codes currencies too (`before the 2000 TOP limit`, `after the 1500 SIT
+  fee`). An event keeps its year (`before the 2012 summit`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.

@@ -28,6 +28,26 @@ pub(super) fn b_half(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
     fraction(Dec::ONE.checked_div(Dec::from_i64(2))?, SPELLED)
 }
 
+/// In "$40 ½ centimeter" the integer belongs to the price. Leave
+/// both the price and the separate fractional measurement intact.
+pub(super) fn b_mixed_digits(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::en::unit::{ENGLISH_UNITS, closes_price, measurement_follows};
+    let price = |i: usize| {
+        ENGLISH_UNITS.money_sign(ctx, i) && !closes_price(ctx, i)
+            || (i > 0
+                && ctx.is_punct(i - 1, '$')
+                && turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(i - 1).start as usize..]).is_some())
+    };
+    if ctx.before().is_some_and(price)
+        && ctx.joins_previous(ctx.start)
+        && !ctx.lexeme(ctx.start + 1).glued
+        && measurement_follows(ctx)
+    {
+        return None;
+    }
+    b_mixed(v, ctx)
+}
+
 pub(in crate::lang) fn b_mixed(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let (w, f) = (num(&v[0]), num(&v[1]));
     fraction(w.value.checked_add(f.value)?, w.flags | f.flags)
@@ -165,12 +185,21 @@ pub(in crate::lang) fn b_point(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 // Exponents.
 
-pub(in crate::lang) fn b_plus(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    Some(Value::Term { value: 1, flags: 0 })
+// Only an exponent consumes SIGN, always followed by a glued numeral.
+// Seed its last sign there and prepend the others as the chart fills
+// from right to left. Each position then starts at most one SIGN.
+// Extending every prefix instead stored every substring of a dash run.
+fn final_sign(c: &Ctx<'_>, value: i64) -> Option<Value> {
+    let next = c.lexeme(c.after()?);
+    (next.glued && next.kind == Kind::Numeral).then_some(Value::Term { value, flags: 0 })
 }
 
-pub(in crate::lang) fn b_minus(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    Some(Value::Term { value: -1, flags: 0 })
+pub(in crate::lang) fn b_plus(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    final_sign(c, 1)
+}
+
+pub(in crate::lang) fn b_minus(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    final_sign(c, -1)
 }
 
 pub(in crate::lang) fn b_sign_plus(v: &[Value], _: &Ctx<'_>) -> Option<Value> {

@@ -269,6 +269,43 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Open `index.html` in the unzipped manual to read the lessons and
+  replay recorded answers offline. Build the same folder with
+  `turbo-manual export --recorded out --base ./` (#4416).
+
+- `turbo-manual record --text` records Views and offsets,
+  Normalization, two paragraphs with subwords and four stem searches
+  for offline readers (#4416).
+
+- `turbo-manual record --values` adds the ledger and calendar to the
+  offline exercises in the static manual (#4416).
+
+- `turbo-manual record --money` saves the six currency exercises.
+  `export --recorded` includes them alongside the nine CPU embedding
+  exercises in the offline book (#4416).
+
+- `turbo-manual record --embeddings` saves 9 Potion responses from
+  the CPU. With `export --recorded-embeddings`, readers can replay those
+  calls in the static manual without a running model server (#5167).
+
+- `turbo-kserve --learn` starts the local lesson workbench, serves
+  Potion on the CPU and keeps the catalog, vocabularies and training
+  runs in a private temporary folder (#5164).
+
+- `turbo-kserve` serves GLiNER and GLiNER2 packages with the encoder on
+  an Intel NPU (`device=npu`, or `device=select` when no accelerator
+  ranked before it loads the package). `turbo-bundle npu-encoder` adds the
+  encoder's OpenVINO IR to a package, after checking the export's measured
+  error and that it holds the package's own weights. A GLiREL package is
+  refused there (#5237, docs/gliner.md).
+
+- A bundle may hold the same OpenVINO IR at several frames, and a run
+  takes the shortest one its rows fit. `turbo-bundle npu-encoder` adds one
+  length a run. On an Arrow Lake NPU a served GLiNER call over 74 words
+  takes 31 ms and not 55, one over 8 words 15 ms and not 47, and GLiNER2
+  relations over short texts 28 ms and not 90 (#2922, docs/bundle.md,
+  docs/gliner.md).
+
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
   `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
@@ -1049,6 +1086,278 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's lesson on centroids (`manual/vectors/centroids.md`), the
+  first with figures that move. `run centroids` averages labelled
+  example sentences into one centroid per label and labels new
+  sentences by the nearest, with a softmax temperature and a threshold
+  below which a sentence gets no label. `run kmeans` groups sentences
+  into clusters with the trainer's own arithmetic, plays any seed and
+  compares the seeds 1 to 50. `figure centroid-circle` shows why an
+  average is shorter than its vectors. Both run blocks play frame by
+  frame on a globe the reader turns, with every number in a table under
+  it, and each is a Rust program
+  (`manual/examples/centroids.rs`, `manual/examples/kmeans.rs`). A
+  figure that answers the reader's own Run press now opens playing;
+  with `prefers-reduced-motion` it still opens on the finished picture.
+  A run block with more than eight lines has Run above its boxes, and
+  the page scrolls to an answer drawn below the screen. The manual's
+  check no longer reports a link to a lesson that has a problem of its
+  own as leading nowhere.
+  The lesson's block in other languages runs on
+  potion-multilingual-128M, so the browser run now makes that bundle
+  too and holds every number the lesson states to the two models
+  (docs/manual.md, A figure that moves) (#4423).
+- The manual's lesson on embeddings and similarity
+  (`manual/vectors/embeddings-and-similarity.md`). `run nearest` ranks
+  sentences by their cosine to a query and plays it on a globe with the
+  query at the top: each sentence lands at its own angle from it, among
+  circles of equal cosine. `run cosine` adds one cosine up from its
+  products, as two strips of bars with the product in every dimension
+  and the total growing across them, in eight
+  parts and then largest first. Each is a Rust program
+  (`manual/examples/nearest.rs`, `manual/examples/cosine.rs`), and the
+  browser run holds every number the lesson states to potion-base-8M
+  and potion-multilingual-128M (#4422).
+- The manual's lesson on quantization
+  (`manual/vectors/quantization.md`). `run recall` searches *Alice's
+  Adventures in Wonderland* four times, by float32 vectors, by int8
+  codes, by bits, and by bits with the first results compared again by
+  float32, and counts how many of the ten sentences that float32 finds
+  the smaller vectors still find. The index is drawn as a cat of
+  squares, each 1,024 bytes, that keeps its head as int8 and its grin
+  as binary. `run quantize` follows one number of a vector to its int8
+  code and back on a ruler with its range, and shows all 256 as strips.
+  Both ask `ModelInfer` for `vectors`, `vectors_int8` and
+  `vectors_ubinary` together, from one run of the model. Each is a Rust
+  program (`manual/examples/recall.rs`, `manual/examples/quantize.rs`),
+  held to the server's rules for the codes and the bits, and the browser
+  run holds every number the lesson states to the model (#4434).
+- The manual's lesson on document structure
+  (`manual/structure/blocks-and-tables.md`). `run blocks` sends a page
+  of Markdown to the step `turbo-structure:blocks` and plays how the
+  page comes apart into its sections, tables, rows, lists and items,
+  each as a card in front of the block it is in, and in the end what one
+  line is part of. The reader rotates the page, and may put a page of
+  their own in its box. `run context` reads the blocks
+  back out of the saved graph with `InspectDocumentWindow` and ranks the
+  page's passages against a question twice, each by itself and each with
+  its headings, items and column names in front. Each is a Rust program
+  (`manual/examples/blocks.rs`, `manual/examples/context.rs`), and the
+  browser run holds every number the lesson states. The workbench has a
+  fifth sample text, the Markdown page `around_the_world.md`, and its
+  build takes `.md` files as well as `.txt` ones (#4431).
+- The manual's lesson on stemming, lemmas and stopwords
+  (`manual/text/stems-lemmas-stopwords.md`). `run stems` sends a text
+  and a search to `AnalyzeQuery` and plays how the words get to the
+  cards of an index: the stopwords go pale, the endings of the other
+  words fall off, the words with the same stem come together on one
+  card, and the search finds its card the same way. It takes the ten
+  languages that the server has both a stemmer and a list of stopwords
+  for, and the lesson runs it in English, French and Finnish.
+  `run lemmas` draws a line from each word of a text to the stem that
+  rules make of it and to the lemma that a model reads in its sentence.
+  Each is a Rust program (`manual/examples/stems.rs`,
+  `manual/examples/lemmas.rs`), and the browser run and the Rust tests
+  hold the numbers the lesson states, except the two times in its
+  table. The model of `run lemmas` has a licence to agree to, so its
+  numbers are tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4421).
+- The manual's lesson on dependency parsing
+  (`manual/syntax/dependency-parsing.md`). `run parse` sends a text to
+  `AnalyzeDocumentProgressive` with the steps that end in
+  `turbo-tagger:dependencies` and plays how the arcs from each head to
+  its dependent come in and the sentence is lifted by its root into a
+  tree, with a box round its subject and one round its object, or round
+  the passive subject and the agent.
+  `run triples` makes a table of who did what from the trees of a story:
+  the verbs with a subject and an object of their own, the ones that
+  share the subject of another verb, and the passive ones, whose two
+  phrases change places. Each is a Rust program
+  (`manual/examples/parse.rs`, `manual/examples/triples.rs`), and the
+  second finds its rows with the library's `DependencyMatcher`. The
+  parser has a licence to agree to, so what the lesson says of it is
+  tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4426).
+- The manual's lesson on the currency of a bare `$`
+  (`manual/values/currencies.md`). `run money` sends a text to
+  `AnalyzeDocumentProgressive` with `turbo-numeric:money`,
+  `turbo-numeric:document-money` or `turbo-numeric:converted-money` and
+  shows the currency of each amount of money in it, by the sign alone,
+  with the evidence of the text and of a home country, and converted at
+  the rate of the text's date. The picture sends the names in the text
+  to the coin of their country and the currency back to the amounts, and
+  an amount that stays undecided never looks like US dollars and says
+  why it is undecided. It is a Rust program too
+  (`manual/examples/money.rs`). The lesson reads a Wikinews report under
+  CC BY 2.5, which is a new sample text (`flood_levy.txt`), and comes
+  with a small file of exchange rates (`examples/manual/ecb-rates.csv`)
+  (#5091).
+- The manual's lesson on PII (`manual/privacy/pii.md`). `run checks`
+  sends a text to `AnalyzeDocumentProgressive` with `turbo-pii:pii` and
+  plays the sum behind the check digit of each card number, IBAN and
+  Spanish DNI in it on a dial. `run pii` marks what the server finds in
+  a text by how it knows it, adds the points of each kind up to the risk
+  score, and with a `mask` replaces what it found with stars or
+  placeholders and scores the new text. Each is a Rust program
+  (`manual/examples/checks.rs`, `manual/examples/pii.rs`). The tests hold
+  the lesson's numbers to the detector and to the table of its
+  evaluation in `docs/pii.md` (#4438).
+- The manual's lesson on precision tiers and GPU acceleration
+  (`manual/devices/precision-and-devices.md`). `run tiers` sends two
+  sentences to several served names of one model, which compute in
+  different types or on different devices, and shows on pocket watches
+  the angle between each copy's vector and the first one's, beside the
+  angle between the two sentences. `run trips` sends one sentence to each
+  name in 20 rounds, draws every round trip, and says whether a tossed
+  coin could have won as many rounds. Both work with any model that is
+  served under two names or more, and give the time of their calls
+  together with how many there were; the part of the lesson that needs a
+  GPU is off with the reason on a server without one. Each is a Rust
+  program (`manual/examples/tiers.rs`, `manual/examples/trips.rs`)
+  (#4429).
+- Git ignores `bundles/`, `upstream/` and `zoo/` in the repository's
+  root, the folders that the manual's commands make there. `turbo-bench`
+  refuses to measure in a checkout with files that git doesn't know, and
+  so refused one in which a reader had followed the first lesson (#4429).
+- The manual's lesson on chunking as an exact optimization
+  (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
+  `AnalyzeDocumentProgressive` and draws each sentence as a block as
+  wide as its tokens, the cost of every boundary between two sentences,
+  and two ways to split the text with what each costs: greedy chunking
+  and the server's own chunks. A slider moves the budget and the page
+  works both out again; a button asks the server for its chunks at that
+  budget. `run solve` plays how the chunks with the lowest total are
+  found by dynamic programming: a table of the lowest cost of splitting
+  the text from each sentence on, filled from the last sentence back and
+  read from the front. The page's calculation
+  (`demo/web/src/viz/cuts.ts`) and the library's optimizer are held to
+  one table of texts and costs
+  (`analysis/chunker/tests/cuts_golden.rs`). Each block is a Rust
+  program (`manual/examples/cuts.rs`, `manual/examples/solve.rs`), and
+  the browser run holds every number the lesson states to
+  potion-base-8M. A run block may now call a method that streams its
+  answer: it reads the stream to its end and draws the final message
+  (docs/manual.md, A run recipe). A block whose box shows more than
+  six rows of text has Run above it, and a long line counts as the
+  rows it wraps to, and on a narrow page a box grows to the text it
+  holds, up to twelve rows. A table under a figure is one Tab stop,
+  and the arrow keys on it walk its rows. The row walked to stays lit
+  when that scrolls the page under a mouse nobody moved
+  (`demo/web/src/learn/rowwalk.ts`) (#4424).
+- The manual's lesson on views and offsets
+  (`manual/start/views-and-offsets.md`). `run views` sends a text with
+  soft hyphens, no-break spaces, a ligature and full-width digits to
+  `AnalyzeDocumentProgressive` and shows it above the view the server
+  read, with every place the two differ marked by its kind, each word
+  joined to its place in the text as sent, and a card that shows one
+  word byte by byte in both. `run offsets` draws a text one character
+  to a cell with a row of UTF-8 bytes, a row of UTF-16 units and a row
+  of code points, and a cursor whose three counters run apart. Neither
+  needs a model. Each is a Rust program (`manual/examples/views.rs`,
+  `manual/examples/offsets.rs`), and the browser run holds every
+  number the lesson states (#4419).
+- The manual's lesson on tokens, sentences and subwords
+  (`manual/text/tokens-sentences-subwords.md`). `run tokens` splits one
+  text three ways in one call, into sentences, into words and into the
+  subwords a model reads, and draws them as three rows under the text,
+  each drawn in from left to right, with one word's subwords and their
+  ids close up. A second block splits two Japanese sentences with the
+  tokenizer of potion-multilingual-128M and then with that of
+  potion-base-8M, whose subwords cover all but seven of the words. It is a Rust program
+  (`manual/examples/tokens.rs`), held to the library's own sentence
+  detector, word tokenizer and subword tokenizer, and the browser run
+  holds every number the lesson states to the two models (#4420).
+- The manual's lesson on streaming analysis
+  (`manual/document/streaming.md`). `run stream` sends a whole
+  sample book to `AnalyzeDocumentProgressive` and draws every event of
+  the stream on a time axis the moment it arrives in the browser: the
+  plan, one event for each step, the finished document and the receipt.
+  A second block cancels the call after four events and a third gives
+  the call a deadline, and the reader can press Stop. It is a Rust program
+  (`manual/examples/stream.rs`). A run recipe may now load what its
+  request is made of (`ready`) and may draw its call while it runs
+  (`watch`) (docs/manual.md, A run recipe). While such a call runs the
+  page keeps the block's Stop button on the screen. The text on
+  deadlines in docs/grpc.md has a heading of its own, so the lesson
+  can link to it. The sample texts are
+  loaded by one module that the Analyze tab and the lessons share
+  (`demo/web/src/samples.ts`). A frame of any figure that plays now
+  stays as long as its sentence takes to read, counting the words the
+  sentence before it did not have (`readingTimes` in
+  `demo/web/src/learn/clock.ts`) (#4428).
+- The manual's lesson on text normalization
+  (`manual/text/normalization.md`). `run normalize` sends a telegram
+  and the queries of a search through the same normalization steps, and
+  plays the text from step to step, one character to a cell: what each
+  step edits, which queries it makes the search find, and where each of
+  them is in the text as it was sent. The reader changes the steps and
+  their order, or leaves the queries as typed. `run pairs` sends pairs
+  of words through a list of steps and shows after which one the two are
+  the same bytes, if ever. Neither needs a model. Each is a Rust program
+  (`manual/examples/normalize.rs`, `manual/examples/pairs.rs`), and the
+  browser run holds every number the lesson states. A block that reads
+  the escapes in its text now sends the text just as it stands in its
+  box, with the spaces at the ends of its lines and its blank lines
+  (docs/manual.md, A run recipe) (#4430).
+- The manual's lesson on numbers, dates, money and quantities
+  (`manual/values/numbers-dates-money.md`). `run values` sends a notice
+  of four lines through the six steps that find values and draws the
+  notice beside a ledger: every number, amount of money, quantity, date
+  and time the server found, each beside its value, with the day a
+  phrase such as `in 80 days` falls on worked out from the notice's own
+  date. `run filters` sends a search query and a day to `AnalyzeQuery`
+  and draws the filters it made on the query's words, and the days of
+  a filter on time counted on a calendar from that day. Each is a Rust
+  program (`manual/examples/values.rs`, `manual/examples/filters.rs`).
+  Neither block needs a model, so the browser run holds every number
+  the lesson states on every run. A run block may now have a box of
+  one line, such as a query or a date, which may be marked as one a
+  run may leave empty, and Enter in it runs the block
+  (docs/manual.md, A run recipe) (#4432).
+- The manual's lesson on the document graph
+  (`manual/graph/document-graph.md`). `run graph` sends six paragraphs
+  through the profile `default-v1` and draws the nine layers of the
+  answer, one lane a layer under one ruler of bytes, so that pointing
+  at a place name reads its tokens, its sentence, its chunk and the
+  chunk's vector; it keeps the graph's bytes for the two blocks
+  after it and offers them as a file. `run roundtrip` sends those bytes
+  to `RoundTripDocumentGraph`, with one bit flipped when the reader
+  asks, and draws the bytes sent beside the bytes that came back, or
+  the server's refusal. `run export` sends them to `FormatDocument` and
+  shows the file the server made in one of seven formats. Each is a
+  Rust program (`manual/examples/graph.rs`,
+  `manual/examples/roundtrip.rs`, `manual/examples/export.rs`); the
+  first writes the graph to a file and the other two read it. A block
+  may now keep what it received for a later block of the same page
+  (docs/manual.md, A block that saves for a later block) (#4427).
+- The manual's figures work under a finger. In every lesson a tap on a
+  mark of a picture or on a row of a table reads what pointing at it
+  with a mouse reads, and the reading stays when the finger lifts
+  (`demo/web/src/learn/pointing.ts`, `demo/web/src/learn/rowwalk.ts`).
+  While a figure's reading line is out of the window, its words are
+  shown at the window's edge (`demo/web/src/learn/readbar.ts`). The
+  browser run holds both for every lesson that `manual/SUMMARY.md`
+  lists (docs/manual.md, The rules every block keeps) (#4412).
+- The manual's lesson on loading models
+  (`manual/start/loading-models.md`), the second of "Getting started".
+  `run models` marks the places, dates and amounts of money that the
+  server finds in a sample with no model, and draws a card for each of
+  four models of the catalog: embeddings, part of speech, dependencies
+  and lemmas. A card says what the model does, its size, its licence
+  and what it asks, and has one button, which installs the model, loads
+  it and tries it on the sample. The files have a bar each, which fills
+  when the file has arrived and gets a tick when the server has checked
+  it. A model whose terms need an agreement opens them first: the
+  licence in plain words, its text in a box that scrolls, and the
+  button that records the agreement. The page sends only calls the
+  server was started to forward and lists each one in a table. On a
+  server without a catalog, without `--zoo` or without the forwarded
+  calls it says what is missing and switches the buttons off. The
+  lesson explains the three kinds of terms in plain words and gives the
+  command that starts a server with a catalog. Its Rust program
+  (`manual/examples/models.rs`) runs the same sample and changes
+  nothing. `run models` is the first run block that changes the server
+  (docs/manual.md, A block that changes the server).
 - `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
   captured from analyzed documents, with PII left out unless a permission
   reference allows its kind, and SKOS ontology revisions with concept
@@ -1077,9 +1386,86 @@ In what a release holds:
   enum name this fourth use. The configuration hash of the `eu-identity` and
   `all-structured` packs changes, and a caller's own kind with one of these
   names has to be renamed (#5075).
+- `turbo_geo::find_countries` finds the names of countries, of their
+  first-level regions and of their people in running text (`Australia`,
+  `Queensland`, `Australian`), and not in `Bank of England`, `French fries`
+  or `Peru, Indiana`, nor in the name of a Peter Cuban (#5091). `Turkey`, `Chad`
+  and other names that are words or people need a sign of the country around
+  them. Each has a score measured on LitBank, MASC and WNUT 2017. The regions
+  are mostly in the language of their country (`Bayern`), with ten English
+  names (`Bavaria`, `Tuscany`).
+- `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
+  country or a region, `nationality` for the word of a people. With `after` it
+  writes one layer of them and of another step's entities (#5091).
+- `GeocodeAnnotator`, `GeoEntityLinker` and `DocumentRegionAnnotator` have
+  `with_min_score`, which leaves out the location entities a name finder
+  doubts and refuses a score outside 0 to 1.
+  `DocumentRegionAnnotator::with_country_names` counts country names
+  before cities of the same name, and nationality words at 0.70, and
+  `GeocodeAnnotator::with_country_names` gives the name of a country or region
+  no coordinates in another country (`Florida` in Uruguay). Without these
+  calls the steps and their hashes are as before (#5091).
+- `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
+  the names in a document to its country and its money (docs/money.md)
+  (#5091). `DocumentCountryAnnotator` writes, beside the vote of
+  `DocumentRegionAnnotator`, how many names spoke for each country, in how many
+  sentences, how many doubtful ones it has beside them, the country of the
+  dateline, whether the
+  text has the credit of an international news agency, and whether its dateline is
+  one for readers abroad (`PERTH, Australia -`), as `turbo:country-evidence`.
+- `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
+  and says how (`turbo:money-sources`) (#5091): by the amount, by the home
+  country the caller gives, or by the other amounts of the document (`A$50,000`
+  once and `$20,000` behind it) when the text names the country of that
+  currency in two sentences and shows no sign of another country with that sign.
+  `US$` says nothing of a bare `$`, and a text with the credit of Reuters, AP,
+  AFP, Bloomberg or Dow Jones, or with a dateline for readers abroad, decides
+  none. Each amount that stays undecided has the reason (`Undecided`). The
+  dateline and the countries that a text names are
+  guesses, used only when the caller asks. None of them changes how the digits
+  are read. `turbo_numeric::sentence` has a few rules for where a sentence ends,
+  for the steps of the country and the money. It is not the sentence step of the
+  pipeline, and it misses 6 ends in 100.
+- `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
+  publication the caller gives, or that of the document, and keeps the rate
+  and its date (`turbo:money-rates`). It leaves out an amount whose currency is
+  a guess or the default, unless the caller asks for it. Each amount that is
+  not converted is counted, by the reason (#5091). A document graph with
+  `turbo:country-evidence`, `turbo:money-sources` or `turbo:money-rates` that an
+  unreleased build of this feature wrote is not read: these layers have more
+  fields now. Send its text again.
+- The server runs these steps for a document (#5091, #5083):
+  `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
+  `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
+  request names the last one it wants. A conversion reads the amounts of
+  `turbo-numeric:document-money` also when the request lists
+  `turbo-numeric:money`. `AnalyzePipelineRequest.money_currency`
+  has the home country of the document and the weakest evidence that decides
+  a currency, and `money_conversion` the target currency, the date of
+  publication, the date for an undated document, and the evidence an amount
+  needs to be converted.
+- The typed result has `EntityAnnotation.country_code`, `RegionVote.winner`,
+  `mentions` and `words`, `CountryEvidenceAnnotation`, what decided the
+  currency of an amount in `MoneyAnnotation`, the rate of a converted one, and
+  `MoneyRatesAnnotation` (#5091).
+- `--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`) gives the server the
+  history of the European Central Bank's reference rates. Without it the
+  conversion fails with the layer error `LAYER_ERROR_KIND_UNCONFIGURED`, and
+  the other steps run (#5091).
+- `turbo_geo::is_country_code` says whether ISO 3166-1 assigns a code to a
+  country (#5091).
+- The search projection has no nationality word of the country step, as the
+  merged entities have none (#5091).
+- `ConsensusEntityMerger::without_type` leaves one type of an input out of the
+  merged entities, and `turbo_analysis_layers::least_type_score` gives the
+  least score of an entity in a typed result (#5091).
 
 ### Changed
 
+- GLiNER's span heads on the CPU take the labels through `out_project`'s
+  last layer once a window, not every span: the spans of a full window
+  are scored about 2.5 times as fast on four threads, on every backend
+  whose heads run on the host (#2922).
 - `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
   `/readyz` now also tell when a loaded model cannot run. After a call
   whose forward pass failed or never started, the server makes a short pass
@@ -1092,6 +1478,9 @@ In what a release holds:
   that is down) (#5022). In `turbo-analysis-embed`,
   `SessionRuns::with_admitted_run` gives its closure a second argument,
   which the closure tells how its forward pass ended.
+- When GLiNER's encoder runs on a device and its heads on the host, the
+  heads read one window while the device encodes the next. On an Arrow
+  Lake NPU a served call over two windows takes 104 ms and not 124 (#2922).
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
@@ -1702,6 +2091,12 @@ In what a release holds:
   set `NEOReadDebugKeys` to anything but `1` keeps it, and neither
   variable is written. turbo.h says the first `turbo_runtime_create` may
   write the environment and how to opt out (#2023).
+- levelzero: with the `levelzero-onednn` feature on Linux, opening oneDNN
+  for the first session no longer closes a file or a connection of
+  another thread. Intel's driver closes one descriptor twice when SYCL
+  starts it; the backend now has the driver do that part first, with its
+  closes held back and made once each (docs/levelzero.md, oneDNN for the
+  linear layers) (#5232).
 - The cpu backend's embed cells set field 9's bit (`layers`) in
   `turbo_capability.options_honored`, which reads `0b1_1111_1111` there,
   and a layer count of 0 or over an encoder's layers is
@@ -1748,6 +2143,9 @@ In what a release holds:
   from a path with no acceptance on record. A head whose `license_class`
   needs acceptance and that names no such licence is refused by name
   (docs/grpc-analysis.md, #4478).
+- The workbench says that the server is busy when a call finds every
+  session of a model in use (`UNAVAILABLE`, `TURBO_E_BUSY`). It said that
+  the server was not reachable (#4412).
 
 ### Breaking
 

@@ -108,8 +108,24 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// as `-$5`, `-3 million euros` and `-5 kg`. Find-times went from 1365 to 1372
 /// when a timestamp took a lowercase `t` (#3985): each repeat reads the two
 /// timestamps of `iso-timestamp-lowercase.txt` where it read one clock range.
+/// Parsing now builds 36 fewer exponent sign nodes per repeat in both
+/// grammars (#5122). A sign run only needs the suffixes glued to a numeral.
+/// That change did not affect other nodes or the selected mentions.
+/// The four A$ prices per repeat add 17 en-units nodes for regional
+/// signs, currencies, amounts and multipliers (#5125). The range
+/// guard removes two false hundredths nodes per repeat. In
+/// `$10 10-20` and `$60 and 10-20 dollars` the selected prices now
+/// end at $10 and $60. The 10 that opens each range is no longer
+/// counted as cents. The percent guard removes one more per repeat:
+/// the $50 at the end of near-multi-character-symbols.txt took
+/// the 5 from near-percent.txt as cents (46725 - 3 * 7 = 46704).
+/// Keeping money in its paragraph adds one mention per repeat.
+/// The end of notation-eu-decimal-comma.txt and the start of
+/// notation-eu.txt yield `1.250,5 CHF` and `1.234,56 EUR` separately
+/// where `CHF` used to take the next paragraph's number (11249 + 7).
+/// The chart still contains the same nodes.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46858, 1372];
+const GRAMMAR_UNITS: [u64; 5] = [11256, 31283, 32459, 46704, 1372];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

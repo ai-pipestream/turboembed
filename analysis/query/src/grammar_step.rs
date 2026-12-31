@@ -12,6 +12,10 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 
 use crate::lang_model::normalize_language_code;
 
+mod prices;
+pub(crate) use prices::{before_measure, space_grouped_price};
+use prices::{separate_tails, with_folded_dollars};
+
 /// The unit grammars a profile can run, each with one parser pool shared
 /// by its steps and their skip checks.
 static GRAMMARS: [LazyLock<GrammarAnnotator>; 5] = [
@@ -185,19 +189,72 @@ fn ambiguous_storage(surface: &str) -> bool {
     )
 }
 
+pub(crate) fn price_separator(c: char) -> Option<char> {
+    match c {
+        '\'' | '’' | '\u{66c}' | '，' => Some(','),
+        '\u{66b}' | '．' => Some('.'),
+        _ => None,
+    }
+}
+
+pub(crate) fn digit(c: char) -> bool {
+    turbo_unicode::java::digit(c).is_some()
+}
+
+fn grouping_space(c: char) -> bool {
+    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
+}
+
+pub(crate) fn space_group(c: char, tail: &str) -> bool {
+    grouping_space(c) && tail.chars().take(4).take_while(|&c| digit(c)).count() == 3
+}
+
 /// The query with each decimal digit outside ASCII written as its ASCII
 /// twin (`３ kg` with a fullwidth three, `٣ kg` with an Arabic-Indic one),
 /// and for every byte of that text, and for its end, the byte of the
 /// query it stands for. The grammar's lexer reads ASCII digits only.
-/// `None` when the query has no such digit.
-fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
+/// Also fold Swiss and Arabic separators between digits in a dollar
+/// price so that a word such as "minus" applies to the full amount.
+pub(crate) fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
     let twin = |c: char| if c.is_ascii() { None } else { turbo_unicode::java::digit(c) };
-    if text.is_ascii() || !text.chars().any(|c| twin(c).is_some()) {
+    let dollars = text.contains('$');
+    if !text.chars().any(|c| twin(c).is_some() || dollars && price_separator(c).is_some()) {
         return None;
     }
     let mut folded = String::with_capacity(text.len());
     let mut origin = Vec::with_capacity(text.len() + 1);
-    for (at, c) in text.char_indices() {
+    let mut price = usize::MAX;
+    let mut grouped = false;
+    let mut spaced = false;
+    for (at, mut c) in text.char_indices() {
+        if c == '$' {
+            grouped = false;
+            spaced = false;
+            price = at + turbo_numeric::money::dollar_prefix(&text[at..]).map_or(1, |m| m.0);
+            if let Some(space) = text[price..].chars().next().filter(|c| c.is_whitespace()) {
+                price += space.len_utf8();
+            }
+        } else if at == price {
+            let next = at + c.len_utf8();
+            if digit(c) {
+                price = next;
+            } else if text[next..].starts_with(digit) && text[..at].ends_with(digit) {
+                // A second grouping style cannot become a decimal comma
+                // after a space group, as in 1 200'34.
+                spaced |= space_group(c, &text[next..]);
+                if let Some(mark) = price_separator(c).filter(|&mark| !spaced || mark != ',') {
+                    grouped |= mark == ',';
+                    c = mark;
+                } else if grouped && c == ',' {
+                    // The numeric scanner accepts either decimal mark
+                    // after Swiss grouping, as in 1'234,56.
+                    c = '.';
+                }
+                if matches!(c, ',' | '.') || space_group(c, &text[next..]) {
+                    price = next;
+                }
+            }
+        }
         let c = twin(c).map_or(c, |digit| char::from(b'0' + digit));
         origin.extend(std::iter::repeat_n(at as u32, c.len_utf8()));
         folded.push(c);
@@ -219,6 +276,170 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
         };
     }
     placed
+}
+
+/// The digits on either side of a decimal or grouping mark belong
+/// to one numeral. Dollars and cents can each use their own script.
+fn mixed_numeral(text: &str) -> bool {
+    let mut zero = None;
+    for (at, c) in text.char_indices() {
+        if let Some(digit) = turbo_unicode::java::digit(c) {
+            let block = c as u32 - u32::from(digit);
+            if *zero.get_or_insert(block) != block {
+                return true;
+            }
+        } else if c.is_whitespace() {
+            // A group of three continues the numeral. In "$40 50 cents"
+            // the shorter count begins a separate numeral.
+            if text[at + c.len_utf8()..].chars().take(4).take_while(|c| digit(*c)).count() != 3 {
+                zero = None;
+            }
+        } else if !matches!(c, ',' | '.' | 'e' | 'E' | '+' | '-') && price_separator(c).is_none() {
+            zero = None;
+        }
+    }
+    false
+}
+
+/// Validate a Swiss or Arabic separator on the original numeral.
+/// Turning an apostrophe into a comma must not turn 1'23 into 1.23.
+fn invalid_group(src: &str, span: Span) -> bool {
+    use turbo_analysis_layers::NumberNotation;
+    let Some((_, amount)) = src[span.range()].split_once('$') else { return false };
+    let Some(index) = amount.find(digit) else { return false };
+    let at = span.end as usize - amount.len() + index;
+    let text = &src[at..];
+    let mut end = 0;
+    let mut special = false;
+    for (i, c) in text.char_indices() {
+        let next = i + c.len_utf8();
+        if !digit(c) {
+            let grouping_space = matches!(c, '\u{a0}' | '\u{2009}' | '\u{202f}');
+            let separator = grouping_space || price_separator(c).is_some();
+            if (!matches!(c, ',' | '.') && !separator) || !text[next..].starts_with(digit) {
+                break;
+            }
+            special |= separator;
+        }
+        end = next;
+    }
+    // Even ordinary punctuation can leave a truncated grammar match
+    // (for example, a price of one in "minus $A1.2.3").
+    if at + end > span.end as usize {
+        return true;
+    }
+    special
+        && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().all(|&style| {
+            turbo_numeric::scan::parse(&text[..end], 0, false, style, &mut String::new())
+                .is_none_or(|n| n.numeral_end != end)
+        })
+}
+
+/// "and" before the cents is optional. A longer word like
+/// "centimeters" belongs to another amount.
+fn mixed_minor(tail: &str) -> bool {
+    let word = |s: &str, prefix: &str| {
+        s.get(..prefix.len()).is_some_and(|w| w.eq_ignore_ascii_case(prefix))
+            && turbo_numeric::scan::boundary_after(s, prefix.len())
+    };
+    let mut rest = tail.trim_start();
+    if word(rest, "and") {
+        rest = rest[3..].trim_start();
+    }
+    let mut after = rest.trim_start_matches(digit);
+    if after.len() < rest.len()
+        && let Some(frac) = after.strip_prefix(['.', ',', '．', '\u{66b}'])
+        && frac.starts_with(digit)
+    {
+        after = frac.trim_start_matches(digit);
+    }
+    let unit = after.trim_start();
+    (word(unit, "cent") || word(unit, "cents")) && mixed_numeral(&rest[..rest.len() - after.len()])
+}
+
+/// The cursor may have stopped before a malformed continuation that
+/// the grammar rejected. Never offer the remaining unsigned fragment.
+pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
+    let raw = &src[span.range()];
+    if invalid_group(src, span) || prices::ambiguous_suffix(src, span) {
+        return true;
+    }
+    if !raw.contains('$') || !raw.ends_with(digit) {
+        return false;
+    }
+    let tail = &src[span.end as usize..];
+    let Some(mark) = tail.chars().next() else { return false };
+    if mark.is_whitespace() {
+        // Only an integer can continue into more groups or take cents.
+        // In $40.50 200 pages, 200 is a separate count.
+        let Some((_, number)) = raw.split_once('$') else { return false };
+        let Some(start) = number.find(digit) else { return false };
+        let mut end = span.end as usize;
+        let lead = &number[start..];
+        // The cursor may already have consumed some groups, stopping
+        // at the first ordinary space after a thin or nonbreaking space.
+        if !lead.chars().all(|c| digit(c) || grouping_space(c)) {
+            use turbo_analysis_layers::NumberNotation;
+            return mixed_minor(tail)
+                && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().any(|&style| {
+                    // 40.00 can take cents just as 40 can.
+                    let mut digits = String::new();
+                    turbo_numeric::scan::parse(lead, 0, false, style, &mut digits).is_some_and(|n| {
+                        n.numeral_end == lead.len() && digits.bytes().rev().take(n.scale as usize).all(|b| b == b'0')
+                    })
+                });
+        }
+        if lead.chars().take_while(|&c| digit(c)).count() <= 3 {
+            // Keep every space group, including a fraction attached to
+            // the last. The scanner can end at the very first space.
+            while let Some(space) = src[end..].chars().next() {
+                let group = &src[end + space.len_utf8()..];
+                // An independent measurement can use a different digit
+                // block from the price. Validate each numeral separately.
+                if !space_group(space, group) || (space == ' ' && prices::measurement_group(&src[..end], group)) {
+                    break;
+                }
+                end = src.len() - group.trim_start_matches(digit).len();
+            }
+            if end > span.end as usize {
+                if let Some(frac) = src[end..].strip_prefix(['.', ','])
+                    && frac.starts_with(digit)
+                {
+                    end = src.len() - frac.trim_start_matches(digit).len();
+                }
+                if let Some(power) = src[end..].strip_prefix(['e', 'E']) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    if digits.starts_with(digit) {
+                        end = src.len() - digits.trim_start_matches(digit).len();
+                    }
+                }
+                // A second decimal or exponent, or another separator after
+                // either, invalidates the whole price, not just the last group.
+                if let Some(mark) = src[end..].chars().next() {
+                    let rest = &src[end + mark.len_utf8()..];
+                    let more_digits = match mark {
+                        'e' | 'E' => rest.strip_prefix(['+', '-']).unwrap_or(rest).starts_with(digit),
+                        '.' | ',' => rest.starts_with(digit),
+                        _ => price_separator(mark).is_some() && rest.starts_with(digit),
+                    };
+                    if more_digits {
+                        return true;
+                    }
+                }
+                if mixed_numeral(&src[span.start as usize..end]) {
+                    return true;
+                }
+            }
+        }
+        return mixed_minor(&src[end..]);
+    }
+    if !matches!(mark, ',' | '.' | 'e' | 'E') && price_separator(mark).is_none() {
+        return false;
+    }
+    let digits = &tail[mark.len_utf8()..];
+    let after = digits.trim_start_matches(digit);
+    after.len() < digits.len()
+        && (price_separator(mark).is_some() || mixed_numeral(&src[span.start as usize..src.len() - after.len()]))
 }
 
 /// The oldest age a query's `age N` or `aged N` states. Past it the
@@ -294,17 +515,29 @@ impl Annotator for QueryGrammarAnnotator {
 
     fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let inner = &*GRAMMARS[self.grammar];
-        let full = crate::model::has_grammar_trigger(view.text(), tokens);
-        let (numbers, mut quantities, ordinals, money) = if full {
-            inner.annotate((view,))?
+        let separated = if self.grammar == ENGLISH { prices::separate_counts(view.text()) } else { None };
+        let full = separated.is_some() || crate::model::has_grammar_trigger(view.text(), tokens);
+        let text = separated.as_deref().unwrap_or(view.text());
+        let (numbers, mut quantities, ordinals, mut money) = if full {
+            let (numbers, mut amounts, ordinals, mut prices) = inner.annotate((view,))?;
+            if separated.is_some() {
+                (amounts, prices) = inner.find_quantities_and_money(text, view.id())?;
+            }
+            (numbers, amounts, ordinals, prices)
         } else {
-            let quantities = inner.find_quantities(view.text(), view.id())?;
+            let quantities = inner.find_quantities(text, view.id())?;
             (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
         };
+        money = separate_tails(inner, view.text(), money)?;
         // A quantity written with other decimal digits is read in the
         // query's ASCII twin and keeps its place in the query.
-        if let Some((twin, origin)) = ascii_digits(view.text()) {
-            quantities = at_origin(&inner.find_quantities(&twin, view.id())?, &origin);
+        if let Some((twin, origin)) = ascii_digits(text) {
+            let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
+            quantities = at_origin(&amounts, &origin);
+            if full && twin.contains('$') {
+                let folded = separate_tails(inner, &twin, folded)?;
+                money = with_folded_dollars(view.text(), money, &folded, &origin);
+            }
         }
         Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
     }

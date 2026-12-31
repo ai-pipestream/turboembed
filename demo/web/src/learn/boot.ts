@@ -4,9 +4,12 @@
 // the lesson's needs against the answers, says what hardware the server
 // found, and mounts each `figure.turbo-block` from the registry.
 
+import { configureTextEncoding, getTextEncoding } from "@bufbuild/protobuf/wire";
+import { spanDecoder } from "../viz/units.js";
 import { el } from "../dom.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import * as rpc from "../rpc.js";
+import { put } from "../upload.js";
 import { each, settingsOf, type Context } from "./contract.js";
 import { absentLines, deviceLines } from "./devices.js";
 import { down, loading as loadingLine, missing, type Need } from "./needs.js";
@@ -71,6 +74,12 @@ function broken(block: HTMLElement, why: string): void {
  * holds nothing of the reader's to lose.
  */
 export async function start(asks = 0): Promise<void> {
+  // The default protobuf decoder consumes a leading U+FEFF in string
+  // fields. Keep it on lesson pages, including in strict UTF-8 fields.
+  if (asks === 0) {
+    const strict = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+    configureTextEncoding({ ...getTextEncoding(), decodeUtf8: (bytes, fatal) => (fatal ? strict : spanDecoder).decode(bytes) });
+  }
   const blocks = [...document.querySelectorAll<HTMLElement>("figure.turbo-block")];
   const asked = needs();
   if (!blocks.length && !asked.length) return;
@@ -111,13 +120,15 @@ export async function start(asks = 0): Promise<void> {
     ),
   );
 
-  const context: Omit<Context, "signal"> = { clients: rpc, served, forwarded, source: { kind: "live" } };
+  const context: Omit<Context, "signal"> = { clients: rpc, put, served, forwarded, source: { kind: "live" } };
   const page: Page = { context, unmet };
   const bring = async (block: HTMLElement): Promise<void> => {
     const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
     const recipe = kind === "run" ? RUNS[name] : undefined;
     const figure = kind === "figure" ? FIGURES[name] : undefined;
     if (recipe) {
+      // What a block's choices are made of is loaded first; a block that cannot load it says why itself (`off`).
+      if (!unmet.length) await recipe.ready?.(settingsOf(block.attributes), { ...context, signal: new AbortController().signal }).catch(() => undefined);
       mount(block, recipe, page);
     } else if (figure && !silent) {
       block.querySelector(":scope > .turbo-live")?.remove();

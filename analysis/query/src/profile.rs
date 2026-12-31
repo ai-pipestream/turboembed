@@ -227,7 +227,7 @@ impl QueryProfileBuilder {
                 secondary: secondary.map(|n| (MoneyExtractor::new(n), clock(n))),
                 temporal: temporal_extractor,
             }),
-            Some(|doc| !doc.source().bytes().any(|b| b.is_ascii_digit())),
+            Some(|doc| !crate::has_decimal_digit(doc.source())),
         );
 
         // The profile language's number and unit grammar and

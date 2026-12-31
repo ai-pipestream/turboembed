@@ -170,9 +170,12 @@ fn after_before_a_word_is_no_suffix_in_a_document() {
     ] {
         check(&analyzer, &grammar, query, &[filter], None);
     }
-    for (query, surface) in
-        [("3pm or after appointments", "3pm or after"), ("2018 and after reports", "2018 and after")]
-    {
+    for (query, surface) in [
+        ("3pm or after appointments", "3pm or after"),
+        ("2018 and after reports", "2018 and after"),
+        ("on Friday and after growth", "Friday and after"),
+        ("early 2018 or after growth", "early 2018 or after"),
+    ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         assert_eq!((filter.surface.as_str(), filter.comparison), (surface, QueryComparisonOp::Gte), "{query}");
@@ -504,6 +507,46 @@ fn a_bound_or_a_range_in_front_keeps_its_point() {
         let mentions: Vec<_> =
             times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
         assert_eq!(mentions, [(surface, relation)], "{text}");
+    }
+}
+
+/// With a word after the suffix, the grammar needs to see that word
+/// before it can give the point back to the leading bound or range (#4980).
+#[test]
+fn a_trailing_word_keeps_the_leading_bound_in_both_query_apis() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
+    let day = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(day).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::builder().with_reference_date(day).build().unwrap();
+    for (prefix, surface, op, start, end, free) in [
+        ("before 3pm", "before 3pm", Lt, None, Some(54_000), ""),
+        ("before 3 p.m.", "before 3 p.m.", Lt, None, Some(54_000), ""),
+        ("not before 3pm", "not before 3pm", Gte, Some(54_000), None, ""),
+        ("< 2018", "< 2018", Lt, None, Some(local("2018-01-01T00:00")), ""),
+        ("between 2pm and 3pm", "between 2pm and 3pm", Range, Some(50_400), Some(54_000), ""),
+        ("open until noon", "until noon", Lt, None, Some(43_200), "open "),
+        ("until 2018", "until 2018", Lt, None, Some(local("2019-01-01T00:00")), ""),
+        ("since 2018", "since 2018", Gte, Some(local("2018-01-01T00:00")), None, ""),
+        ("after noon", "after noon", Gt, Some(43_200), None, ""),
+        ("2010 to 2015", "2010 to 2015", Range, Some(local("2010-01-01T00:00")), Some(local("2016-01-01T00:00")), ""),
+    ] {
+        for (join, tail) in [("and", "later"), ("or", "later"), ("and", "greater"), ("and", "after"), ("or", "after")] {
+            let text = format!("{prefix} {join} {tail} growth");
+            let plan = analyzer.analyze(&text).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{text}") };
+            assert_eq!((&text[f.span.range()], f.surface.as_str(), f.comparison), (surface, surface, op), "{text}");
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (start, end), "{text}");
+            let other = profile.analyze(&text).unwrap();
+            let [p] = other.filters.as_slice() else { panic!("{text}: {:?}", other.filters) };
+            let turbo_query::FilterKind::Temporal(v) = &p.kind else { panic!("{text}") };
+            assert_eq!((&text[p.span.range()], p.surface.as_str()), (surface, surface), "{text}");
+            assert_eq!((v.start_epoch_seconds, v.end_epoch_seconds), (start, end), "{text}");
+            // "after" is a stopword, "later" and "greater" are search terms.
+            let rest = if tail == "after" { "growth".to_owned() } else { format!("{tail} growth") };
+            assert_eq!(plan.free_text, format!("{free}{rest}"), "{text}");
+            assert_eq!(other.free_text, plan.free_text, "{text}");
+        }
     }
 }
 

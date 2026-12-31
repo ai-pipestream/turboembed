@@ -6,7 +6,7 @@ phone numbers, payment cards, IBANs, ABA routing numbers, network
 addresses, credentials, Bitcoin and Ethereum addresses, national
 identifiers, device identifiers, vehicle identification numbers, parcel
 tracking numbers, web addresses, passport numbers, US driver's licence
-and ZIP codes, and phone extensions. Each kind with a check digit or
+and ZIP codes, and phone extensions. Each kind with a check character or
 checksum is validated with it:
 
 | Type | Role |
@@ -29,7 +29,7 @@ checksum is validated with it:
 | `rewrite::RewritePolicy`, `RewriteStrategy` | Composable per-`PiiKind` rewrite dispatcher with a default fallback strategy |
 | `rewrite::PiiAuditReport` | Redacted mention counts, suppressed counts, and keyed token summaries |
 | `checksum::luhn`, `mod97`, `mod11`, `persons`, `icao9303`, `es`, `fr`, `bic`, `vin`, `parcel`, `verhoeff`, `damm`, `sha256`, `keccak`, `base58`, `bech32` | Checksum, national ID, and cryptographic validators |
-| `nemotron`, `NEMOTRON_TYPES`, `resolve_nemotron_kind`, `resolve_model_with_rules` | Mapping of all 55 `Nemotron-PII` entity types to `PiiKind` (15 built-ins, 40 custom kinds) and rule-overlap precedence |
+| `nemotron`, `NEMOTRON_TYPES`, `resolve_nemotron_kind`, `resolve_model_with_rules` | Mapping of all 55 `Nemotron-PII` entity types to `PiiKind` (16 built-ins, 39 custom kinds) and rule-overlap precedence |
 | `turbo_tagger::PiiTagger` | Neural `HEAD_TOKEN_TAGGER` (`SCHEME_BIO`) annotator writing `(Pii, PiiCandidates)` with calibrated `PiiScore` (`analysis/tagger/src/pii.rs`) |
 
 The crate depends on `turbo-analysis`, `turbo-analysis-layers`,
@@ -118,7 +118,7 @@ crossing an e-mail address. `Pii::check` holds a layer to this order.
 
 The kinds, in id order (`PiiKind::TABLE`, `PiiKind::builtin_id`), with the
 normalized form and the confidence each gets. Each row of the table has a
-stable id (1 to 46), its name and a priority; the ids are the numbers of
+stable id (1 to 54), its name and a priority; the ids are the numbers of
 the proto `PiiKindId` enum, the C `TURBO_PII_KIND_*` defines, the Java
 `TurboPiiKind` enum and the binary codec, and never change. Priority
 alone decides ordering and cluster winners; `PiiKind` has no `Ord`.
@@ -147,7 +147,8 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `mac` | lower case pairs split by `:` | format |
 | `ipv6` | RFC 5952 | format |
 | `ipv4` | dotted decimal | format |
-| `us-ssn`, `us-itin` | `ddd-dd-dddd` | format |
+| `us-ssn` | `ddd-dd-dddd` | format |
+| `us-itin` | `ddd-dd-dddd` | format |
 | `uk-nhs` | the digits | checksum (mod 11) |
 | `de-steuer-id` | the digits | checksum (ISO 7064 MOD 11,10 and the repetition rules) |
 | `es-dni` | 8 digits and uppercase control letter | checksum (mod 23) |
@@ -157,14 +158,6 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `fr-nir` | 15 characters without separators (`2A`/`2B` preserved) | checksum (mod 97 key `01..=97`) |
 | `fr-siren` | 9 digits without separators | checksum (Luhn) |
 | `fr-siret` | 14 digits without separators | checksum (Luhn or La Poste mod 5) |
-| `pl-pesel` | 11 digits | labelled checksum (weights 1, 3, 7, 9 mod 10) |
-| `se-personnummer` | 10 digits, no century; `+` before the last four when written | checksum (Luhn) |
-| `dk-cpr` | 10 digits | labelled (a birth date, no check) |
-| `no-fodselsnummer` | 11 digits | checksum (double mod 11) |
-| `fi-henkilotunnus` | 11 characters as written | checksum (mod 31) |
-| `nl-bsn` | 9 digits | labelled checksum (mod 11) |
-| `it-codice-fiscale` | 16 upper case characters, no spaces | checksum (mod 26) |
-| `cz-rodne-cislo` | 9 or 10 digits | checksum (mod 11); labelled for 9 digits, which have no check |
 | `br-cpf` | 11 digits without separators | checksum (double mod 11) |
 | `br-cnpj` | 14 characters without separators | checksum (double mod 11, numeric or compact/punctuated alphanumeric) |
 | `bic` | 8 or 11 uppercase characters after a `BIC`/`SWIFT` label | labelled (ISO 9362 + ISO 3166-1 alpha-2) |
@@ -176,12 +169,25 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `us-ein` | `dd-ddddddd` | format (assigned IRS prefix); labelled near an `EIN` label |
 | `url` | scheme and host in lower case, the rest as written | format |
 | `us-passport` | 9 characters | labelled |
-| `passport-number` | 7 to 9 characters | labelled |
 | `us-drivers-licence` | upper case, no separators | labelled |
 | `us-zip` | `ddddd` or `ddddd-dddd` | format after a state code, labelled after a ZIP label |
 | `phone-extension` | the digits | format |
 | `age` | the number, no leading zeros | format |
 | `street-address` | as written | format |
+| `date` | ISO 8601 (`YYYY-MM-DD` or `YYYY-MM`) | format |
+| `currency` | ISO 4217 code, amount and any rate unit (see [money](money.md)) | format |
+| `state` | USPS abbreviation | format |
+| `county` | spelling in the county table | format |
+| `city` | spelling in the gazetteer | format |
+| `passport-number` | 7 to 9 characters | labelled |
+| `pl-pesel` | 11 digits | labelled checksum (weights 1, 3, 7, 9 mod 10) |
+| `se-personnummer` | 10 digits, no century; `+` before the last four when written | checksum (Luhn) |
+| `dk-cpr` | 10 digits | labelled (a birth date, no check) |
+| `no-fodselsnummer` | 11 digits | checksum (double mod 11) |
+| `fi-henkilotunnus` | 11 characters as written | checksum (mod 31) |
+| `nl-bsn` | 9 digits | labelled checksum (mod 11) |
+| `it-codice-fiscale` | 16 upper case characters, no spaces | checksum (mod 26) |
+| `cz-rodne-cislo` | 9 or 10 digits | checksum (mod 11); labelled for 9 digits, which have no check |
 
 `PiiConfidence` is ordered `Format < Labelled < Checksum < LabelledChecksum`:
 `Format` (`"format"`, C ABI `TURBO_PII_CONFIDENCE_FORMAT = 1`, Java
@@ -189,10 +195,10 @@ labelled 4 everywhere; 0 is unspecified and refused.
 (`"labelled"`, `TURBO_PII_CONFIDENCE_LABELLED = 4`, `LABELLED(4)`) when a
 context label within the kind's word window names a format-only mention,
 `Checksum` (`"checksum"`, `TURBO_PII_CONFIDENCE_CHECKSUM = 2`, `CHECKSUM(2)`)
-when a check digit or checksum over the value passes without a context label,
+when a check character or checksum over the value passes without a context label,
 and `LabelledChecksum` (`"labelled-checksum"`,
 `TURBO_PII_CONFIDENCE_LABELLED_CHECKSUM = 3`, `LABELLED_CHECKSUM(3)`) when a
-context label names the kind and its check digit passes. The tier is
+context label names the kind and its checksum passes. The tier is
 never stored or set: `PiiConfidence::derive(facts)` reads it off the
 evidence, a passed `Checksum` fact and a `Label` fact being the two
 inputs of the table below, and nothing in detector policy reads the tier

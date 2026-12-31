@@ -1,0 +1,9 @@
+model none (currency rules)
+device CPU
+request-response-sha256 bdb0cf91b7e91a6e0263d6a0420b454111f0c8f9a77d2625acbde356c41e0bbb 24b9cd214d617c65df586f744db29e9e9b3f04245414ed76d2f22d5560ffb5ed 22f84889b87084866420000e39c7469b7e6802459d8f4c1fb98d9eb608a6d7be
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block money
+text The cafe on Rundle Street in Adelaide sells a flat white for $5.
+step turbo-numeric:converted-money
+target-currency USD
+home-country none

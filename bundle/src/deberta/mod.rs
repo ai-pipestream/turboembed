@@ -4,10 +4,12 @@
 mod config;
 mod core_bundle;
 mod files;
+mod npu;
 use crate::Result;
 pub use config::{agrees, architecture, check_profile, from_huggingface};
 pub use core_bundle::{TENSOR_ROLES, tokenizer_manifest, verify_core_package, write_core_bundle};
 pub use files::convert_files;
+pub use npu::write_npu_package;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 use turbo::{

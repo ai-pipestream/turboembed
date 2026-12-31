@@ -103,6 +103,15 @@ fn links_between_lessons_and_to_images_are_checked() {
     let mut entries = sound();
     entries[3].1 = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n";
     assert_eq!(problems(&entries), ["start/first-call.md:12: `#deep` is no heading of `text/second.md`"]);
+
+    // A lesson with a fault of its own is still a lesson: the fault is
+    // reported where it is, and the link to that lesson is not blamed too.
+    let mut entries = sound();
+    entries[3].1 = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n\nan *open\n";
+    assert_eq!(
+        problems(&entries),
+        ["text/second.md:7: emphasis that is never closed: close it, or write `\\*` for a literal marker"]
+    );
 }
 
 #[test]
@@ -485,4 +494,24 @@ fn export_checks_the_destination_even_for_an_edited_manual() {
     assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "outside");
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
     std::fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
+fn portable_pages_link_to_files_from_each_lesson() {
+    let options = Options {
+        base: "./".into(),
+        page_suffix: "/index.html".into(),
+        script: Some("./replay.js".into()),
+        ..Options::default()
+    };
+    let manual = Manual::load(&files(&sound()), &options).unwrap();
+    let index = index_page(&manual, &options);
+    assert!(index.contains("href=\"./manual.css\""));
+    assert!(index.contains("href=\"./start/first-call/index.html\""));
+    let first = lesson_page(&manual, &manual.lessons[0], &options);
+    for link in ["../../index.html", "../../manual.css", "../../text/second/index.html", "../../replay.js"] {
+        assert!(first.contains(&format!("=\"{link}\"")), "{link}: {first}");
+    }
+    assert!(!first.contains("type=\"module\""));
+    assert!(manual.lessons.iter().any(|lesson| lesson.html.contains("../../figures/cuts.svg")));
 }

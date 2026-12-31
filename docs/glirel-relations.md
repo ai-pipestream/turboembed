@@ -103,7 +103,10 @@ and fails with the limit named.
 when `encoder-bundle/` and `encoder-seal.json` are present. A Hailo also
 needs the encoder compiled to a HEF. No GLiREL encoder has one yet and none
 has run there, so `device=hailo[:N]` is refused with
-`TURBO_E_UNSUPPORTED_OPTION` naming the backend. Legacy packages
+`TURBO_E_UNSUPPORTED_OPTION` naming the backend. `device=npu[:N]` is refused
+too: exported for the Intel NPU, GLiREL's encoder runs faster than on the
+CPU, and about one row in a thousand misses the accuracy limits
+([npu.md](npu.md#other-encoders-and-512-tokens)). Legacy packages
 without `encoder-bundle/` run on the CPU encoder at F32 (`device=cpu` or
 `device=select`) and refuse any explicit non-CPU device with
 `TURBO_E_UNSUPPORTED_OPTION`. See

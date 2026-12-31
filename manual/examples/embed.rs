@@ -5,7 +5,7 @@
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, finish, first_served, require_directions};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, `model` may not.
@@ -47,6 +47,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let answer = client.model_infer(request).await?.into_inner();
 
     let (width, numbers) = numbers(&answer, texts.len())?;
+    require_directions(&numbers, width, false)?;
     let vectors: Vec<&[f32]> = numbers.chunks(width).collect();
 
     let many = if vectors.len() == 1 { "vector" } else { "vectors" };
@@ -107,10 +108,8 @@ pub fn numbers(answer: &ModelInferResponse, texts: usize) -> Result<(usize, Vec<
     Ok((width, numbers))
 }
 
-/// The cosine of the angle between two vectors: 1 when they point the
-/// same way, 0 when they are unrelated. A vector of zeros, which a
-/// model may answer for a text with nothing in it to embed, points
-/// nowhere: its cosine with any vector is 0, as on the lesson's page.
+/// The cosine of two nonzero vectors. The program checks the inputs
+/// before building a matrix. The arithmetic helper returns 0 for zeros.
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let length = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();

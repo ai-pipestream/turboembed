@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(shortcuts lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+lanes=(shortcuts lint proto pages bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
        backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
 # The two that run only when backends-macos never got a runner (#3104).
 second=(backends-macos-abandoned backends-macos-retry)
@@ -17,6 +17,7 @@ if [[ "$needs" != "$listed" ]]; then
 fi
 baseline=$(printf '%s\n' "${lanes[@]}" | jq -Rn '[inputs | {key: ., value: {result:"success"}}] | from_entries')
 baseline=$(jq '.["backends-macos-abandoned"].result = "skipped" | .["backends-macos-retry"].result = "skipped"' <<< "$baseline")
+baseline=$(jq '.proto.outputs.pages = "true"' <<< "$baseline")
 cases=0
 check() {
   local event=$1 lane=$2 result=$3 expected=$4 outputs=${5:-'{}'} also=${6:-.} actual fixture
@@ -35,6 +36,15 @@ for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
   for lane in shortcuts changes lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
+  for result in skipped failure cancelled; do check "$event" pages "$result" fail; done
+  check "$event" pages success fail '{}' 'del(.proto.outputs.pages)'
+  check "$event" pages success fail '{}' '.proto.outputs.pages = "maybe"'
+  check "$event" pages skipped fail '{}' '.proto.outputs.pages = false'
+  if [[ $event == pull_request || $event == merge_group ]]; then
+    check "$event" pages skipped pass '{}' '.proto.outputs.pages = "false"'
+  else
+    check "$event" pages skipped fail '{}' '.proto.outputs.pages = "false"'
+  fi
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
 for lane in test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
@@ -48,6 +58,8 @@ done
 for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
+check pull_request pages skipped pass '{}' '.proto = {result:"skipped"}'
+check pull_request pages skipped fail '{"lanes":"[\"proto\"]"}' '.proto = {result:"skipped"}'
 check pull_request test failure fail
 check pull_request gate-tests skipped fail '{"workflow":"true"}'
 check pull_request test skipped fail '{"ordinary":"true"}'

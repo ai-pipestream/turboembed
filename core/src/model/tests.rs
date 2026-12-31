@@ -48,12 +48,12 @@ fn only_the_cpu_cuda_levelzero_and_metal_run_a_rotary_model() {
 
 #[test]
 fn deberta_family_requires_a_compatible_backend() {
-    for b in ["cpu", "cuda", "levelzero", "metal", "hailo"] {
-        assert!(runs_family(b, TURBO_FAMILY_DEBERTA_V2).is_ok());
+    for b in ["cpu", "cuda", "levelzero", "metal", "hailo", "npu"] {
+        assert!(runs_family(b, TURBO_FAMILY_DEBERTA_V2).is_ok(), "{b}");
     }
-    let e = runs_family("npu", TURBO_FAMILY_DEBERTA_V2).err().unwrap();
+    let e = runs_family("other", TURBO_FAMILY_DEBERTA_V2).err().unwrap();
     assert_eq!(e.code, UNSUPPORTED);
-    assert!(e.message.contains("the npu backend has no DeBERTa-v2 encoder"), "{}", e.message);
+    assert!(e.message.contains("the other backend has no DeBERTa-v2 encoder"), "{}", e.message);
 }
 
 /// Rule 6 skips an artifact whose backend has no attention for the band
@@ -87,17 +87,48 @@ fn choose_skips_an_artifact_whose_backend_cannot_run_the_band_or_the_family() {
     for b in ["cpu", "cuda", "metal", "levelzero"] {
         assert_eq!(choose(m, b, safetensors, "").unwrap(), 0, "{b}");
     }
-    let e = choose(m, "npu", safetensors, "").unwrap_err();
-    assert_eq!(e.code, BUNDLE_NO_ARTIFACT);
-    let why = "weights-f32: FAMILY_DEBERTA_V2: the npu backend has no DeBERTa-v2 encoder yet";
-    assert!(e.message.contains(why), "{}", e.message);
     // A reason that comes first is the one given: npu loads no raw weights.
-    let e = choose(m, "npu", 0, "").unwrap_err();
+    let npu = format_bit(crate::backend::TURBO_FORMAT_OPENVINO_IR);
+    let e = choose(m, "npu", npu, "").unwrap_err();
+    assert_eq!(e.code, BUNDLE_NO_ARTIFACT);
     assert!(
         e.message.contains("weights-f32: FORMAT_SAFETENSORS is not a format the npu backend loads"),
         "{}",
         e.message
     );
+
+    let a = m.architecture.as_mut().unwrap();
+    (a.family, a.position_embedding) = (Family::Modernbert, PositionEmbedding::Rotary);
+    let e = choose(m, "npu", safetensors, "").unwrap_err();
+    assert_eq!(e.code, BUNDLE_NO_ARTIFACT);
+    let why = "weights-f32: FAMILY_MODERNBERT: the npu backend has no encoder for it yet";
+    assert!(e.message.contains(why), "{}", e.message);
+}
+
+/// A package's compiled DeBERTa-v2 encoder is the npu's artifact, on the
+/// device generation it names, and every other backend keeps the weights.
+#[test]
+fn choose_takes_the_compiled_deberta_encoder_on_the_npu_it_names() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-deberta-bundle");
+    let open = || Bundle::open(&dir).expect("tiny-deberta-bundle opens").manifest;
+    let m = &mut open();
+    let compiled = m.artifacts.len();
+    m.artifacts.push(Artifact {
+        name: "openvino".into(),
+        format: Format::OpenvinoIr,
+        backends: vec!["npu".into()],
+        target: "arl-npu".into(),
+        ..open().artifacts.remove(0)
+    });
+    let ir = format_bit(crate::backend::TURBO_FORMAT_OPENVINO_IR);
+    assert_eq!(choose(m, "npu", ir, "arl-npu").unwrap(), compiled);
+    let e = choose(m, "npu", ir, "lnl-npu").unwrap_err();
+    assert_eq!(e.code, BUNDLE_NO_ARTIFACT);
+    assert!(e.message.contains("openvino: target arl-npu is not this device's lnl-npu"), "{}", e.message);
+    let safetensors = format_bit(crate::backend::TURBO_FORMAT_SAFETENSORS);
+    for b in ["cpu", "cuda", "metal", "levelzero"] {
+        assert_eq!(choose(m, b, safetensors, "").unwrap(), 0, "{b}");
+    }
 }
 
 /// Two npu cuts of one model: the option takes either wherever the

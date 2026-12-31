@@ -2,7 +2,7 @@
 //! a device, against the CPU encoder of the same core bundle (#920): the
 //! texts and labels of tests/fixtures/*/real.json, DEVICE_REPS times over:
 //! every instance count and extracted relation equal, every logit within
-//! REAL_BOUND of the CPU's, and every decision the CPU's margin holds (each
+//! `real_bound` of the CPU's, and every decision the CPU's margin holds (each
 //! query's best span, each label's best pair) the same, those picking at
 //! least two choices; then a release timing interleaved against the CPU
 //! path. The device is the one device_support names.
@@ -27,13 +27,6 @@ use serde_json::Value;
 use turbo_relation::encoder::{DebertaEncoder, EncoderStates};
 use turbo_relation::gliner2::heads::sigmoid;
 use turbo_relation::{gliner2, glirel};
-
-/// The largest logit difference from the CPU encoder, absolute up to a
-/// logit of 1 and relative above (device_support::worst_scaled): the F32
-/// device bound at MODEL/EXACT (#883), and 1e-2 at FASTEST (F16).
-fn real_bound() -> f32 {
-    if options().precision == turbo_relation::encoder::Precision::Fastest { 1e-2 } else { BOUND }
-}
 
 fn row_metrics(cpu_enc: &DebertaEncoder, dev_enc: &DebertaEncoder, ids: &[u32]) -> (f32, f64) {
     let at: Vec<usize> = (0..ids.len()).collect();
@@ -109,9 +102,39 @@ fn report(what: &str, on: &str, mut t: [Vec<f64>; 2]) {
     println!("{what}: the cpu encoder's p50 over the device's: {ratio:.2}x");
 }
 
+/// The largest difference of a row and the lowest cosine between the CPU's
+/// encoder and the device's over the cases' prompts, and what the device's
+/// logits are held to. Both encoders are released on return, before the
+/// relations open their own: an NPU may not have room for a second one.
+fn gliner2_rows(cases: &[Value]) -> (f32, f64, f32) {
+    let split = std::env::var_os("GLINER2_BUNDLE").is_some();
+    let named = env("GLINER2_PACKAGE");
+    let (package, checkpoint) =
+        if split { (named, env("GLINER2_CHECKPOINT")) } else { (named.join("encoder"), named.clone()) };
+    let device = match split {
+        true => bound(&package, &env("GLINER2_BUNDLE")),
+        false => DebertaEncoder::open(&checkpoint.join("encoder-bundle"), &options()).unwrap(),
+    };
+    let encoder = package_cpu(&package);
+    let cpu = gliner2::Gliner2Relations::load_with(package_cpu(&package), &checkpoint, "real", "1").unwrap();
+    let (mut worst, mut cosine) = (0f32, 1f64);
+    for c in cases {
+        let ids = cpu.pass(c["text"].as_str().unwrap(), &strs(&c["labels"])).unwrap().prompt.ids;
+        let (d, cos) = row_metrics(&encoder, &device, &ids);
+        (worst, cosine) = (worst.max(d), cosine.min(cos));
+    }
+    // The limits an NPU encoder is taken with (docs/npu.md).
+    if device.execution().is_some_and(|x| x.backend == "npu") {
+        assert!(worst < 0.025 && cosine >= 0.99999, "encoder rows {worst:e}, cosine {cosine:.9}");
+    }
+    (worst, cosine, real_bound(&device))
+}
+
 #[test]
 #[ignore = "needs the real encoders as core bundles; run with --release -- --ignored"]
 fn gliner2_relations_on_the_real_checkpoint() {
+    let cases = cases("gliner2");
+    let (row_worst, min_cos, rb) = gliner2_rows(&cases);
     let (cpu, on) = if std::env::var_os("GLINER2_BUNDLE").is_some() {
         let (bundle, package, checkpoint) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"), env("GLINER2_CHECKPOINT"));
         let load = |e: DebertaEncoder| gliner2::Gliner2Relations::load_with(e, &checkpoint, "real", "1").unwrap();
@@ -139,23 +162,8 @@ fn gliner2_relations_on_the_real_checkpoint() {
         assert_eq!(a_logits, b_logits);
         (cpu, on)
     };
-    let (cpu_enc, dev_enc) = if std::env::var_os("GLINER2_BUNDLE").is_some() {
-        let (bundle, package) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"));
-        (package_cpu(&package), bound(&package, &bundle))
-    } else {
-        let pkg = env("GLINER2_PACKAGE");
-        (package_cpu(&pkg.join("encoder")), DebertaEncoder::open(&pkg.join("encoder-bundle"), &options()).unwrap())
-    };
-    let cases = cases("gliner2");
-    let (mut worst_seen, mut raw_worst, mut prob_worst, mut row_worst, mut min_cos) = (0f32, 0f32, 0f32, 0f32, 1f64);
-    for c in &cases {
-        let a = cpu.pass(c["text"].as_str().unwrap(), &strs(&c["labels"])).unwrap();
-        let (rd, rc) = row_metrics(&cpu_enc, &dev_enc, &a.prompt.ids);
-        row_worst = row_worst.max(rd);
-        min_cos = min_cos.min(rc);
-    }
+    let (mut worst_seen, mut raw_worst, mut prob_worst) = (0f32, 0f32, 0f32);
     let (mut held, mut found) = (Vec::new(), 0);
-    let rb = real_bound();
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));
@@ -257,7 +265,7 @@ fn glirel_on_the_real_checkpoint() {
         e.iter().map(|e| (e[0].as_u64().unwrap() as usize, e[1].as_u64().unwrap() as usize)).collect()
     };
     let (mut worst_seen, mut held) = (0f32, Vec::new());
-    let rb = real_bound();
+    let rb = real_bound(&dev_enc);
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));

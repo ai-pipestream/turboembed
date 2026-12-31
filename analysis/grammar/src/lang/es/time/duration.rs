@@ -87,6 +87,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("amount_medio", AMOUNT, &[word("medio")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], b_dur),
+    // In "las 3 primeras semanas" the ordinal belongs to the length.
+    rr("dur_primeras", DUR, &[node(AMOUNT), word("primeras"), node(UNIT)], |v, c| {
+        (c.before().is_some_and(|i| c.word(i) == "las")
+            && crate::lang::en::time::term(&v[1]).1 & PLURAL != 0
+            && crate::time::comparison::horizontal_gaps(c, c.start - 1))
+        .then(|| b_dur(v, c))?
+    }),
     rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], b_dur_h),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
     rr("dur_toda_la", DUR, &[word("toda"), word("la"), node(UNIT)], en::b_dur_one),

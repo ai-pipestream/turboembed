@@ -1,0 +1,8 @@
+model none (text rules)
+device CPU
+request-response-sha256 158fa19b2de518bfa485b01248d5d85442863ffb85023f73f0d1f062cd993d32 fa07bec02aa465aff03968392d8c9c606e4926e6e6076826dd8b0b2bd6a3ee23
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block views
+text Passe\u{AD}par\u{AD}tout packed the carpet bag, and Mr.\u{A0}Fogg \u{FB01}lled it with bank\u{AD}notes.
+text \u{AB}\u{A0}Le tour du monde en quatre-vingts jours\u{A0}!\u{A0}\u{BB} s\u{2019}e\u{301}cria Passepartout.
+text フォッグ氏は８０日間で世界を一周した。

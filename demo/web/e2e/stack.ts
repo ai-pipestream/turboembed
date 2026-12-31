@@ -14,6 +14,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 
+// A process started with variables of its own, beside test/node.d.ts.
+declare module "node:child_process" {
+  export function spawn(command: string, args: string[], options: { stdio: string[]; env: Record<string, string | undefined> }): ChildProcess;
+}
+
 const BIN = process.env.TURBO_E2E_BIN ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
 const WORKBENCH = process.env.TURBO_E2E_WORKBENCH === "1";
@@ -34,10 +39,20 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Starts `exe` and resolves once its output contains `word`; rejects if it exits first or takes over 60 s. */
-function started(exe: string, args: string[], word: string): Promise<ChildProcess> {
+/**
+ * The line turbo-kserve ends its start with. The word alone is not enough:
+ * "Address already in use", the last line of a server whose port was
+ * taken, has it too.
+ */
+const READY = "turbo-kserve: ready\n";
+
+/**
+ * Starts `exe` and resolves once its output contains `word`; rejects if it
+ * exits first or takes over 60 s. `env` is added to the test's environment.
+ */
+function started(exe: string, args: string[], word: string, env: Record<string, string> = {}): Promise<ChildProcess> {
   return new Promise((resolve, reject) => {
-    const child = spawn(`${BIN}/${exe}`, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(`${BIN}/${exe}`, args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
     let out = "";
     said.set(child, () => out.slice(-2000));
     const timer = setTimeout(() => (child.kill(), reject(new Error(`${exe} was not ready in 60 s:\n${out}`))), 60_000);
@@ -50,7 +65,8 @@ function started(exe: string, args: string[], word: string): Promise<ChildProces
     };
     child.stdout?.on("data", read);
     child.stderr?.on("data", read);
-    child.once("exit", (code) => {
+    // Not "exit", which can come before the last of the output is read.
+    child.once("close", (code) => {
       clearTimeout(timer);
       reject(new Error(`${exe} stopped (${code}) before it was ready:\n${out}`));
     });
@@ -114,6 +130,14 @@ export interface StackOptions extends DemoOptions {
   catalogStore?: string;
   /** Always a demo in front of the server, for a page that must outlive it. */
   standalone?: boolean;
+  /** False starts the server without `--catalog-dir`, so it has no catalog; the default has one. */
+  catalog?: boolean;
+  /** False starts the server without `--exchange-rates`; the default has the few rates of the lesson on currencies. */
+  rates?: boolean;
+  /** Variables added to the server's environment, such as a proxy that nothing answers. */
+  env?: Record<string, string>;
+  /** The gRPC address of a server that is already running: only a demo is started, in front of it, and the other options of the server are not read. */
+  running?: string;
 }
 
 /** A server and one or more demos in front of it. */
@@ -123,16 +147,23 @@ export class Stack {
   private demos: ChildProcess[] = [];
   private serverPort = 0;
   private serverArgs: string[] = [];
+  private serverEnv: Record<string, string> = {};
+  private running = "";
   private work = "";
 
   /** The server's own gRPC address, for a client that is not the page. */
   get grpc(): string {
-    return `http://127.0.0.1:${this.serverPort}`;
+    return this.running || `http://127.0.0.1:${this.serverPort}`;
   }
 
   /** The server's `--vocabulary-dir`, for a test that obstructs a stored file. */
   get vocabularyDir(): string {
     return `${this.work}/vocabulary`;
+  }
+
+  /** The server's `--catalog-dir`, for a test that reads what the catalog wrote there. */
+  get catalogDir(): string {
+    return `${this.work}/catalog`;
   }
   private tokenIndex = 0;
 
@@ -151,12 +182,27 @@ export class Stack {
   private static async once(o: StackOptions): Promise<Stack> {
     const s = new Stack();
     s.work = mkdtempSync(`${tmpdir()}/turbo-e2e-`);
+    if (o.running) {
+      s.running = o.running;
+      try {
+        s.url = await s.addDemo(o);
+      } catch (e) {
+        await s.close();
+        throw e;
+      }
+      return s;
+    }
     for (const d of ["vocabulary", "catalog", "training"]) mkdirSync(`${s.work}/${d}`);
     s.serverPort = await freePort();
+    // An empty variable is one that is not set, whatever the test's own environment has.
+    s.serverEnv = { ...(o.rates === false ? { TURBO_KSERVE_EXCHANGE_RATES: "" } : {}), ...o.env };
     const models = o.models ?? [`bundle=testdata/tiny-bert-bundle,device=${DEVICE},sessions=1`];
     s.serverArgs = [
       "--listen", `127.0.0.1:${s.serverPort}`,
-      "--vocabulary-dir", `${s.work}/vocabulary`, "--catalog-dir", `${s.work}/catalog`, "--training-dir", `${s.work}/training`,
+      "--vocabulary-dir", `${s.work}/vocabulary`,
+      ...(o.catalog === false ? [] : ["--catalog-dir", `${s.work}/catalog`]),
+      ...(o.rates === false ? [] : ["--exchange-rates", "examples/manual/ecb-rates.csv"]),
+      "--training-dir", `${s.work}/training`,
       ...models.flatMap((m) => ["--model", m]),
       ...(o.admin ? ["--admin"] : []),
       ...(o.zoo ? ["--zoo"] : []),
@@ -205,7 +251,7 @@ export class Stack {
       const demoPort = await freePort();
       const demoArgs = [
         "--listen", `127.0.0.1:${demoPort}`,
-        "--server", `http://127.0.0.1:${this.serverPort}`,
+        "--server", this.grpc,
         ...(o.allow ?? []).flatMap((m) => ["--allow", m]),
         ...(o.user ? ["--user", o.user] : []),
         ...(o.manualDir ? ["--manual-dir", o.manualDir] : []),
@@ -229,7 +275,7 @@ export class Stack {
   async startServer(): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
-        this.server = await started("turbo-kserve", this.serverArgs, "ready");
+        this.server = await started("turbo-kserve", this.serverArgs, READY, this.serverEnv);
         return;
       } catch (e) {
         if (attempt >= 5 || !inUse(e)) throw e;
@@ -243,6 +289,21 @@ export class Stack {
     const server = this.server;
     this.server = null;
     await ended(server, "turbo-kserve");
+  }
+
+  /**
+   * Kills the server outright (SIGKILL) and waits until it has exited: a
+   * server that dies, which unlike one stopped (`stopServer`) finishes
+   * nothing it was doing.
+   */
+  async killServer(): Promise<void> {
+    const server = this.server;
+    this.server = null;
+    if (!server || server.exitCode !== null || server.signalCode !== null) return;
+    await new Promise<void>((resolve) => {
+      server.once("exit", () => resolve());
+      server.kill("SIGKILL");
+    });
   }
 
   /** Stops the demos and the server; rejects naming any one that had to be killed. */

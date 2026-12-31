@@ -1,0 +1,7 @@
+model none (text rules)
+device CPU
+request-response-sha256 f53033e173d4837e2e6037eee9733738fbcb20422a121e9bcf8e1aa5b840e61a f8189ff22ebd1ddb698fa1276ee5a6d4e27c5323330fc84cd1b1c1008b297d14
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block offsets
+offsets utf16
+text Fogg paid £2,000 for Kiouni 🐘. フォッグ氏は象を買った。

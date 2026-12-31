@@ -104,7 +104,14 @@ take short documents of one window each: one holds `annotate_batch` at
 eight rows a run across documents to `annotate` on each document at one
 row a run, with the same bounds, and one times a batch of `GLINER_DOCS`
 such documents (64 when unset) through `annotate_batch` at one row a run
-and at eight, interleaved.
+and at eight, interleaved. On an NPU (`TURBO_TEST_DEVICE=npu`, no
+`GLINER_ENCODER_BUNDLE`, a package `turbo-bundle npu-encoder` wrote) the
+limits are those of F16: logits within 4e-2, rows within 0.025 with a
+cosine of at least 0.99999, and texts longer than the frame are cut to
+it. Its first test fails there on the row limit
+([On an Intel NPU](#on-an-intel-npu)). `server/tests/gliner_npu_served.rs` (ignored) serves such packages on
+the NPU, holds the entities and relations of its responses to the CPU's,
+and times each device alone.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
@@ -421,11 +428,13 @@ long-document windows, and schema refusals without downloading a checkpoint.
 `turbo-kserve` serves GLiNER (`gliner.json`), GLiNER2 (`added_tokens.json`
 with `deberta.json` under `encoder/`) and GLiREL (`glirel.json`) packages from
 a single `--model` `bundle=` path
-across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
-sealed `encoder-bundle/` subdirectory
+across CPU, CUDA, Level Zero, Metal, Hailo and Intel NPU when the package
+carries its sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
 A Hailo takes a package whose encoder was compiled to a HEF, which so far
 is done for GLiNER packages only ([GLiNER encoders](hailo.md#gliner-encoders)).
+An Intel NPU takes a GLiNER or GLiNER2 package with an encoder exported
+for it ([On an Intel NPU](#on-an-intel-npu)).
 For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
 user's acceptance in the catalog or zoo home unless the operator accepts
 at startup or the caller accepts for that load
@@ -442,8 +451,8 @@ directories with a top-level `manifest.json`, which they do not have.
 |---|---|
 | `bundle` | Required. The converted package directory: a GLiNER (`gliner.json`), GLiNER2 or GLiREL (`glirel.json`) package. |
 | `name` | Optional. The model name requests use; defaults to the last component of the `bundle` path. |
-| `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
-| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA and Level Zero for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`. CPU, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
+| `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `npu[:N]`, `select`, or a runtime device index. |
+| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA and Level Zero for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`, and so does the NPU, whose `PRECISION_MODEL` is the export's F16. CPU, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
 | `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 and GLiREL refuse a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
 | `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports, which `fixed_seq` lowers when the artifact has one. A `max_seq` over it is refused (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
 | `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
@@ -455,9 +464,10 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
   backend table at `PRECISION_MODEL` or `PRECISION_EXACT`; `device=cuda[:N]`
   and `device=levelzero[:N]` (and `device=select` when either accelerator
   loads the package) also serve `PRECISION_FASTEST` in F16. `device=hailo[:N]`
-  opens it at `PRECISION_MODEL` (the HEF's I8).
-  `PRECISION_EXACT` on Hailo and `PRECISION_FASTEST` on CPU, Metal, or Hailo
-  are refused with `TURBO_E_UNSUPPORTED_OPTION`.
+  opens it at `PRECISION_MODEL` (the HEF's I8), and `device=npu[:N]` at
+  `PRECISION_MODEL` (the export's F16).
+  `PRECISION_EXACT` on Hailo or NPU and `PRECISION_FASTEST` on CPU, Metal,
+  Hailo or NPU are refused with `TURBO_E_UNSUPPORTED_OPTION`.
   Each of these checks the
   required `encoder-seal.json` and matches encoder configuration and weights
   against `encoder/`. A missing seal refuses the load.
@@ -467,9 +477,9 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
   a device and an artifact (never on weight-tamper or seal integrity failures).
 - Requesting a named device whose backend has no sealed artifact in the
   package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
-- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED_OPTION`
-  because the Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder
-  yet.
+- `device=npu[:N]` also refuses a package whose NPU encoder was exported
+  for another NPU generation, and every GLiREL package
+  ([GLiREL relations](glirel-relations.md#on-a-device-and-in-the-server)).
 
 Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
 to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
@@ -484,16 +494,116 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Intel GPU (Level Zero) (heads and threshold filter; interval decode on host) |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-8 or Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
-| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
+| `npu` | F16 OpenVINO IR, its residual stream in F32 | Intel NPU (sealed IR in `encoder-bundle/`; GLiNER and GLiNER2) | Host CPU | Host CPU |
 
 The BiLSTM column is GLiNER's word-level layer. On `cuda` and `levelzero`,
 GLiNER2's `count_lstm_v2` recurrent query generator and span heads also run on
 that GPU (`execution.parts` reports `cuda:N` or `levelzero:N` for `encoder`,
-`recurrent` and `heads`), while on `metal` and `hailo` GLiNER2's count layer
-and heads stay on the host; a GLiNER2 run is one row. GLiREL's word BiLSTM
-and heads also run on `cuda` and `levelzero` ([GLiREL relations](glirel-relations.md)),
-and a GLiREL run is also one row. An `npu` request is refused at load, so
-its BiLSTM and heads do not run.
+`recurrent` and `heads`), while on `metal`, `hailo` and `npu` GLiNER2's count
+layer and heads stay on the host; a GLiNER2 run is one row. GLiREL's word
+BiLSTM and heads also run on `cuda` and `levelzero`
+([GLiREL relations](glirel-relations.md)), and a GLiREL run is also one row.
+
+#### On an Intel NPU
+
+The NPU runs a GLiNER or GLiNER2 encoder that was exported for it at a
+fixed number of tokens, its frame, and held to the limits of
+[npu.md](npu.md#deberta-v2-encoder-preflight): every row within 0.025 of
+the CPU's and a cosine of at least 0.99999. Export it from the package's
+own `encoder-bundle/` with the steps there, then add it to a copy of the
+package:
+
+```sh
+turbo-bundle npu-encoder /models/gliner ./s256-stream arl-npu /models/gliner-256
+```
+
+A run costs its whole frame whatever the text's length. So a package may
+hold the encoder at several lengths, and each run takes the shortest
+frame that its text and labels fit. Export 192, 128 and 64 tokens the
+same way, and add them one after the other:
+
+```sh
+turbo-bundle npu-encoder /models/gliner-256 ./s192-stream arl-npu /models/gliner-192
+turbo-bundle npu-encoder /models/gliner-192 ./s128-stream arl-npu /models/gliner-128
+turbo-bundle npu-encoder /models/gliner-128 ./s64-stream arl-npu /models/gliner-npu
+```
+
+The longest frame sets how long a window may be. The order in which you
+add them does not matter, and only the last package is needed.
+
+The command checks the export's receipt, its digests and its measured
+error, and runs the package's own CPU encoder over the export's cases, so
+that an export of other weights is refused. The new directory is a
+complete package: it still serves on every device the first one did. The
+third argument names the NPU generation: `mtl-npu`, `arl-npu`, `lnl-npu` or
+`ptl-npu` ([npu.md](npu.md)). Name the one the export was measured on.
+Another generation refuses the package, because its rows have not been
+checked there. Only `arl-npu` has been measured.
+
+A package without such an encoder never runs on the NPU. One that has it
+is served there with `device=npu`, and also with `device=select`, unless
+an accelerator ranked before the NPU loads the package. To keep it on the
+CPU, name `device=cpu`.
+
+How accurate it is. Every export meets the limits on the reference cases
+it is sealed with. They are not a bound for every text. On the four texts
+of `analysis/gliner/tests/real_device.rs` a GLiNER small v2.1 package with
+frames of 256, 192, 128 and 64 tokens only just keeps the row limit: a
+sentence with 32 labels is 0.02497 from the CPU, where 0.025 is allowed.
+With only the frame of 256 tokens that sentence is at 0.0269 and a text of
+128 repeated words at 0.0251, and the test fails. The answers did not
+change in either package. Over 227 entities of three texts and 14 GLiNER2
+relations, the server returned the same ones as on the CPU, with
+probabilities within 7.0e-4 and 1.5e-3 of the CPU's.
+
+How fast it is, served from one machine (Arrow Lake Core Ultra 7 265T, 20
+threads, Windows, release build, 2026-12-31): GLiNER small v2.1 with four
+labels, a package with frames of 256, 192, 128 and 64 tokens, 50 calls
+for the latency and 50 a client for the rate, each device alone.
+
+| Text | Device | p50 ms | p99 ms | 1 call at a time | 2 at once | 4 at once |
+|---|---|---|---|---|---|---|
+| 8 words | CPU | 11.4 | 16.2 | 90.0/s | 112.1/s | 128.2/s |
+| | NPU | 15.4 | 22.0 | 64.5/s | 106.0/s | 105.6/s |
+| 74 words, one window | CPU | 32.6 | 36.5 | 30.6/s | 40.9/s | 48.1/s |
+| | NPU | 31.2 | 42.3 | 32.3/s | 53.3/s | 54.7/s |
+| 370 words, two windows | CPU | 137.7 | 142.7 | 7.3/s | 9.5/s | 8.3/s |
+| | NPU | 90.0 | 128.3 | 11.1/s | 13.7/s | 13.8/s |
+
+So a long document is answered 1.5 times as fast as on the CPU, a
+paragraph in about the same time at a higher rate, and a sentence of a
+few words sooner by the CPU. With only the frame of 256 tokens the 8
+words take 47 ms and the 74 words 55 ms. The NPU also leaves most of the
+CPU free, and with two calls at once it is full.
+
+GLiNER2 relations over short texts, with the same four lengths, took 27.6
+ms (p99 40.5) on the NPU and 29.6 ms (p99 43.9) on the CPU. With only the
+frame of 256 tokens they took 90.5 ms.
+
+What to expect:
+
+- `Capabilities` reports the longest frame as `context_limit`. Longer
+  documents are read in windows of whole sentences that fit it, as on
+  every device. One sentence longer than the frame is refused with
+  `TURBO_E_CAPACITY` unless the request sets `open_span.token_windows`.
+- Each length is a whole encoder. For GLiNER small it takes about 560 MB
+  of disk, and as an F16 graph about 285 MB on the device. Three more
+  lengths raised the peak of the process's committed memory by 2.3 GB,
+  about 770 MB each. A package with only the lengths your texts have saves
+  the rest.
+- About 2 GB of compiled graphs fit into one process on that NPU. The four
+  lengths take 1.2 GB for GLiNER small and 1.6 GB for GLiNER2 base, so a
+  server process holds either of them, and both only with fewer lengths. A
+  load that does not fit fails with `TURBO_E_OUT_OF_MEMORY`. A second
+  process has room of its own.
+- Every run costs its whole frame. The CPU runs a text at its own length,
+  so it stays the faster one for a sentence of a few words. The encoder's
+  times for each frame are in [npu.md](npu.md#shorter-frames).
+- The BiLSTM and the heads run on the host CPU. When a document has
+  several windows, they read one while the NPU encodes the next.
+- The first load in a process compiles each length by itself, 2 to 4
+  seconds each. Later loads of the same package in that process take the
+  compiled graphs from memory.
 
 #### Serving examples
 
@@ -529,6 +639,10 @@ cargo run --release -p turbo-kserve --features metal -- \
 # Hailo (requires a sealed HEF for the board's chip in encoder-bundle/)
 cargo run --release -p turbo-kserve --features hailo -- \
     --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1
+
+# Intel NPU (requires an encoder added with `turbo-bundle npu-encoder`)
+cargo run --release -p turbo-kserve --features npu -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner-npu,device=npu:0,sessions=1
 ```
 
 Send one `AnalyzeDocumentProgressive` request with `turbo:gliner` and inspect
@@ -572,10 +686,11 @@ On CPU, CUDA, Level Zero and Metal, `PRECISION_MODEL` and `PRECISION_EXACT`
 both compute the DeBERTa encoder in F32. On CUDA and Level Zero, a sealed
 package carrying `encoder-bundle/` also runs at `PRECISION_FASTEST` with F16
 linear weights and F32 sums (`DTYPE_F16` in `Capabilities` and
-`ModelMetadata`). Hailo `PRECISION_MODEL` computes in the HEF's I8, and Hailo
-`PRECISION_EXACT` is refused with `TURBO_E_UNSUPPORTED_OPTION`.
-`PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION` on CPU,
-Metal, Hailo, and on unsealed packages without `encoder-bundle/`.
+`ModelMetadata`). Hailo `PRECISION_MODEL` computes in the HEF's I8 and the
+NPU's in F16, and `PRECISION_EXACT` is refused on both with
+`TURBO_E_UNSUPPORTED_OPTION`. `PRECISION_FASTEST` is refused with
+`TURBO_E_UNSUPPORTED_OPTION` on CPU, Metal, Hailo, NPU, and on unsealed
+packages without `encoder-bundle/`.
 
 As for any other bundle, a precision name `--model` does not know stops
 startup, a `LoadBundle` precision value outside the enum is

@@ -434,6 +434,26 @@ fn a_multi_run_batch_across_documents_matches_single_document_annotation() {
     assert_eq!(batch.batch_run_telemetry(), crate::BatchRunTelemetry::default());
 }
 
+/// On a device whose heads stay on the host, the heads read one run while
+/// the next is encoded: a call then takes several runs, and gives what it
+/// gave a run at a time. The bundle runs on the CPU here, under a device's
+/// name.
+#[test]
+fn runs_that_overlap_the_heads_give_the_same_entities() {
+    let long = "Zoë visited Paris 🙂 and Bob met Carol near Lake Geneva . ".repeat(24);
+    let docs = [words(long.trim_end()), words("Dana flew to Oslo ."), words("Erin met Frank in Rome .")];
+    let inputs: Vec<_> = docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect();
+    let (host, mut device) = (model(1, 1), model(1, 1));
+    assert_eq!((host.batch_limit(), host.call_limit()), (1, 1), "on the CPU nothing overlaps");
+    let crate::Backend::Table(table, _) = &mut device.encoder else { panic!("the model runs on a core bundle") };
+    table.execution.backend = "npu".into();
+    assert_eq!((device.batch_limit(), device.call_limit()), (1, crate::overlap::RUNS));
+    let of = |model| GlinerAnnotator::new(Arc::new(model), schema()).annotate_batch(inputs.clone());
+    for (i, (got, want)) in of(device).into_iter().zip(of(host)).enumerate() {
+        same_entities(got.unwrap(), &want.unwrap(), &format!("document {i}"));
+    }
+}
+
 /// A gate that refuses its first asks with `code` and gives leave to
 /// every ask after them.
 struct Refusing {

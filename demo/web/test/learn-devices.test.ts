@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
-import { CapabilitiesResponseSchema, DeviceBackend, DeviceKind } from "../src/gen/turbo_analysis_pb.js";
-import { absentLines, backendName, deviceLines, where } from "../src/learn/devices.js";
+import { CapabilitiesResponseSchema, DeviceBackend, DeviceKind, Dtype } from "../src/gen/turbo_analysis_pb.js";
+import { absentLines, backendName, deviceLines, runsOn, where } from "../src/learn/devices.js";
 
 const served = create(CapabilitiesResponseSchema, {
   devices: [
@@ -73,4 +73,18 @@ test("a backend the page cannot name is left out of where a model runs", () => {
   });
   assert.equal(where(odd, "none"), "");
   assert.equal(where(odd, "named"), "Future GPU");
+});
+
+test("what a served model runs on, and the type it computes in by the name a reader knows", () => {
+  const types = [Dtype.I8, Dtype.F16, Dtype.F32];
+  const run = create(CapabilitiesResponseSchema, {
+    bundles: [
+      ...types.map((computeDtype, i) => ({ name: `m${i}`, execution: { backend: DeviceBackend.CPU, kind: DeviceKind.GPU, computeDtype } })),
+      { name: "odd", execution: { computeDtype: Dtype.I64 } },
+      { name: "silent" },
+    ],
+  });
+  assert.deepEqual(types.map((_, i) => runsOn(run, `m${i}`)), ["int8", "float16", "float32"].map((type) => ({ on: "GPU", type })));
+  const unknown = { on: "server", type: "a type this page has no name for" };
+  assert.deepEqual([runsOn(run, "odd"), runsOn(run, "silent"), runsOn(run, "nobody"), runsOn(null, "m0")], [unknown, unknown, unknown, unknown]);
 });

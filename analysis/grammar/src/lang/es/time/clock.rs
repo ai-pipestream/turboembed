@@ -12,7 +12,7 @@ use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::spelled_hour::{b_bare_word, counted_word, counts_above_twelve};
+use super::spelled_hour::{b_bare_word, bare_count, counted_word, counts_above_twelve};
 use super::{
     AMBIG, AMPM, ART, BARE, CLOCK, DE, DIG, HOLIDAY, MONTH, OF_PART, PART, PARTD, SEASON, SPANISH_TIMES, after_article,
     counted_clock, counts_hours,
@@ -33,18 +33,12 @@ fn starts_count(c: &Ctx<'_>) -> bool {
     if bound >= c.lexed.len() || !matches!(c.word(next + 1), "la" | "las") {
         return false;
     }
-    let to = matches!(c.word(next), "a" | "hasta");
-    let range = c.start.checked_sub(2).is_some_and(|head| match c.word(head) {
-        "entre" => to || c.word(next) == "y",
-        "de" | "desde" => to,
-        _ => false,
-    });
-    // A query window shows `de las ocho a las catorce semanas` without its
-    // `de`.
-    ((range || to) && counts_above_twelve(c, bound))
-        || (range
-            && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
-            && counted_after(c, bound, bound + 1))
+    // A query can omit the opening `de` of `de las ocho a las veinte semanas`.
+    let between = c.word(next) == "y" && c.start >= 2 && c.word(c.start - 2) == "entre";
+    (between || matches!(c.word(next), "a" | "hasta"))
+        && (counts_above_twelve(c, bound)
+            || (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+                && counted_after(c, bound, bound + 1))
 }
 
 /// Whether a counted noun agreeing with the hour at `hour`, or a percent,
@@ -54,9 +48,13 @@ fn starts_count(c: &Ctx<'_>) -> bool {
 fn counted_after(c: &Ctx<'_>, hour: usize, next: usize) -> bool {
     use crate::time::comparison::horizontal_gaps;
 
+    // Check units directly after the number. After minutes they can
+    // finish a clock instead: "a las cinco y veinte minutos".
     let followed_by_noun = |noun| {
         noun < c.lexed.len()
-            && (super::counted_noun_at(c, hour, noun) || super::percent_at(c, noun))
+            && (super::counted_noun_at(c, hour, noun)
+                || super::percent_at(c, noun)
+                || (noun == next && bare_count(c, noun)))
             && horizontal_gaps(&Ctx { end: noun + 1, ..*c }, c.start)
     };
     if followed_by_noun(next) {

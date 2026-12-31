@@ -2,10 +2,6 @@
 
 use super::*;
 
-fn range_connector(word: &str) -> bool {
-    matches!(word, "to" | "-" | "–" | "~" | "through" | "thru" | "till" | "til" | "until" | "and")
-}
-
 /// Whether the decimal that ends at `c.end` counts a unit: `1.5 days`, or
 /// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
 /// `between 1.5 and 3 days`.
@@ -65,7 +61,7 @@ pub(super) fn counts_unit(c: &Ctx<'_>) -> bool {
     }
     let opener = matches!(before, Some("from" | "between"));
     let calendar_link = matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
-    let explicit = opener || matches!(before, Some("on" | "by" | "until" | "till")) || calendar_link;
+    let explicit = opener || matches!(before, Some("on" | "by" | "until" | "till" | "til")) || calendar_link;
     let date_comment = dash && before == Some("on");
     // dot_md has already verified that both fields are ASCII digits.
     let Some((whole, part)) = c.raw(c.start).split_once('.') else { return false };

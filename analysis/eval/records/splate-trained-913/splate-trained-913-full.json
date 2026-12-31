@@ -1,0 +1,164 @@
+{
+  "build": {
+    "debug_assertions": false,
+    "debug_info": "false",
+    "opt_level": "3",
+    "profile": "release"
+  },
+  "config": {
+    "adapter_terms": 4096,
+    "colbert_protocol": {
+      "attend_to_mask_tokens": false,
+      "doc_marker": "[unused1]",
+      "doc_maxlen": 180,
+      "doc_punctuation_filtered": true,
+      "mask_augmentation": true,
+      "query_marker": "[unused0]",
+      "query_maxlen": 32
+    },
+    "cross_encoder_threads": 4,
+    "doc_cut": {
+      "floor": 0.05,
+      "top_k": 64
+    },
+    "fit_docs": 400,
+    "max_doc_tokens": 256,
+    "max_query_tokens": 64,
+    "query_cut": {
+      "floor": 0.05,
+      "top_k": 24
+    },
+    "ridge_lambda": 1.0,
+    "token_targets": 64
+  },
+  "device": "cpu",
+  "issue": 913,
+  "kind": "trained four-arm SPLATE study receipt",
+  "rounds": 1,
+  "run": "cargo test --locked -p turbo-eval --test splate_trained -- --ignored --nocapture",
+  "sets": [
+    {
+      "bundles": {
+        "colbert": "84312a59e667bcfb29166876dfb00b1c170058803dad13baf45a685088f75fb7",
+        "cross_encoder": "1222c8b20a88743e542ac95a2803c6997265d9b7cd1b7d89e46b583a17a23d51",
+        "sparse": "92416a72b3135ffe9bab9cdf52c0a6b9f8a9dbf46501e3b79d03c8c7dad2dbcb",
+        "static": "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb"
+      },
+      "colbert": "colbert-ir/colbertv2.0@c1e84128e85ef755c096a95bdb06b47793b13acf",
+      "cross_encoder": "cross-encoder/ms-marco-MiniLM-L6-v2@233902d25c440f23af6f7d6e94d2946bac0bee0a",
+      "docs": 5183,
+      "fit_docs": 400,
+      "fit_misaligned_docs": 0,
+      "fit_mse": 0.001903,
+      "fit_terms": 4096,
+      "fit_tokens": 69273,
+      "queries": 300,
+      "set": "scifact",
+      "sparse": "opensearch-project/opensearch-neural-sparse-encoding-v1@708f7e68f4aada15c2d59144a5187c521da6d8db",
+      "static": "minishlab/potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23",
+      "static_dim": 256,
+      "tables": [
+        {
+          "c": 10,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 10 | 0.4467 | 0.6457 | 0.6953 | 0.8042 | 0.5772 | 21.5 | 176.1 | 0.0 | 176.1 | 577.1 | 8003.0 | 224.40 |\n| Arm 2: Static dense + Cross-encoder | 10 | 0.4819 | 0.6323 | 0.6584 | 0.6584 | 0.5811 | 55.9 | 170.9 | 126139.4 | 126310.9 | 236499.6 | 413019.4 | 5.46 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 10 | 0.5304 | 0.7229 | 0.7971 | 0.7971 | 0.6704 | 122807.0 | 426.9 | 126.5 | 563.3 | 1139.6 | 423697.2 | 550.30 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 10 | 0.1219 | 0.1383 | 0.1383 | 0.1383 | 0.1356 | 67102.2 | 1301.0 | 91.3 | 1391.5 | 3986.7 | 438601.9 | 434.46 |\n"
+        },
+        {
+          "c": 25,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 25 | 0.4467 | 0.6457 | 0.6953 | 0.8042 | 0.5772 | 21.5 | 176.6 | 0.0 | 176.6 | 598.4 | 8003.0 | 137.26 |\n| Arm 2: Static dense + Cross-encoder | 25 | 0.5103 | 0.6678 | 0.7234 | 0.7417 | 0.6235 | 55.9 | 190.6 | 355263.3 | 355455.6 | 911961.5 | 413019.4 | 2.50 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 25 | 0.5271 | 0.7168 | 0.7814 | 0.8590 | 0.6629 | 122807.0 | 495.4 | 253.1 | 754.2 | 1760.5 | 423697.2 | 330.51 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 25 | 0.1419 | 0.1711 | 0.1744 | 0.1811 | 0.1629 | 67271.6 | 1414.7 | 236.6 | 1657.6 | 4430.8 | 438601.9 | 358.57 |\n"
+        },
+        {
+          "c": 50,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 50 | 0.4467 | 0.6457 | 0.6953 | 0.8042 | 0.5772 | 21.5 | 167.4 | 0.0 | 167.4 | 557.4 | 8003.0 | 190.32 |\n| Arm 2: Static dense + Cross-encoder | 50 | 0.5386 | 0.7002 | 0.7581 | 0.8064 | 0.6561 | 55.9 | 166.3 | 653064.3 | 653203.9 | 1012427.7 | 413019.4 | 3.23 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 50 | 0.5237 | 0.7102 | 0.7724 | 0.8970 | 0.6548 | 122807.0 | 471.1 | 422.6 | 908.0 | 1841.9 | 423697.2 | 369.18 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 50 | 0.1864 | 0.2304 | 0.2419 | 0.2519 | 0.2218 | 66641.2 | 1307.8 | 428.7 | 1735.0 | 3354.9 | 438601.9 | 342.75 |\n"
+        },
+        {
+          "c": 100,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 100 | 0.4467 | 0.6457 | 0.6953 | 0.8042 | 0.5772 | 21.5 | 271.8 | 0.0 | 271.8 | 3842.3 | 8003.0 | 202.10 |\n| Arm 2: Static dense + Cross-encoder | 100 | 0.5486 | 0.7267 | 0.7906 | 0.8640 | 0.6763 | 55.9 | 346.0 | 1900929.0 | 1901244.2 | 3241696.3 | 413019.4 | 1.70 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 100 | 0.5237 | 0.7002 | 0.7607 | 0.9203 | 0.6493 | 122807.0 | 685.0 | 1499.8 | 2217.1 | 5564.6 | 423697.2 | 398.49 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 100 | 0.2158 | 0.2783 | 0.2911 | 0.3142 | 0.2634 | 72127.0 | 2366.5 | 1416.0 | 3807.8 | 10843.9 | 438601.9 | 531.40 |\n"
+        }
+      ],
+      "token_dim": 128,
+      "vocab": 30522
+    },
+    {
+      "bundles": {
+        "colbert": "84312a59e667bcfb29166876dfb00b1c170058803dad13baf45a685088f75fb7",
+        "cross_encoder": "1222c8b20a88743e542ac95a2803c6997265d9b7cd1b7d89e46b583a17a23d51",
+        "sparse": "92416a72b3135ffe9bab9cdf52c0a6b9f8a9dbf46501e3b79d03c8c7dad2dbcb",
+        "static": "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb"
+      },
+      "colbert": "colbert-ir/colbertv2.0@c1e84128e85ef755c096a95bdb06b47793b13acf",
+      "cross_encoder": "cross-encoder/ms-marco-MiniLM-L6-v2@233902d25c440f23af6f7d6e94d2946bac0bee0a",
+      "docs": 3633,
+      "fit_docs": 400,
+      "fit_misaligned_docs": 0,
+      "fit_mse": 0.001521,
+      "fit_terms": 4096,
+      "fit_tokens": 69474,
+      "queries": 323,
+      "set": "nfcorpus",
+      "sparse": "opensearch-project/opensearch-neural-sparse-encoding-v1@708f7e68f4aada15c2d59144a5187c521da6d8db",
+      "static": "minishlab/potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23",
+      "static_dim": 256,
+      "tables": [
+        {
+          "c": 10,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 10 | 0.0447 | 0.1020 | 0.1257 | 0.2053 | 0.2704 | 14.5 | 42.4 | 0.0 | 42.4 | 179.8 | 6023.3 | 277.36 |\n| Arm 2: Static dense + Cross-encoder | 10 | 0.0521 | 0.0944 | 0.1082 | 0.1082 | 0.2654 | 38.3 | 128.9 | 117296.5 | 117430.9 | 228206.2 | 284207.4 | 4.28 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 10 | 0.0591 | 0.1271 | 0.1591 | 0.1591 | 0.3336 | 50837.0 | 80.3 | 95.0 | 182.8 | 626.5 | 291642.0 | 449.86 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 10 | 0.0113 | 0.0173 | 0.0198 | 0.0198 | 0.0571 | 46904.7 | 1060.0 | 91.6 | 1147.6 | 1945.3 | 306574.4 | 275.57 |\n"
+        },
+        {
+          "c": 25,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 25 | 0.0447 | 0.1020 | 0.1257 | 0.2053 | 0.2704 | 14.5 | 70.6 | 0.0 | 70.6 | 4061.1 | 6023.3 | 141.24 |\n| Arm 2: Static dense + Cross-encoder | 25 | 0.0534 | 0.1072 | 0.1284 | 0.1519 | 0.2963 | 38.3 | 214.4 | 387976.1 | 389123.7 | 669044.2 | 284207.4 | 1.84 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 25 | 0.0584 | 0.1271 | 0.1570 | 0.1963 | 0.3308 | 50837.0 | 135.8 | 407.3 | 605.2 | 4958.2 | 291642.0 | 315.62 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 25 | 0.0144 | 0.0240 | 0.0316 | 0.0369 | 0.0873 | 48006.3 | 1648.4 | 326.4 | 2005.5 | 4869.3 | 306574.4 | 349.54 |\n"
+        },
+        {
+          "c": 50,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 50 | 0.0447 | 0.1020 | 0.1257 | 0.2053 | 0.2704 | 14.5 | 55.3 | 0.0 | 55.3 | 191.6 | 6023.3 | 264.85 |\n| Arm 2: Static dense + Cross-encoder | 50 | 0.0558 | 0.1130 | 0.1344 | 0.1871 | 0.3094 | 38.3 | 193.4 | 714835.9 | 714945.8 | 1046758.1 | 284207.4 | 12.00 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 50 | 0.0586 | 0.1284 | 0.1586 | 0.2318 | 0.3312 | 50837.0 | 107.7 | 585.4 | 791.3 | 1650.3 | 291642.0 | 375.96 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 50 | 0.0215 | 0.0366 | 0.0476 | 0.0663 | 0.1196 | 49353.6 | 1332.2 | 537.3 | 1901.5 | 4827.5 | 306574.4 | 370.81 |\n"
+        },
+        {
+          "c": 100,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 100 | 0.0447 | 0.1020 | 0.1257 | 0.2053 | 0.2704 | 14.5 | 43.4 | 0.0 | 43.4 | 213.3 | 6023.3 | 140.85 |\n| Arm 2: Static dense + Cross-encoder | 100 | 0.0622 | 0.1213 | 0.1433 | 0.2383 | 0.3219 | 38.3 | 152.6 | 1313662.0 | 1313825.3 | 1885334.4 | 284207.4 | 3.90 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 100 | 0.0586 | 0.1280 | 0.1580 | 0.2708 | 0.3298 | 50837.0 | 119.8 | 932.5 | 1155.2 | 2846.0 | 291642.0 | 344.06 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 100 | 0.0313 | 0.0556 | 0.0711 | 0.1119 | 0.1674 | 51271.4 | 1140.6 | 874.4 | 2013.0 | 4945.6 | 306574.4 | 351.80 |\n"
+        }
+      ],
+      "token_dim": 128,
+      "vocab": 30522
+    },
+    {
+      "bundles": {
+        "colbert": "84312a59e667bcfb29166876dfb00b1c170058803dad13baf45a685088f75fb7",
+        "cross_encoder": "1222c8b20a88743e542ac95a2803c6997265d9b7cd1b7d89e46b583a17a23d51",
+        "sparse": "92416a72b3135ffe9bab9cdf52c0a6b9f8a9dbf46501e3b79d03c8c7dad2dbcb",
+        "static": "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb"
+      },
+      "colbert": "colbert-ir/colbertv2.0@c1e84128e85ef755c096a95bdb06b47793b13acf",
+      "cross_encoder": "cross-encoder/ms-marco-MiniLM-L6-v2@233902d25c440f23af6f7d6e94d2946bac0bee0a",
+      "docs": 8674,
+      "fit_docs": 400,
+      "fit_misaligned_docs": 0,
+      "fit_mse": 0.001117,
+      "fit_terms": 4096,
+      "fit_tokens": 59426,
+      "queries": 1406,
+      "set": "arguana",
+      "sparse": "opensearch-project/opensearch-neural-sparse-encoding-v1@708f7e68f4aada15c2d59144a5187c521da6d8db",
+      "static": "minishlab/potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23",
+      "static_dim": 256,
+      "tables": [
+        {
+          "c": 10,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 10 | 0.1999 | 0.5625 | 0.7231 | 0.9358 | 0.4388 | 46.6 | 7634.4 | 0.0 | 7634.4 | 27959.6 | 9971.9 | 218.35 |\n| Arm 2: Static dense + Cross-encoder | 10 | 0.2670 | 0.5774 | 0.6674 | 0.6674 | 0.4590 | 88.0 | 318.2 | 117947.3 | 118335.3 | 280747.1 | 614715.6 | 10.83 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 10 | 0.2584 | 0.6274 | 0.7666 | 0.7666 | 0.4958 | 126305.6 | 547.4 | 94.2 | 648.6 | 1616.0 | 630069.0 | 754.46 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 10 | 0.0514 | 0.0849 | 0.0914 | 0.0914 | 0.0719 | 43842.6 | 2554.3 | 88.2 | 2640.8 | 9663.9 | 644746.4 | 608.69 |\n"
+        },
+        {
+          "c": 25,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 25 | 0.1999 | 0.5625 | 0.7231 | 0.9358 | 0.4388 | 46.6 | 7317.9 | 0.0 | 7317.9 | 30454.1 | 9971.9 | 213.81 |\n| Arm 2: Static dense + Cross-encoder | 25 | 0.2727 | 0.6024 | 0.7323 | 0.8230 | 0.4847 | 88.0 | 303.0 | 283001.4 | 283250.3 | 576313.2 | 614715.6 | 5.70 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 25 | 0.2548 | 0.5981 | 0.7537 | 0.8815 | 0.4838 | 126305.6 | 601.5 | 233.6 | 852.3 | 4314.1 | 630069.0 | 794.95 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 25 | 0.0692 | 0.1335 | 0.1492 | 0.1570 | 0.1091 | 43970.9 | 2511.1 | 199.2 | 2713.9 | 10247.2 | 644746.4 | 814.12 |\n"
+        },
+        {
+          "c": 50,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 50 | 0.1999 | 0.5625 | 0.7231 | 0.9358 | 0.4388 | 46.6 | 7953.3 | 0.0 | 7953.3 | 31872.6 | 9971.9 | 164.86 |\n| Arm 2: Static dense + Cross-encoder | 50 | 0.2727 | 0.6046 | 0.7459 | 0.8915 | 0.4891 | 88.0 | 320.9 | 609565.5 | 609893.7 | 1123705.2 | 614715.6 | 3.80 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 50 | 0.2491 | 0.5846 | 0.7409 | 0.9272 | 0.4742 | 126305.6 | 669.8 | 486.5 | 1168.9 | 2789.8 | 630069.0 | 592.44 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 50 | 0.0878 | 0.1763 | 0.2013 | 0.2184 | 0.1432 | 42713.6 | 2682.6 | 411.8 | 3103.5 | 10295.2 | 644746.4 | 698.47 |\n"
+        },
+        {
+          "c": 100,
+          "markdown": "| Arm | C | Recall@1 | Recall@5 | Recall@10 | Recall@100 | nDCG@10 | Encode p50 (us) | Retrieve p50 (us) | Rerank p50 (us) | Search p50 (us) | Search p99 (us) | Index (KiB) | Build (ms) |\n| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n| Arm 1: BM25 only | 100 | 0.1999 | 0.5625 | 0.7231 | 0.9358 | 0.4388 | 46.6 | 7162.1 | 0.0 | 7162.1 | 27834.3 | 9971.9 | 319.51 |\n| Arm 2: Static dense + Cross-encoder | 100 | 0.2712 | 0.6003 | 0.7430 | 0.9286 | 0.4869 | 88.0 | 290.4 | 1090253.8 | 1090552.6 | 2045361.6 | 614715.6 | 4.21 |\n| Arm 3: Learned sparse + ColBERT MaxSim | 100 | 0.2470 | 0.5724 | 0.7266 | 0.9507 | 0.4665 | 126305.6 | 660.7 | 838.7 | 1545.2 | 6919.5 | 630069.0 | 771.12 |\n| Arm 4: SPLATE adapter + ColBERT MaxSim | 100 | 0.1085 | 0.2234 | 0.2598 | 0.2948 | 0.1817 | 46471.2 | 2476.0 | 760.5 | 3228.0 | 12957.5 | 644746.4 | 613.29 |\n"
+        }
+      ],
+      "token_dim": 128,
+      "vocab": 30522
+    }
+  ]
+}

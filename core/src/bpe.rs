@@ -130,7 +130,13 @@ impl Bpe {
             let mut buf = [0u8; 4];
             *id = vocab.get(&*chars[b].encode_utf8(&mut buf)).copied().unwrap_or(NONE);
         }
-        if unk_id.is_some() && model["unk_token"].is_null() && byte_ids.contains(&NONE) {
+        // The encoder reads UTF-8. ModernBERT omits C0, C1 and F5..FF,
+        // which never occur in it. Any other missing byte can make us
+        // emit SPECIAL_UNK where the file tells upstream to drop it.
+        if unk_id.is_some()
+            && model["unk_token"].is_null()
+            && (byte_ids[..=0xbf].contains(&NONE) || byte_ids[0xc2..=0xf4].contains(&NONE))
+        {
             return Err(invalid(format!(
                 "{file}: model.unk_token is null, but manifest.json has SPECIAL_UNK and the vocabulary lacks bytes"
             )));

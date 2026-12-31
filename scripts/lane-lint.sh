@@ -62,6 +62,10 @@ step "runner supervisor removes its registration"
 uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
 step "runner work volume guards"
 sh .github/runner/test-wipe-identity.sh
+step "offline exchange rate histories"
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_rate_history.py
+step "per-amount currency evaluation"
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_currency_eval.py
 step "header compiles as C11 and C++17 with no padding"
 header=$(mktemp -d)
 printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$header/h.c"
