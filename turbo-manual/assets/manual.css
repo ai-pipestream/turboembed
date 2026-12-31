@@ -13071,23 +13071,15 @@ table.fc-formats {
     font: 12px var(--manual-sans);
 }
 .atlas-level svg text { fill: var(--ink); }
-.atlas-level svg .frame { fill: none; stroke: var(--line); }
-.atlas-level .trail { fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-opacity: .6; }
-.atlas-level .region { opacity: .14; }
-.atlas-level .region :is(line,polygon) {
-    fill: var(--soft);
-    stroke: var(--soft);
-    stroke-width: 36;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-}
-.atlas-level .hit { fill: transparent; }
-.atlas-level .dot, .atlas-level .stream { cursor: pointer; }
-.atlas-level .mark { stroke: var(--page); stroke-width: 1; pointer-events: none; }
 .atlas-level svg.viz:not(.over) { min-width: 560px; }
-.atlas-level .lit .mark { stroke: var(--ink); }
-.atlas-level .dim .dot:not(.lit) { opacity: .35; }
-.atlas-level :is(.label, .stream-name) {
+/* On a phone the river shrinks to the window, and its letters grow by as much. */
+@media (max-width: 600px) {
+    .atlas-level .figure:not(.matrix) .scroll { overflow: visible; }
+    .atlas-level .figure:not(.matrix) svg.viz { min-width: 0; margin-top: .6em; overflow: visible; }
+    .atlas-level .figure:not(.matrix) svg text { font-size: 22px; }
+}
+.atlas-level .stream { cursor: pointer; }
+.atlas-level .stream-name {
     paint-order: stroke;
     stroke: var(--page);
     stroke-width: 3;
@@ -13095,7 +13087,7 @@ table.fc-formats {
 }
 .atlas-level .cut-line { stroke: var(--soft); stroke-dasharray: 3 3; }
 .atlas-level .stream.faded { opacity: .24; }
-.atlas-level .legend, .atlas-level .take, .atlas-index {
+.atlas-level .legend {
     display: flex;
     flex-wrap: wrap;
     gap: .25rem;
@@ -13112,7 +13104,6 @@ table.fc-formats {
     width: 3em;
     background: linear-gradient(90deg, var(--seq-from), var(--seq-to));
 }
-.atlas-level .trail-key i { border-top: 2px solid var(--soft); height: .25em; }
 .atlas-level .block-key i { border: 2px solid var(--ink); }
 .atlas-level .chunked {
     padding: .5em;

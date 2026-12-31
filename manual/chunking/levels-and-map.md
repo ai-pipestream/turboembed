@@ -1,14 +1,16 @@
 ---
 title: Chunk levels and the document map
-summary: Where does a story return to an earlier idea? Read the same journey in twelve chunks and in four.
+summary: A story leaves by train and comes home by train. Draw it as a line and see where it returns.
 time: 15 min
 needs: task embed, profile default-v1
 ---
 
 # Chunk levels and the document map
 
-We leave by train and come home by train. Can you see the
-return trip? Click **Run** with [Potion](../start/first-call.md).
+We take the morning train to a harbour. We look at some boats, help in a
+garden and go home by train. If you had to draw that day as one line,
+where would it end? Click **Run** and watch the line, with
+[Potion](../start/first-call.md) as the model.
 
 ```turbo run atlas
 model: potion-base-8M
@@ -29,71 +31,87 @@ text: # The return
 text: Our train was waiting at the station. A porter carried our bags to the train.
 text: We put the bicycles in the last carriage. The station clock struck six as the train began to move.
 text: The railway ran above the harbour wall. From the train we could see a fishing boat returning on the tide.
-caption: The map joins the chunks in reading order. The river counts words. The matrix lets you check a pair of dots against the original vectors.
+caption: Twelve chunks in reading order. The line leaves the railway, goes to the harbour and the garden, and comes back.
 image: figures/atlas.webp
 ```
 
-## Where the journey turns
+## A map without a mapmaker
 
-Read the map from the first dot to the last. With this model
-you should have twelve dots. The line doubles back near the end.
-On a phone, slide the map or river sideways. Point at a dot
-or use the numbered buttons below the map.
-Try **12**. Even dots that nearly coincide have their own buttons.
-The last chunk has a train in it. What else can you see out
-of the carriage window?
+The text went in, and the server cut it into twelve chunks and made a
+vector for each. Nobody told it that a harbour isn't a garden. The three
+chunks about the garden still landed together, far away from everything
+else.
 
-Select **Level 1**. Each dot now covers a section. Read the
-headings. The first and fourth sections have plenty in common.
-The third is about growing beans. Which dot would you expect to
-be further from the first?
+Then the last section starts, and the line goes back to where it began.
+Chunk 10 has never been seen before. Its best match among the nine before
+it is chunk 1, at 0.779. For the harbour that best match was 0.340, and
+for the garden 0.282. That jump is how a program can notice that a story
+comes back to something.
 
-## Count a word
+Now point at **12**. It's the last chunk and it isn't at the railway with
+the others. Why not? Read it. We're on the train, looking out of the
+window at a fishing boat. Its closest chunk is 4, at the harbour, with
+0.676. With chunk 1 it has 0.522. It sits between the two because it's
+about both.
 
-Find **train** in the term river. Click its name and look for
-the marks in the text below it. There are four in the first
-section and four in the last. The river shows up to eight of
-the most frequent terms. A wider stream means more occurrences.
-Even “the” counts. This profile lowercases tokens and counts
-those containing a letter or a number. “Boat” and “boats” have
-separate counts.
+## Twelve dots or four
 
-## Check the distance
+In the last frame each section is one chunk. The text is the same, and we
+stepped back from it. The two sizes are called **levels**. Level 0 has the
+small chunks and level 1 has the sections, one for each heading.
 
-In the level 1 matrix find row 1, column 4. You can use the
-arrow keys inside the square. My CPU run gave 0.876. Row 1,
-column 3 gave 0.213. These are cosines of the original vectors.
-The map shows just two directions of variation, chosen by
-principal component analysis. Dots can look close because you
-can't see the other directions. Both levels use the same projection,
-but each axis stretches to fit the dots on display. A centimetre
-on one map needn't mean the same thing on the next.
+What do you win? Railway and return now score 0.876, more than any two of
+their small chunks do. And what do you lose? The boat in the carriage
+window. It's one sentence in a section about a train, and on the map it
+now pulls that dot only a little way up.
 
-Switch back to level 0. Look at the outlines on the diagonal.
-Each groups the chunks in one section. Compare chunks 1 and 10.
-They share the train and the porter. I got 0.779. The colours
-stretch over the range of scores at the level you're looking at.
-Compare numbers when you switch levels.
+Search has the same choice to make. A small chunk can answer a small
+question. A section knows what it's about.
+
+## Don't trust the picture
+
+A map is flat, and these vectors have 256 numbers each. We keep the two
+directions in which they differ most, which is called **principal
+component analysis**, and drop the rest. So two dots can lie on top of
+one another and still be different. Look at 2 and 11. They nearly touch,
+and their cosine is 0.578. Chunks 1 and 10 are further apart on the map
+and score 0.779.
+
+For the real scores, open **Every pair of 12 chunks** under the map. The
+matrix has a cell for each pair, worked out from the whole vectors. The
+outlines show the sections. Find row 1 and look along it. You can see the
+return trip there too, as a patch far from the diagonal.
+
+## Follow one word
+
+Open **The words of 12 chunks**. Each stream is a word, and it's as wide
+as the word is frequent at that point. Click **train**. It's wide at the
+start, goes dry at the harbour and in the garden, and comes back at the
+end: four times in the first section, four in the last.
+
+So could we have found the return by counting *train*? Here, yes. But try
+to do it for a story that leaves by *train* and comes home by *railway*.
+The words differ, and the vectors may still be close.
+
+The widest stream is *the*, by the way. Counting doesn't know which words
+matter.
 
 ## Show the call
 
-We send the document once to `AnalyzeDocumentProgressive`
-with the `default-v1` profile. The chunker uses a budget of 32
-tokens here. It makes the small chunks and groups them by top-level
-section. The profile also runs `turbo:level-builder`, which builds
-a tree including the document and nested sections. The dots are
-the chunks with vectors, so a row of the tree needn't get a dot.
+We send the document once to `AnalyzeDocumentProgressive` with the
+`default-v1` profile and a budget of 32 tokens for a chunk. The chunker
+makes the small chunks and groups them by section. Then we give the
+result to `ProjectChunks`, once for each level. Each reply has the
+places on the map, the words with their counts and the scores of that
+level.
 
-We give the same graph to `ProjectChunks` once for each level
-with pairs. A lone parent has no pair, so we skip it. Each reply includes a two-dimensional projection, term
-counts and the pairs at the requested level. The buttons switch
-between replies already here. Use two to 64 chunks per level for
-this comparison and at most 256 distinct terms per chunk.
+If one level has only a single chunk, there's no pair to compare and we
+leave it out. For this lesson, use two to 64 chunks and at most 256
+different words in each.
 
-The matrix has the same score above and below the diagonal.
-The server sends each pair once. Here's how the terminal
-program looks up a cell, with row and column counted from zero.
-We check for missing and zero vectors first.
+The score of 1 with 4 is also the score of 4 with 1, so the server sends
+each pair once, in one long row. Here is how the terminal program finds a
+pair in it. It counts rows and columns from zero.
 
 ```rust source=manual/examples/atlas.rs item=score
 pub fn score(upper: &[f32], n: usize, i: usize, j: usize) -> f32 {
@@ -121,11 +139,11 @@ cargo run -p turbo-manual-examples --example atlas -- \
 
 ## Where to go next
 
-1. Change the return trip to a walk through the garden. Which
-   sections are closest now? Check the words and the scores.
-2. Remove the four headings. What happened to the level buttons?
-3. Add another boat to the garden. Will “boat” make the eight
-   most frequent terms?
+1. Rewrite the last section so that we walk home through the garden. Where
+   does the line end now? Say it before you run it.
+2. Take out the four headings. What's left of level 1?
+3. Paste something you wrote yourself, with a heading for each part. Does
+   it come back to anything? Did you mean it to?
 
 See [the chunk budget](exact-cuts.md), [chunk vectors](single-pass-vectors.md),
 [analysis profiles](../../docs/grpc-analysis.md) and
