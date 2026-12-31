@@ -120,8 +120,14 @@ pub unsafe extern "C" fn turbo_rerank_write_pairs(
             }
             state.rerank = Some(batch);
             state.text_rows = true;
-            state.written =
-                Some(Written { batch: count, output_dim: 1, tokenized: true, quantization: Quantization::F32 });
+            // No backend that runs a pair scorer has shorter frames.
+            state.written = Some(Written {
+                batch: count,
+                output_dim: 1,
+                tokenized: true,
+                quantization: Quantization::F32,
+                frame: None,
+            });
             Ok(())
         })
     }

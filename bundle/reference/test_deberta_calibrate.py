@@ -9,7 +9,7 @@ import openvino as ov
 from openvino import opset8 as ops
 
 from . import deberta_kernels, deberta_stream
-from .deberta_calibrate import calibrated, export, feedback_round, feedback_weights, read_frames, row_offsets
+from .deberta_calibrate import calibrated, export, feedback_round, feedback_weights, pieces, read_frames, row_offsets
 from .deberta_f16 import nearest_f16
 from .deberta_rows import digest, frame, precise_layers
 from .test_deberta_kernels import F32, HEADS, SEQ, encoder, sealed
@@ -185,13 +185,26 @@ class CalibrateTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 read_frames(path, SEQ)
 
+    def test_a_longer_frame_is_cut_and_keeps_its_ends(self):
+        ids = np.array([1, 11, 12, 13, 14, 15, 2], np.int32)
+        for seq, want in ((8, [ids]), (7, [ids]), (6, [[1, 11, 12, 13, 14, 2], [1, 12, 13, 14, 15, 2]]),
+                          (4, [[1, 11, 12, 2], [1, 13, 14, 2], [1, 14, 15, 2]]), (3, [[1, k, 2] for k in range(11, 16)])):
+            with self.subTest(seq=seq):
+                found = pieces(ids, seq)
+                self.assertEqual([piece.tolist() for piece in found], [list(piece) for piece in want])
+                self.assertTrue(all(piece.dtype == np.int32 for piece in found))
+
     def test_export_writes_the_calibrated_ir_for_the_stream_export(self):
         source, _ = sealed(self.root, 2)
         kernels = self.root / "kernels"
         parent = deberta_kernels.export(source, kernels, digest(source / "cpu.json"))
         frames = self.root / "frames"
-        frames.write_text("# test\n" + "".join(" ".join(str(piece) for piece in ids) + "\n" for ids in FRAMES),
+        # One frame is longer than the encoder's: two pieces, which share its ends.
+        longer = [*FRAMES, np.concatenate((FRAMES[1][:1], *(FRAMES[1][1:-1],) * 2, FRAMES[1][-1:]))]
+        frames.write_text("# test\n" + "".join(" ".join(str(piece) for piece in ids) + "\n" for ids in longer),
                           encoding="ascii")
+        used = [piece for ids in longer for piece in pieces(ids, SEQ)]
+        self.assertGreater(len(used), len(longer))
         sha = digest(kernels / "cpu.json")
         out = self.root / "calibrated"
         receipt = export(kernels, out, sha, frames)
@@ -204,7 +217,7 @@ class CalibrateTest(unittest.TestCase):
         self.assertEqual([row["length"] for row in receipt["cases"]], [2, SEQ])
         fitted = receipt["calibration"]
         self.assertEqual((fitted["frames_sha256"], fitted["frames"], fitted["tokens"]),
-                         (digest(frames), len(FRAMES), sum(len(ids) for ids in FRAMES)))
+                         (digest(frames), len(used), sum(len(ids) for ids in used)))
         self.assertEqual((fitted["offset_layers"], fitted["fed_layers"]), (2, 12))
         self.assertLess(fitted["attended_score_share"], 0.8)
         self.assertLess(fitted["weight_error_share"], fitted["worst_weight_error_share"][1])

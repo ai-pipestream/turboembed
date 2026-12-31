@@ -242,20 +242,28 @@ pub(super) fn write_rows(
 ) -> Result<()> {
     let b = s.backend;
     let write = backend::offered!(b, embed_write)?;
-    backend::check(b, "embed_write", |err| unsafe { write(s.raw, &rows, err) })?;
-    record(state, o, rows.batch, o.output_dim, tokenized);
+    let frame = s.frame_for(rows.seq, 0);
+    backend::check(b, "embed_write", |err| unsafe { write(s.raw_on(frame), &rows, err) })?;
+    record(state, o, rows.batch, o.output_dim, tokenized, frame);
     Ok(())
 }
 
 /// What a write left for its run, and the int8 ranges it gave, copied into
 /// the session's own memory.
-pub(super) fn record(state: &mut State, o: &EmbedOptions, batch: u32, output_dim: u32, tokenized: bool) {
+pub(super) fn record(
+    state: &mut State,
+    o: &EmbedOptions,
+    batch: u32,
+    output_dim: u32,
+    tokenized: bool,
+    frame: Option<usize>,
+) {
     if o.quantization == Quantization::Int8 {
         let n = 2 * output_dim as usize;
         let given = unsafe { std::slice::from_raw_parts(o.int8_ranges, n) };
         state.int8_ranges[..n].copy_from_slice(given);
     }
-    state.written = Some(Written { batch, output_dim, tokenized, quantization: o.quantization });
+    state.written = Some(Written { batch, output_dim, tokenized, quantization: o.quantization, frame });
 }
 
 pub(super) fn backend_rows(o: &EmbedOptions, batch: u32, seq: u32, row_stride: u32) -> turbo_backend_embed_rows {

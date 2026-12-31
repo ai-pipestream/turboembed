@@ -197,6 +197,7 @@ blobs/sha256/fe0d948c64269ee230f34159e1f9bf77137c5875f69c18091039cd90b96d9670  p
 blobs/sha256/fda86c26561d20252d48a4e412e40b9ddef507ddaa78a51dc698d37ddbde92e0  package  urchade/gliner_small-v2.1 revision 4e091416cf7c3481db542c2a3d26156916f3a47f, gliner-convert of zoo entry (embedded encoder-bundle)
 blobs/sha256/dccbf450e697ee4c40c5667197588c4e63271c5534238f9cf373880af50d0bef  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle (analysis/gliner/tests/real_device.rs)
 blobs/sha256/470e4ad72fe6478bbd6a5bc949b9c2516db41a09e28e6c326f3cb180096b4448  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle with the 256-token arl-npu export, turbo-bundle npu-encoder of the package above (server/tests/gliner_npu_served.rs)
+blobs/sha256/1d661032a2c4a4ff8ad6a2124949fb27a14377fbf28be2837a6074338451ff55  bundle  urchade/gliner_small-v2.1 embedded core encoder-bundle with the 256, 192, 128 and 64-token arl-npu exports, turbo-bundle npu-encoder of the package above (server/tests/gliner_npu_served.rs, analysis/gliner/tests/real_device.rs)
 
 # Bundles CI makes from a pinned recipe before a test loads them.
 blobs/sha256/09275a1b537fd120d5ee10ed614aa8963c65100dda824b6c14fc9f9a7715de04  bundle  minishlab/potion-base-2M as the static-parity job of ci.yml makes it
@@ -214,6 +215,8 @@ blobs/sha256/6cde67b80528a03e56f292cbd2f83dd1c34d9f9a2835ce640083ca92751cc743  t
 blobs/sha256/03dad19c3578229cdf43bcf89f8f3c57129c696b66939d93ebbd5db5a998c7de  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 6cde67b8 (analysis/schema-extract/tests/device_real.rs)
 blobs/sha256/9885820a989955239b4243b657f153f2afa1cf77c6cf36fd0b381746c13acaac  tree  fastino/gliner2-base-v1 with the 256-token arl-npu export, turbo-bundle npu-encoder of tree 6cde67b8 (server/tests/gliner_npu_served.rs)
 blobs/sha256/48445bec955e6110380fdff0ec61a68a4e736acdd318794b897aa26257ec378e  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 9885820a (analysis/schema-extract/tests/device_real.rs)
+blobs/sha256/80ee5eca38db084acef3105a1730d1d6cd3c3709d9bbc82f72b50a231feb8864  tree  fastino/gliner2-base-v1 with the 256, 192, 128 and 64-token arl-npu exports, turbo-bundle npu-encoder of tree 6cde67b8 (server/tests/gliner_npu_served.rs)
+blobs/sha256/56dc6ec6e8294c82f4ef4aa5f0ede4e092f001c922083cfc791e9a9b1fca855c  bundle  fastino/gliner2-base-v1 embedded core encoder-bundle of tree 80ee5eca (analysis/schema-extract/tests/device_real.rs)
 blobs/sha256/1acd280ce52dabc8f0297a3f93f3d26ba0cff5a86238043a836cf63d2cfcf94d  package  fastino/gliner2-base-v1 encoder/ (deberta.json) of the gliner2-convert packages, the package bundle 1956a158 is bound to (analysis/schema-extract/tests/device_real.rs)
 # Same converter inputs and revision as above, with the publisher tokenizer passed to --upstream-tokenizer.
 blobs/sha256/ac97fed7d3fa95d9d0d5946db5b0f8dee999b071c40b5d05af55179236e6c35f  tree  fastino/gliner2-base-v1 fused-unknown CPU test package

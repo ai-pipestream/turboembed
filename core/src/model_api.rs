@@ -8,6 +8,9 @@ const MODEL_MAGIC: u64 = 0x7475_7262_6f6d_6431; // "turbomd1"
 /// backend's model is released before the backend's context.
 pub(super) struct Model {
     pub(super) context: Arc<Context>,
+    /// The same encoder compiled at shorter frames, shortest first; empty
+    /// for raw weights and for a bundle with one frame.
+    pub(super) shorter: Vec<ShorterFrame>,
     pub(super) raw: *mut c_void,
     pub(super) release: unsafe extern "C" fn(*mut c_void),
     /// The core's one verified host copy of the weights, and of a compiled
@@ -36,6 +39,43 @@ impl Drop for Model {
     fn drop(&mut self) {
         // The weights and the context are dropped after this, with the
         // struct's fields.
+        self.shorter.clear();
+        unsafe { (self.release)(self.raw) };
+    }
+}
+
+/// The model's encoder at a shorter frame, on the model's context, which it
+/// is released before.
+pub(super) struct ShorterFrame {
+    pub(super) raw: *mut c_void,
+    release: unsafe extern "C" fn(*mut c_void),
+    /// The tokens a row of the frame holds.
+    pub(super) seq: u32,
+    pub(super) artifact_sha256: [c_char; 72],
+    /// What `raw` was loaded from, which stays until it is released.
+    _weights: model::Weights,
+}
+
+impl ShorterFrame {
+    /// Rules 7 and 8 for artifact `index`, then the backend's load.
+    fn load(c: &Context, bundle: &bundle::Bundle, index: usize) -> Result<ShorterFrame> {
+        let b = c.backend;
+        let load = backend::offered!(b, model_load)?;
+        let release = backend::offered!(b, model_release)?;
+        let weights = model::Weights::load(bundle, index)?;
+        let tensors = weights.tensors();
+        let desc = weights.desc(&tensors);
+        let mut raw = std::ptr::null_mut();
+        backend::check(b, "model_load", |err| unsafe { load(c.raw, &desc, &mut raw, err) })?;
+        let art = &bundle.manifest.artifacts[index];
+        let mut artifact_sha256 = [0; 72];
+        write_str(&mut artifact_sha256, &model::artifact_sha256(&bundle.manifest, art));
+        Ok(ShorterFrame { raw, release, seq: art.fixed_seq, artifact_sha256, _weights: weights })
+    }
+}
+
+impl Drop for ShorterFrame {
+    fn drop(&mut self) {
         unsafe { (self.release)(self.raw) };
     }
 }
@@ -194,8 +234,9 @@ fn load_model(
     let output_dims = e.output_dims.clone();
     let source =
         manifest::Source { repository: m.model.source.repository.clone(), commit: m.model.source.commit.clone() };
-    Ok(Model {
+    let mut model = Model {
         context: c.clone(),
+        shorter: Vec::new(),
         raw,
         release,
         weights,
@@ -205,7 +246,15 @@ fn load_model(
         output_dims,
         rerank_head,
         span_head,
-    })
+    };
+    // A failure drops the model, and with it the frames loaded so far. The
+    // core makes the sessions on them through session_open.
+    if backend::offered!(b, session_open).is_ok() {
+        for i in model::shorter_frames(m, index) {
+            model.shorter.push(ShorterFrame::load(c, bundle, i)?);
+        }
+    }
+    Ok(model)
 }
 
 /// A linear layer as turbo_backend_model.head takes it: the weight, then

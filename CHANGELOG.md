@@ -298,6 +298,13 @@ commit before them must be regenerated where a line says
   error and that it holds the package's own weights. A GLiREL package is
   refused there (#5237, docs/gliner.md).
 
+- A bundle may hold the same OpenVINO IR at several frames, and a run
+  takes the shortest one its rows fit. `turbo-bundle npu-encoder` adds one
+  length a run. On an Arrow Lake NPU a served GLiNER call over 74 words
+  takes 31 ms and not 55, one over 8 words 15 ms and not 47, and GLiNER2
+  relations over short texts 28 ms and not 90 (#2922, docs/bundle.md,
+  docs/gliner.md).
+
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
   `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no

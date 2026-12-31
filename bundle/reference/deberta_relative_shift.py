@@ -23,7 +23,7 @@ ENCODERS = {
     "fastino/gliner2-base-v1": (768, 12, 12),
     "jackboyla/glirel-large-v0": (1024, 16, 24),
 }
-LENGTHS = (256, 512)
+LENGTHS = (64, 128, 192, 256, 512)
 
 
 def encoder(receipt):
