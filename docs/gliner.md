@@ -542,16 +542,16 @@ alone.
 
 | Text | Device | p50 ms | p99 ms | 1 call at a time | 2 at once | 4 at once |
 |---|---|---|---|---|---|---|
-| 8 words | CPU | 11.9 | 19.8 | 88.0/s | 103.6/s | 112.6/s |
-| | NPU | 46.7 | 68.5 | 21.3/s | 25.1/s | 25.0/s |
-| 74 words, one window | CPU | 39.7 | 46.1 | 25.2/s | 31.3/s | 42.4/s |
-| | NPU | 60.7 | 84.8 | 16.3/s | 22.9/s | 22.9/s |
-| 370 words, two windows | CPU | 168.3 | 179.7 | 5.9/s | 8.4/s | 7.9/s |
-| | NPU | 153.2 | 184.5 | 6.4/s | 10.6/s | 10.7/s |
+| 8 words | CPU | 13.1 | 18.5 | 88.5/s | 108.3/s | 128.9/s |
+| | NPU | 46.8 | 62.6 | 21.4/s | 25.1/s | 25.1/s |
+| 74 words, one window | CPU | 32.8 | 38.4 | 31.2/s | 39.5/s | 47.6/s |
+| | NPU | 54.5 | 69.3 | 18.3/s | 23.8/s | 23.3/s |
+| 370 words, two windows | CPU | 135.4 | 145.7 | 7.4/s | 10.4/s | 9.4/s |
+| | NPU | 103.6 | 132.8 | 9.7/s | 11.4/s | 11.7/s |
 
 So the NPU is worth using for documents that fill its windows, and for
 keeping the CPU free: with two calls at once it is already full, at about
-23 windows a second. For short texts the CPU is faster. GLiNER2 relations
+24 windows a second. For short texts the CPU is faster. GLiNER2 relations
 over short texts took 30.4 ms on the CPU and 90.5 ms on the NPU.
 
 What to expect:
@@ -564,7 +564,8 @@ What to expect:
   short sentence at its own length, so there the CPU is the faster one.
   The encoder alone breaks even at about 185 tokens. Its times for a full
   frame are in [npu.md](npu.md#deberta-v2-encoder-preflight).
-- The BiLSTM and the heads run on the host CPU.
+- The BiLSTM and the heads run on the host CPU. When a document has
+  several windows, they read one while the NPU encodes the next.
 - The first load in a process compiles the encoder. Later loads of the same
   package in that process take the compiled graph from memory.
 

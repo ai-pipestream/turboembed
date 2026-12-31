@@ -1466,6 +1466,9 @@ In what a release holds:
   that is down) (#5022). In `turbo-analysis-embed`,
   `SessionRuns::with_admitted_run` gives its closure a second argument,
   which the closure tells how its forward pass ended.
+- When GLiNER's encoder runs on a device and its heads on the host, the
+  heads read one window while the device encodes the next. On an Arrow
+  Lake NPU a served call over two windows takes 104 ms and not 124 (#2922).
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
