@@ -2,10 +2,11 @@
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { indexBody } from "../../frames.js";
+import { pieces } from "../../highlight.js";
 import { FusionStrategy, SearchRequestSchema, TurboSearchService, type SearchRequest, type SearchResponse } from "../../gen/turbo_search_pb.js";
+import { searchReads, searchRows, searchStory, type SearchDoc } from "../../viz/searchstory.js";
 import { recipe } from "../contract.js";
-import { readIn } from "../readbar.js";
-import { rowWalk } from "../rowwalk.js";
+import { hueKey, rankFigure } from "../ranklist.js";
 
 const input = new WeakMap<SearchRequest, string[]>();
 const receipts = new WeakMap<SearchResponse, string>();
@@ -115,33 +116,39 @@ export const search = recipe<SearchRequest, SearchResponse>({
       }
     }
   },
-  draw(box, answer) {
-    const result = el("div", { class: "search-lesson" }, el("p", { class: "turbo-note", text: receipts.get(answer) ?? "Recorded search results." }));
-    if (!answer.hits.length) {
-      result.append("No matching chunks.");
-      return box.replaceChildren(result);
-    }
-    const peak = Math.max(...answer.hits.map((h) => h.score));
-    const idle = "Point at a result or use the arrow keys to read its scores.";
-    const line = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-    const readings: string[] = [];
-    const rows = answer.hits.map((h) => {
-      const scores = parts(h.score, h.attribution?.joinContributions);
-      const labels = [`Words ${scores[0].toFixed(5)}`, `Phrase ${scores[1].toFixed(5)}`];
-      readings.push(`${h.docId}. ${labels.join(", ")}. Total ${h.score.toFixed(5)}.`);
-      const bar = el("div", { class: "signals", "aria-hidden": "true" },
-        scores.map((x) => el("span", { style: `width:${peak ? 100 * x / peak : 0}%` })));
-      return el("tr", {}, el("th", { scope: "row", text: h.docId }), el("td", {}, h.text, bar,
-        el("div", { class: "signal-key" }, labels.map((text) => el("span", { text })))), el("td", { text: h.score.toFixed(5) }));
-    });
-    const head = el("thead", {}, el("tr", {}, ["Source", "Matching chunk", "Score"].map((text) => el("th", { scope: "col", text }))));
-    const scroll = el("div", { class: "turbo-scroll", role: "region", tabindex: "0", "aria-label": "Score contributions" },
-      el("table", { class: "turbo-matrix" }, head, el("tbody", {}, rows)));
-    rowWalk(scroll, rows, (i) => {
-      rows.forEach((row, k) => row.classList.toggle("lit", i === k));
-      readIn(line, i === null ? idle : readings[i], idle);
-    });
-    result.append(line, scroll);
-    box.replaceChildren(result);
+  draw(box, answer, request) {
+    const note = el("p", { class: "turbo-note", text: receipts.get(answer) ?? "Recorded search results." });
+    if (!answer.hits.length) return box.replaceChildren(note, el("p", { text: "No document has any of these words, so there is nothing to rank." }));
+    const join = request.queryAst?.clause.case === "join" ? request.queryAst.clause.value : undefined;
+    const first = join?.children[0]?.clause;
+    const doc: SearchDoc = {
+      terms: first?.case === "term" ? first.value.terms : [],
+      ranks: join?.fusion === FusionStrategy.RECIPROCAL_RANK,
+      documents: input.get(request)?.length ?? answer.hits.length,
+      hits: answer.hits.map((h) => {
+        const [words, phrase] = parts(h.score, h.attribution?.joinContributions);
+        const found = (source: string) => {
+          const at = (h.attribution?.matchedSpans ?? []).filter((m) => m.source === source).map((m) => ({ source, label: m.label, start: m.span?.start ?? 0, end: m.span?.end ?? 0 }));
+          return pieces(h.text, h.chunkSpan?.start ?? 0, at).map((p) => ({ text: p.text, mark: p.sources.length > 0 }));
+        };
+        return { id: h.docId, text: h.text, found: { words: found("bm25_term"), phrase: found("phrase") }, words, phrase, score: h.score };
+      }),
+    };
+    box.replaceChildren(
+      note,
+      rankFigure({
+        frames: searchStory(doc),
+        heads: ["#", "document", "score"],
+        label: "The documents, in the order of their score",
+        plays: "Two searches and their sum",
+        idle: "Point at a document to read where its score comes from.",
+        reads: (i) => searchReads(doc, i),
+        below: hueKey(["from the words", "from the phrase"], [0, 5]),
+        caption: "What each search gave to each document, in the order of the result",
+        columns: ["document", "text", "words", "phrase", "score"],
+        rows: searchRows(doc),
+        numbers: 2,
+      }),
+    );
   },
 });
