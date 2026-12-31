@@ -876,9 +876,10 @@ The fourteen other texts ran once, on the calibrated export with the
 plugin's compiler: 14 of 14 inside the limits, worst row 0.02258, lowest
 cosine 0.99999824. That run came before the stream was laid out in rows
 of 256. The German text and the repeated phrase, outside before, came to
-0.0198 and 0.0226. The margin to the row limit stays small, so a text
-outside it remains possible, and the served heads have not been compared
-on these rows.
+0.0198 and 0.0226. The margin to the row limit stays small, and other
+texts do cross it: two of the four in the library's row test, by up to
+0.0269. What a server answers with these rows, beside the CPU's, is in
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 What did not help: the NPU's turbo mode (34.7 ms), and more requests at
 once. The NPU encodes at most 29.3 full frames a second with any

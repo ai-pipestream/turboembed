@@ -173,8 +173,7 @@ untrusted:
 ## On a device
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal, and npu for a package
-`turbo-bundle npu-encoder` wrote), through the backend table:
+`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
 open it with `turbo_relation::encoder::DebertaEncoder::open` and
 pass it to `Gliner2Extractor::load_with`. Only the rows the heads read come back from the
 device, as one-token ranges of the range write: each word's first
@@ -184,6 +183,13 @@ over `testdata/tiny-deberta-bundle`, with every count equal and every
 logit within 1e-4. On Metal (Apple M2) these tests and the real
 checkpoint's pass at `model` and `exact`; the figures are in
 docs/receipts/gliner2-metal-920.
+
+The Intel NPU runs the encoder of a package `turbo-bundle npu-encoder`
+wrote ([gliner.md](gliner.md#on-an-intel-npu)), but schema extraction is
+not qualified there. On an Arrow Lake NPU the real checkpoint's test
+(`analysis/schema-extract/tests/device_real.rs`) fails: two of the 256
+logits of one task differ from the CPU's by up to 0.022, and 0.01 is
+allowed. Its 93 decisions and 72 decoded values were the CPU's.
 
 ## Parity
 

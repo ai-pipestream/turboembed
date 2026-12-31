@@ -108,9 +108,10 @@ and at eight, interleaved. On an NPU (`TURBO_TEST_DEVICE=npu`, no
 `GLINER_ENCODER_BUNDLE`, a package `turbo-bundle npu-encoder` wrote) the
 limits are those of F16: logits within 4e-2, rows within 0.025 with a
 cosine of at least 0.99999, and texts longer than the frame are cut to
-it. `server/tests/gliner_npu_served.rs` (ignored) serves such packages on
+it. Its first test fails there on the row limit
+([On an Intel NPU](#on-an-intel-npu)). `server/tests/gliner_npu_served.rs` (ignored) serves such packages on
 the NPU, holds the entities and relations of its responses to the CPU's,
-and times both.
+and times each device alone.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
@@ -525,6 +526,34 @@ third argument names the NPU generation: `mtl-npu`, `arl-npu`, `lnl-npu` or
 Another generation refuses the package, because its rows have not been
 checked there. Only `arl-npu` has been measured.
 
+How accurate it is. The export meets the limits on the reference cases it
+is sealed with. They are not a bound for every text: in
+`analysis/gliner/tests/real_device.rs`, GLiNER small v2.1 misses the row
+limit on two of four texts, by 0.0269 for a sentence with 32 labels and
+0.0251 for 128 repeated words, where 0.025 is allowed. That test fails on
+the NPU. The answers did not change. Over 227 entities of three texts and
+14 GLiNER2 relations, the server returned the same ones as on the CPU,
+with probabilities within 7.3e-4 and 2.0e-3 of the CPU's.
+
+How fast it is, served from one machine (Arrow Lake Core Ultra 7 265T, 20
+threads, Windows, release build, 2026-12-31): GLiNER small v2.1 with four
+labels, 50 calls for the latency and 50 a client for the rate, each device
+alone.
+
+| Text | Device | p50 ms | p99 ms | 1 call at a time | 2 at once | 4 at once |
+|---|---|---|---|---|---|---|
+| 8 words | CPU | 11.9 | 19.8 | 88.0/s | 103.6/s | 112.6/s |
+| | NPU | 46.7 | 68.5 | 21.3/s | 25.1/s | 25.0/s |
+| 74 words, one window | CPU | 39.7 | 46.1 | 25.2/s | 31.3/s | 42.4/s |
+| | NPU | 60.7 | 84.8 | 16.3/s | 22.9/s | 22.9/s |
+| 370 words, two windows | CPU | 168.3 | 179.7 | 5.9/s | 8.4/s | 7.9/s |
+| | NPU | 153.2 | 184.5 | 6.4/s | 10.6/s | 10.7/s |
+
+So the NPU is worth using for documents that fill its windows, and for
+keeping the CPU free: with two calls at once it is already full, at about
+23 windows a second. For short texts the CPU is faster. GLiNER2 relations
+over short texts took 30.4 ms on the CPU and 90.5 ms on the NPU.
+
 What to expect:
 
 - `Capabilities` reports the frame as `context_limit`. Longer documents are
@@ -533,8 +562,8 @@ What to expect:
   `TURBO_E_CAPACITY` unless the request sets `open_span.token_windows`.
 - Every run costs a full frame, whatever the text's length. The CPU runs a
   short sentence at its own length, so there the CPU is the faster one.
-  The encoder's times for a full frame, on the NPU and on that machine's
-  CPU, are in [npu.md](npu.md#deberta-v2-encoder-preflight).
+  The encoder alone breaks even at about 185 tokens. Its times for a full
+  frame are in [npu.md](npu.md#deberta-v2-encoder-preflight).
 - The BiLSTM and the heads run on the host CPU.
 - The first load in a process compiles the encoder. Later loads of the same
   package in that process take the compiled graph from memory.
