@@ -1,22 +1,30 @@
 // Compare YAKE phrases and model vocabulary entries on the same passage.
-// The river uses the counts in the projected chunks, not document weights.
+// The reply numbers the terms of a sparse vector and does not name them.
+// The words a reader guesses are cut by the model's own tokenizer, which
+// gives each word its number, and so the page can name a term.
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
-import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent, type ProjectChunksResponse } from "../../gen/turbo_analysis_pb.js";
+import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { LayerWireStatus, OffsetMode, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
-import { chunkText } from "../../tabs/chunktext.js";
-import { linker } from "../../viz/link.js";
-import { analyzed, finalOf, layerOf, spanOf, typedOf } from "../analysis.js";
-import { recipe } from "../contract.js";
-import { river } from "../figures/river.js";
-import { readIn } from "../readbar.js";
-import { rowWalk } from "../rowwalk.js";
+import { phraseReads, phraseRows, phraseStory, shared, sparseStory, termReads, termRows, type Phrase, type Place, type SparseDoc, type Term } from "../../viz/saliencestory.js";
+import { analyzed, layerOf, spanOf, typedOf } from "../analysis.js";
+import { recipe, type Context } from "../contract.js";
+import { hueKey, rankFigure } from "../ranklist.js";
 import { textOf } from "../viewdoc.js";
 
 const model = "opensearch-neural-sparse-encoding-v1";
-const graphs = new WeakMap<AnalyzeProgressiveEvent, ProjectChunksResponse>();
-type Place = { start: number; end: number };
-type Row = { cells: string[]; places: Place[] };
+/** Vocabulary entry 100 of the pinned model stands for every piece it does not know. */
+const UNKNOWN = 100;
+const WORDS = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"];
+const SPARSE = ["turbo-structure:blocks", ...WORDS, "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:sparse"];
+
+/** What a run asks besides the passage. */
+interface Asked {
+  guesses: string[];
+  query: string;
+}
+const asked = new WeakMap<AnalyzePipelineRequest, Asked>();
+const came = new WeakMap<AnalyzeProgressiveEvent, SparseDoc>();
 
 function annotations(doc: TypedDocumentResult, id: string) {
   const layer = layerOf(doc, id);
@@ -24,52 +32,107 @@ function annotations(doc: TypedDocumentResult, id: string) {
   return layer.annotations;
 }
 
-function table(text: string, title: string, headings: string[], entries: Row[]) {
-  const heading = el("h3", { text: title });
-  if (!entries.length) return el("div", {}, heading, "No entries in this passage.");
-  const passage = el("p", { class: "turbo-note", text });
-  const idle = "Point at a row or use the arrow keys to find its words.";
-  const reading = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-  const rows = entries.map((r) => el("tr", {}, r.cells.map((text, i) => i ? el("td", { text }) : el("th", { scope: "row", text }))));
-  const head = el("thead", {}, el("tr", {}, headings.map((text) => el("th", { scope: "col", text }))));
-  const scroll = el("div", { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": title },
-    el("table", { class: "turbo-matrix" }, head, el("tbody", {}, rows)));
-  rowWalk(scroll, rows, (k) => {
-    rows.forEach((r, i) => r.classList.toggle("lit", i === k));
-    const row = k === null ? undefined : entries[k];
-    let from = 0;
-    passage.replaceChildren();
-    for (const p of row?.places ?? []) {
-      passage.append(text.slice(from, p.start), el("mark", { text: text.slice(p.start, p.end) }));
-      from = p.end;
-    }
-    passage.append(text.slice(from));
-    readIn(reading, row ? row.cells.join(", ") + (row.places.length ? "." : ". The model added this term. It has no source span.") : idle, idle);
+const sparseRequest = (text: string, steps: string[]): AnalyzePipelineRequest =>
+  create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps, model, typedResult: { offsets: OffsetMode.UTF16 }, chunkBudget: steps.includes("turbo:chunker") ? { maxTokens: 510 } : undefined });
+
+/** The number of each piece of a text, by the place it starts at. */
+const piecesOf = (doc: TypedDocumentResult): { id: number; start: number; end: number }[] =>
+  annotations(doc, "turbo:subwords").map((a) => {
+    if (a.value.case !== "subword") throw new Error("Expected a piece of a word.");
+    return { id: a.value.value.vocabId, ...spanOf(a) };
   });
-  return el("div", {}, heading, passage, reading, scroll);
+
+/** The weights of a text, from the greatest down. */
+export function weightsOf(doc: TypedDocumentResult): { id: number; weight: number; places: Place[] }[] {
+  const layers = annotations(doc, "turbo:sparse-terms<turbo:view>");
+  const value = layers[0]?.value;
+  if (layers.length !== 1 || value?.case !== "sparseTerms") throw new Error("Expected one document.");
+  const all = [...value.value.entries].sort((a, b) => b.weight - a.weight || a.termId - b.termId);
+  if (all.some((e) => Boolean(e.span) !== Boolean(e.occurrences.length) || !Number.isFinite(e.weight) || e.weight <= 0)) throw new Error("Incomplete occurrence data or invalid term weight.");
+  return all.map((e) => ({ id: e.termId, weight: e.weight, places: e.occurrences.map(({ start, end }) => ({ start, end })) }));
 }
 
-function counts(text: string, reply: ProjectChunksResponse): HTMLElement {
-  const chunks = reply.projection?.points.filter((p) => p.level === 0) ?? [];
-  if (!chunks.length) throw new Error("No chunks to draw.");
-  const stacks = chunks.map((p) => {
-    const s = reply.chunkTermStacks.find((stack) => stack.unit === p.item);
-    if (!s || s.otherTermCount) throw new Error("Incomplete chunk counts. Try a shorter passage.");
-    return s.segments;
+/** The number of each word that is one piece in the model's vocabulary; null for a word of several pieces and for one the model does not know. */
+export function numbersOf(words: readonly string[], pieces: readonly { id: number; start: number; end: number }[]): (number | null)[] {
+  let at = 0;
+  return words.map((word) => {
+    const piece = pieces.find((p) => p.start === at);
+    const whole = piece?.end === at + word.length && piece.id !== UNKNOWN;
+    at += word.length + 1;
+    return whole ? piece!.id : null;
   });
-  const places = new Map<string, [number, number][]>();
-  for (const s of stacks.flat()) {
-    if (s.occStart.length !== s.frequency || s.occEnd.length !== s.frequency) throw new Error("Missing occurrences.");
-    if (!places.has(s.term)) places.set(s.term, []);
-    s.occStart.forEach((a, i) => places.get(s.term)!.push([a, s.occEnd[i]]));
+}
+
+async function second(text: string, want: Asked, doc: TypedDocumentResult, ctx: Context): Promise<SparseDoc> {
+  const names = new Map<number, string>();
+  let numbers: (number | null)[] = [];
+  if (want.guesses.length) {
+    const cut = typedOf(await analyzed(sparseRequest(want.guesses.join(" "), [...WORDS, "turbo:subwords"]), ctx));
+    numbers = numbersOf(want.guesses, piecesOf(cut));
+    numbers.forEach((id, i) => id !== null && names.set(id, want.guesses[i]));
   }
-  const terms = [...places.keys()].sort((a, b) => places.get(b)!.length - places.get(a)!.length).slice(0, 8);
-  if (!terms.length) return el("p", { text: "No words to draw." });
-  const weights = terms.map((t) => stacks.map((s) => s.find((x) => x.term === t)?.frequency ?? 0));
-  const link = linker();
-  return el("div", { class: "atlas-level" }, el("h3", { text: "Word counts by chunk" }),
-    river({ terms, weights, chunks, length: text.length, occurrences: (t) => places.get(t)!.length }, link),
-    chunkText(text, chunks, link, (t) => places.get(t) ?? []));
+  const weights = new Map<number, number>();
+  if (want.query) {
+    const found = typedOf(await analyzed(sparseRequest(want.query, SPARSE), ctx));
+    for (const p of piecesOf(found)) if (!names.has(p.id) && p.id !== UNKNOWN) names.set(p.id, want.query.slice(p.start, p.end));
+    for (const e of weightsOf(found)) weights.set(e.id, e.weight);
+  }
+  const terms: Term[] = weightsOf(doc).map((t) => {
+    const first = t.places[0];
+    return { ...t, name: t.id === UNKNOWN ? "[UNK]" : first ? text.slice(first.start, first.end) : (names.get(t.id) ?? "") };
+  });
+  return { terms, guesses: want.guesses.map((word, i) => ({ word, id: numbers[i] })), query: want.query, asked: weights };
+}
+
+/** The passage over the list, with the places of what is read marked. */
+function passage(text: string, places: (key: number) => readonly Place[]): { root: HTMLElement; light(key: number | null): void } {
+  const root = el("p", { class: "sl-passage", text });
+  return {
+    root,
+    light(key) {
+      let from = 0;
+      root.replaceChildren();
+      for (const p of key === null ? [] : places(key)) {
+        root.append(text.slice(from, p.start), el("mark", { text: text.slice(p.start, p.end) }));
+        from = p.end;
+      }
+      root.append(text.slice(from));
+    },
+  };
+}
+
+function keywords(text: string, phrases: Phrase[]): HTMLElement {
+  return rankFigure({
+    frames: phraseStory(phrases),
+    heads: ["#", "phrase", "score"],
+    label: "The phrases that YAKE kept",
+    plays: "The phrases in the order of the text, then by score",
+    idle: "Point at a phrase to find it in the passage.",
+    reads: (i) => phraseReads(phrases, i),
+    above: passage(text, (i) => [phrases[i].place]),
+    dense: true,
+    caption: "The phrases in the order of the text",
+    columns: ["phrase", "score"],
+    rows: phraseRows(phrases),
+  });
+}
+
+function sparse(text: string, doc: SparseDoc): HTMLElement {
+  const places = new Map(doc.terms.map((t) => [t.id, t.places]));
+  return rankFigure({
+    frames: sparseStory(doc),
+    heads: ["#", "term", "weight"],
+    label: "The terms with the greatest weight",
+    plays: "The terms of the passage, the terms the model added, and a search",
+    idle: "Point at a term to find it in the passage.",
+    reads: (id) => termReads(doc, id),
+    above: passage(text, (id) => places.get(id) ?? []),
+    below: hueKey(["in the passage", "added by the model"], [0, 5]),
+    dense: true,
+    caption: `The heaviest of the ${doc.terms.length} terms, the added ones that were guessed${shared(doc).length ? " and the ones the search shares" : ""}`,
+    columns: ["term", "number", "weight", "places"],
+    rows: termRows(doc),
+  });
 }
 
 export const salience = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
@@ -80,9 +143,13 @@ export const salience = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>(
     return "The comparison needs the local OpenSearch sparse model. See Setting up below. You can run the keywords above without it.";
   },
   picks(settings) {
+    const text = { kind: "lines" as const, key: "text", label: "Passage", values: settings.all("text"), whole: true };
+    if (settings.one("mode") !== "sparse") return [text];
     return [
-      { kind: "lines", key: "text", label: "Passage", values: settings.all("text"), whole: true },
-      ...(settings.one("mode") === "sparse" ? [{ kind: "choice" as const, key: "model", label: "Model", options: [{ value: model, label: model }] }] : []),
+      { kind: "line", key: "guess", label: "Guess the words the model added", value: settings.one("guess") ?? "" },
+      { kind: "line", key: "query", label: "Search for", value: settings.one("query") ?? "" },
+      text,
+      { kind: "choice", key: "model", label: "Model", options: [{ value: model, label: model }] },
     ];
   },
   request(settings) {
@@ -90,56 +157,41 @@ export const salience = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>(
     if (!text.trim() || [...text].length > 600) throw new Error("Use 1 to 600 characters.");
     const mode = settings.one("mode") ?? "keywords";
     if (mode !== "keywords" && mode !== "sparse") throw new Error("Choose keywords or sparse.");
-    const sparse = mode === "sparse";
-    if (settings.one("model") && (!sparse || settings.one("model") !== model)) throw new Error("Unexpected model.");
-    const steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-stem:terms", "turbo-keywords:yake"];
-    if (sparse) {
-      steps.unshift("turbo-structure:blocks");
-      steps.push("turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:sparse", "turbo:level-builder", "turbo:chunk-vectors");
-    }
-    return create(AnalyzePipelineRequestSchema, {
-      docId: "lesson", text, steps, model: sparse ? model : "", typedResult: { offsets: OffsetMode.UTF16 },
-      ...(sparse ? { chunkBudget: { maxTokens: 12 } } : {}),
-    });
+    if (settings.one("model") && (mode !== "sparse" || settings.one("model") !== model)) throw new Error("Unexpected model.");
+    if (mode === "keywords") return create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: [...WORDS, "turbo-stem:terms", "turbo-keywords:yake"], typedResult: { offsets: OffsetMode.UTF16 } });
+    const guesses = [...new Set((settings.one("guess") ?? "").toLowerCase().replaceAll(",", " ").split(" ").filter(Boolean))];
+    const query = (settings.one("query") ?? "").trim();
+    if (guesses.length > 40 || guesses.join(" ").length > 300 || query.length > 100) throw new Error("Use at most 40 guesses and a search of at most 100 characters.");
+    const request = sparseRequest(text, SPARSE);
+    asked.set(request, { guesses, query });
+    return request;
   },
-  calls: (r) => r.model ? 2 : 1,
+  calls: (request) => {
+    const want = asked.get(request);
+    return 1 + (want?.guesses.length ? 1 : 0) + (want?.query ? 1 : 0);
+  },
   async call(request, ctx) {
     const event = await analyzed(request, ctx);
-    if (request.model) {
-      if (annotations(typedOf(event), "turbo:subwords").length > 510) throw new Error("Use at most 510 pieces.");
-      graphs.set(event, await ctx.clients.analysis.projectChunks({
-        graph: finalOf(event).graph, pcaDims: 2, maxStackSegments: 256, offsets: OffsetMode.UTF16,
-      }, { signal: ctx.signal }));
+    const want = asked.get(request);
+    if (want) {
+      const doc = typedOf(event);
+      if (piecesOf(doc).length > 510) throw new Error("Use at most 510 pieces.");
+      came.set(event, await second(request.text, want, doc, ctx));
     }
     return event;
   },
   draw(box, event, request) {
-    const doc = typedOf(event);
     const { text } = request;
-    const keywords = annotations(doc, "turbo:keywords").map((a) => {
-      if (a.value.case !== "keyword" || !Number.isFinite(a.value.value.score)) throw new Error("Expected a keyword and score.");
-      return { cells: [a.value.value.phrase, a.value.value.score.toFixed(4)], places: [spanOf(a)] };
-    });
-    const result = el("div", { class: "salience atlas-result" });
-    const phrases = table(text, "YAKE in reading order", ["Phrase", "Score"], keywords);
     if (request.model) {
-      const layers = annotations(doc, "turbo:sparse-terms<turbo:view>");
-      const value = layers[0]?.value;
-      if (layers.length !== 1 || value?.case !== "sparseTerms") throw new Error("Expected one document.");
-      const all = [...value.value.entries].sort((a, b) => b.weight - a.weight || a.termId - b.termId);
-      if (all.some((e) => Boolean(e.span) !== Boolean(e.occurrences.length) || !Number.isFinite(e.weight) || e.weight <= 0)) throw new Error("Incomplete occurrence data or invalid term weight.");
-      const rows = all.slice(0, 12).map((e) => {
-        const first = e.occurrences[0];
-        // ID 100 in the pinned vocabulary groups different unknown pieces.
-        const piece = !first ? "[added]" : e.termId === 100 ? "[UNK]" : text.slice(first.start, first.end);
-        return { cells: [String(e.termId), e.weight.toFixed(4), piece, String(e.occurrences.length)], places: e.occurrences };
-      });
-      const graph = graphs.get(event);
-      if (!graph) throw new Error("Missing chunk projection.");
-      result.append(el("p", { class: "turbo-note", text: `${request.model}. ${all.length} terms, ${all.filter((e) => !e.span).length} added.` }),
-        table(text, "Highest weights (up to 12)", ["ID", "Weight", "First piece", "Hits"], rows), counts(text, graph));
+      const doc = came.get(event);
+      if (!doc) throw new Error("This drawing needs the live replies for the guesses and the search.");
+      const added = doc.terms.filter((t) => !t.places.length).length;
+      return box.replaceChildren(el("p", { class: "turbo-note", text: `${request.model}. ${doc.terms.length} terms, ${added} added.` }), sparse(text, doc));
     }
-    result.append(phrases);
-    box.replaceChildren(result);
+    const phrases = annotations(typedOf(event), "turbo:keywords").map((a): Phrase => {
+      if (a.value.case !== "keyword" || !Number.isFinite(a.value.value.score)) throw new Error("Expected a keyword and score.");
+      return { text: a.value.value.phrase, score: a.value.value.score, place: spanOf(a) };
+    });
+    box.replaceChildren(phrases.length ? keywords(text, phrases) : el("p", { text: "YAKE kept no phrase of this passage." }));
   },
 });
