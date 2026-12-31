@@ -218,8 +218,11 @@ runner or omit both for an uncapped runner. With only one value set, the
 supervisor exits before cleanup or registration and names the missing setting.
 
 supervise.sh mounts WORK_DIR as the runner's `_work` directory, points
-TMPDIR into it, and empties it before and after every job. A job that
-fills it fails alone, and the host's root filesystem is untouched. The
+TMPDIR into it, mounts that same `_tmp` directory as the job's `/tmp`,
+and empties the volume before and after every job. A job that fills it
+fails alone. Only what a job installs under its home directory, such as
+`~/.cargo` and `~/.rustup`, still goes to the container's writable layer
+on the host's root filesystem. The
 wipe helper checks its private bind mount before cleanup. It requires the
 root of one ext4 filesystem without nested mounts and matches its device
 number to the kernel's loop backing_file on the Docker host. The root
