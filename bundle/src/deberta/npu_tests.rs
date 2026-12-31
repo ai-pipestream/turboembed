@@ -142,14 +142,55 @@ fn a_package_takes_its_export_as_the_npus_encoder() {
     let seal = fs::read(out.join(ENCODER_SEAL_FILE)).unwrap();
     assert!(String::from_utf8(seal).unwrap().contains("openvino-arl-npu-s8"));
 
-    // A load would never reach a second encoder of one architecture.
     let e = write_npu_package(&out, &f.export, "arl-npu", &f.dir.join("again")).unwrap_err();
-    assert!(e.contains("already has an encoder for arl-npu"), "{e}");
+    assert!(e.contains("already has an encoder of 8 tokens for arl-npu: \"openvino-arl-npu-s8\""), "{e}");
     let both = f.dir.join("both");
     write_npu_package(&out, &f.export, "lnl-npu", &both).unwrap();
     let both = Bundle::open(&both.join(CORE_BUNDLE_SUBDIR)).unwrap();
     let at = turbo::model::choose(&both.manifest, "npu", ir, "lnl-npu").unwrap();
     assert_eq!(both.manifest.artifacts[at].name, "openvino-lnl-npu-s8");
+    assert!(turbo::model::shorter_frames(&both.manifest, at).is_empty());
+}
+
+/// An encoder of each length, whatever the order they are added in: the
+/// longest is the model, the others are its shorter frames, and another
+/// NPU's stays apart.
+#[test]
+fn a_package_takes_an_encoder_of_each_length() {
+    let f = Fixture::new("lengths");
+    let mut package = f.package.clone();
+    for (n, (seq, arch)) in
+        [(16, "arl-npu"), (8, "arl-npu"), (12, "lnl-npu"), (32, "arl-npu"), (12, "arl-npu")].into_iter().enumerate()
+    {
+        fs::write(f.export.join("model.xml"), format!("<net seq=\"{seq}\"/>")).unwrap();
+        f.receipt(|r| r["fixed_seq"] = json!(seq));
+        let out = f.dir.join(format!("out{n}"));
+        write_npu_package(&package, &f.export, arch, &out).unwrap();
+        package = out;
+    }
+    let bundle = Bundle::open(&package.join(CORE_BUNDLE_SUBDIR)).unwrap();
+    let m = &bundle.manifest;
+    let ir = format_bit(TURBO_FORMAT_OPENVINO_IR);
+    let at = turbo::model::choose(m, "npu", ir, "arl-npu").unwrap();
+    assert_eq!(m.artifacts[at].name, "openvino-arl-npu-s32");
+    let shorter = turbo::model::shorter_frames(m, at);
+    let names: Vec<&str> = shorter.iter().map(|&i| m.artifacts[i].name.as_str()).collect();
+    assert_eq!(names, ["openvino-arl-npu-s8", "openvino-arl-npu-s12", "openvino-arl-npu-s16"]);
+    for &i in shorter.iter().chain([&at]) {
+        let a = &m.artifacts[i];
+        let xml = bundle.read_verified(&a.files[0]).unwrap();
+        assert_eq!(xml, format!("<net seq=\"{}\"/>", a.fixed_seq).as_bytes(), "{}", a.name);
+    }
+
+    // An IR for any NPU is already this one's, and no frame of another.
+    let core = package.join(CORE_BUNDLE_SUBDIR);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(core.join("manifest.json")).unwrap()).unwrap();
+    manifest["artifacts"][at]["target"] = json!("");
+    manifest.as_object_mut().unwrap().remove("files");
+    crate::seal::seal_manifest(manifest, &core).unwrap();
+    write_package_seal(&package).unwrap();
+    let e = write_npu_package(&package, &f.export, "mtl-npu", &f.dir.join("any")).unwrap_err();
+    assert!(e.contains("already has an encoder"), "{e}");
 }
 
 #[test]
@@ -179,7 +220,7 @@ fn an_export_that_was_not_checked_is_refused() {
         ("model.bin: not the file", |r| r["bin_sha256"] = json!("0".repeat(64))),
         ("cases.npz: not the file", |r| r["cases_sha256"] = json!("0".repeat(64))),
         ("a frame of 4096 tokens", |r| r["fixed_seq"] = json!(4096)),
-        ("a frame of 2 rows", |r| r["fixed_batch"] = json!(2)),
+        ("a batch of 2 frames", |r| r["fixed_batch"] = json!(2)),
     ];
     for (want, change) in changes {
         f.receipt(change);
@@ -194,8 +235,16 @@ fn an_export_that_was_not_checked_is_refused() {
 #[test]
 fn another_kind_of_package_or_device_is_refused() {
     let f = Fixture::new("kind");
-    let e = write_npu_package(&f.package, &f.export, "arl", &f.out()).unwrap_err();
-    assert!(e.contains("not an arch label of the npu backend"), "{e}");
+    let there = || fs::read_dir(&*f.dir).unwrap().count();
+    let before = there();
+    for arch in ["arl", "-npu", "intel-npu-", "ARL-npu", "a/b-npu", "../../../arl-npu", "intel-npu-../643e"] {
+        let e = write_npu_package(&f.package, &f.export, arch, &f.out()).unwrap_err();
+        assert!(e.contains("not an arch label of the npu backend"), "{arch}: {e}");
+        assert_eq!(there(), before, "{arch}: something was written");
+    }
+    // As the device lists an NPU it has no name for.
+    write_npu_package(&f.package, &f.export, "intel-npu-643e", &f.out()).unwrap();
+    fs::remove_dir_all(f.out()).unwrap();
     fs::create_dir(f.out()).unwrap();
     assert!(f.add().unwrap_err().contains("the output directory must be new"));
     assert!(f.out().is_dir(), "a directory that was there stays");

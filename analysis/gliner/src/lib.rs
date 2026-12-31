@@ -9,6 +9,7 @@ mod heads;
 mod lora;
 pub mod open_span;
 mod output;
+mod overlap;
 pub mod package;
 mod packing;
 mod precision;
@@ -404,19 +405,31 @@ impl Model {
         }
         let width = self.encoder.config().hidden;
         let mut scored = Vec::with_capacity(packed.len());
-        let mut states = Vec::new();
-        for run in packed.chunks(table.max_batch()) {
-            // Each input's prompts' and words' states, one row each, in
-            // order, one input after another.
-            table.states(run, &mut states)?;
+        let runs: Vec<_> = packed.chunks(table.max_batch()).collect();
+        // Each input's prompts' and words' states, one row each, in order,
+        // one input after another.
+        let heads = |run: &&[&PackedInput], states: &[f32]| {
             let mut at = 0;
-            for p in run {
+            for p in *run {
                 let n = p.prompts.len() + p.words.len();
                 scored.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
                 at += n;
             }
-        }
+            Ok(())
+        };
+        overlap::each_run(&runs, self.overlaps(), |run, states| table.states(run, states), heads)?;
         Ok(scored)
+    }
+
+    /// Whether the encoder and the heads run on different processors, so
+    /// that one may work while the other does.
+    fn overlaps(&self) -> bool {
+        self.execution().is_some_and(|e| e.backend != "cpu") && self.heads_device() == turbo::device::Device::Cpu
+    }
+
+    /// Windows worth handing to one [`score_batch_for`](Self::score_batch_for).
+    pub(crate) fn call_limit(&self) -> usize {
+        self.batch_limit() * if self.overlaps() { overlap::RUNS } else { 1 }
     }
 
     /// The heads over one input's states, its prompts' rows then its

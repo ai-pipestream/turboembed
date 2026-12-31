@@ -3,7 +3,7 @@
 //! head slice: one sequence of 1, 2 and 40 projected words. And out_project,
 //! whose first layer runs once a word, against its product over each span,
 //! alone and on every path that scores spans.
-use super::{Dense, Heads, Mlp, OutputHead, PairLayer, SpanHead, Work};
+use super::{Dense, Heads, LastLayer, Mlp, OutputHead, PairLayer, SpanHead, Work};
 use turbo::cpu::MatrixWorkers;
 use turbo::head::sigmoid_f64 as sigmoid;
 use turbo::safetensors::{Dtype, File};
@@ -140,14 +140,17 @@ fn a_span_adds_its_two_words_rows_to_out_projects_product() {
         let (w1, b1) = (values(&mut seed, d * n), values(&mut seed, d));
         let head = OutputHead {
             first: PairLayer::new(w.clone(), b.clone(), n, d).unwrap(),
-            last: middle.map(|_| Dense::new(&w1, b1.clone(), d, n).unwrap()),
+            last: middle.map(|_| LastLayer::new(w1.clone(), b1.clone(), d, n).unwrap()),
         };
         let (mut firsts, mut lasts, mut mid, mut y) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut workers = MatrixWorkers::default();
         head.first.run((&starts, &ends), words, &mut firsts, &mut lasts, &mut workers).unwrap();
-        head.run(&spans, (&firsts, &lasts), &mut mid, &mut y, &mut workers).unwrap();
-        assert_eq!(y.len(), spans.len() * d);
-        for (&(i, j), got) in spans.iter().zip(y.chunks_exact(d)) {
+        // Four labels, fewer than out_project's width, as a call has them.
+        let prompts = values(&mut seed, 4 * d);
+        let scorer = head.scorer(&prompts).unwrap();
+        head.run(&spans, (&firsts, &lasts), &scorer, &mut mid, &mut y).unwrap();
+        assert_eq!(y.len(), spans.len() * 4);
+        for (&(i, j), got) in spans.iter().zip(y.as_chunks::<4>().0) {
             let x: Vec<f64> =
                 starts[i * d..(i + 1) * d].iter().chain(&ends[j * d..(j + 1) * d]).map(|&v| f64::from(v)).collect();
             let mut want = product(&w, &b, &x);
@@ -155,6 +158,7 @@ fn a_span_adds_its_two_words_rows_to_out_projects_product() {
                 want.iter_mut().for_each(|v| *v = v.max(0.0));
                 want = product(&w1, &b1, &want);
             }
+            let want = product(&prompts, &[0.0; 4], &want);
             let worst = got.iter().zip(&want).map(|(&a, b)| (f64::from(a) - b).abs()).fold(0.0, f64::max);
             assert!(worst < 2e-5, "words {i} to {j}, middle {middle:?}: max abs diff {worst:e}");
         }
@@ -209,6 +213,25 @@ fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
         let layer = PairLayer::new(vec![1.0; weight], vec![0.0; bias], n, d);
         assert_eq!(layer.err().as_deref(), Some("gliner head shape mismatch"), "{weight} {bias} {n} {d}");
     }
+    for (weight, bias, n, k) in [(5, 2, 2, 3), (6, 3, 2, 3), (0, 2, 2, 0), (0, 0, 0, 3)] {
+        let layer = LastLayer::new(vec![1.0; weight], vec![0.0; bias], n, k);
+        assert_eq!(layer.err().as_deref(), Some("gliner head shape mismatch"), "{weight} {bias} {n} {k}");
+    }
+    // A label's prompt row is as wide as out_project's output, 2 for both
+    // heads here; the MLP's first layer is 3 wide, which no prompt follows.
+    let one = OutputHead { first: PairLayer::new(vec![1.0; 8], vec![0.0; 2], 2, 2).unwrap(), last: None };
+    let mlp = OutputHead {
+        first: PairLayer::new(vec![1.0; 12], vec![0.0; 3], 3, 2).unwrap(),
+        last: Some(LastLayer::new(vec![1.0; 6], vec![0.0; 2], 2, 3).unwrap()),
+    };
+    for head in [&one, &mlp] {
+        let mlp = head.last.is_some();
+        for len in [1, 3, 5] {
+            let made = head.scorer(&vec![1.0; len]).map(|s| s.bias.len());
+            assert_eq!(made, Err("gliner head shape mismatch".to_string()), "{len} values, MLP {mlp}");
+        }
+        assert_eq!(head.scorer(&[1.0; 4]).map(|s| s.bias.len()), Ok(2), "two labels, MLP {mlp}");
+    }
     // The ReLU that follows would turn a NaN into 0.
     let layer = PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap();
     let (mut firsts, mut lasts, mut workers) = (Vec::new(), Vec::new(), MatrixWorkers::default());
@@ -220,12 +243,24 @@ fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
     }
     // Two finite rows can add up to an infinity, and the ReLU turns -inf into 0 too.
     let (mut mid, mut y) = (Vec::new(), Vec::new());
-    for last in [None, Some(Dense::new(&[1.0, 1.0], vec![0.5; 2], 2, 1).unwrap())] {
+    for last in [None, Some(LastLayer::new(vec![1.0, 1.0], vec![0.5; 2], 2, 1).unwrap())] {
         let head = OutputHead { first: PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap(), last };
+        let mlp = head.last.is_some();
+        let scorer = head.scorer(if mlp { &[1.0; 2] } else { &[1.0] }).unwrap();
         for (first, last) in [(-2.5e38, -2.5e38), (2.5e38, 2.5e38), (f32::NAN, 1.0), (1.0, f32::NAN)] {
-            let made = head.run(&[(0, 0)], (&[first], &[last]), &mut mid, &mut y, &mut workers);
-            let mlp = head.last.is_some();
+            let made = head.run(&[(0, 0)], (&[first], &[last]), &scorer, &mut mid, &mut y);
             assert_eq!(made, Err("gliner non-finite head activation".to_string()), "{first} + {last}, MLP {mlp}");
         }
+    }
+    // A label's product can overflow where every span row is finite: in p W
+    // (1e10 x 1e30), or only once it meets the span (2e35 x 2e4).
+    for (weight, prompt, word) in [(1e30, 1e10, 1.0), (1e15, 1e20, 1e4)] {
+        let head = OutputHead {
+            first: PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap(),
+            last: Some(LastLayer::new(vec![weight; 2], vec![0.0; 2], 2, 1).unwrap()),
+        };
+        let scorer = head.scorer(&[prompt; 2]).unwrap();
+        let made = head.run(&[(0, 0)], (&[word], &[word]), &scorer, &mut mid, &mut y);
+        assert_eq!(made, Err("gliner non-finite span score".to_string()), "weights {weight}, prompt {prompt}");
     }
 }

@@ -26,7 +26,7 @@ pub unsafe extern "C" fn turbo_session_run(
             if s.model.info.task == TURBO_TASK_RERANK {
                 r = rerank::run_pairs(s, &mut state)?;
             } else {
-                backend::check(b, "session_run", |err| (s.run)(s.raw, &mut r, err))?;
+                backend::check(b, "session_run", |err| (s.run)(s.raw_on(w.frame), &mut r, err))?;
                 check_run(b, &r, w.tokenized)?;
                 if !r.host.is_null() && s.model.info.task == TURBO_TASK_EMBED {
                     let bytes = w.batch as usize * w.output_dim as usize * 4;
@@ -53,6 +53,7 @@ pub unsafe extern "C" fn turbo_session_run(
             i.host_allocs = r.host_allocs + CORE_RUN_ALLOCS;
             i.device_allocs = r.device_allocs;
             i.stage = r.stage;
+            i.artifact_sha256 = s.artifact_on(w.frame);
             res.output = r.output;
             res.host = r.host;
             res.read.store(0, Ordering::Relaxed);

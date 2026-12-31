@@ -2,10 +2,7 @@
 
 use std::sync::PoisonError;
 
-use super::{
-    Candidate, Dense, Lstm, Matrix, Mlp, Mode, OutputHead, PairLayer, PromptHead, SPANS, SpanHead, Weights, Work,
-    finite, memory, sigmoid, size,
-};
+use super::{Candidate, Dense, LastLayer, Lstm, Mlp, OutputHead, PairLayer, PromptHead, SpanHead, Weights, Work};
 
 impl super::Heads {
     /// Frozen word and prompt features for output and boundary training,
@@ -46,24 +43,12 @@ impl super::Heads {
             prompt_inputs: projected[..labels * d].to_vec(),
             pairs: pairs.iter().map(|&(start, end)| (start, end + 1)).collect(),
         };
-        let scorer = Matrix::from_rows(&[&w.prompts], d).map_err(memory)?;
-        let mut candidates = Vec::new();
-        span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
-        for block in pairs.chunks(SPANS) {
-            for &(i, j) in block {
-                input.spans.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
-                input.spans.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
-            }
-            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
-            let logits = size(&mut w.logits, block.len(), labels);
-            scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
-            finite(logits, "span score")?;
-            for (&(i, j), row) in block.iter().zip(logits.chunks_exact(labels)) {
-                for (label, &logit) in row.iter().enumerate() {
-                    candidates.push(Candidate { start: i, end: j + 1, label, logit, score: sigmoid(logit) });
-                }
-            }
+        for &(i, j) in &pairs {
+            input.spans.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
+            input.spans.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
         }
+        span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
+        let candidates = super::span_scores(span, &pairs, labels, &mut w)?;
         Ok((input, candidates))
     }
 
@@ -96,7 +81,7 @@ impl super::Heads {
         let span = match &params[..output_len] {
             [w0, b0, w1, b1] => OutputHead {
                 first: PairLayer::new(w0.clone(), b0.clone(), f, h)?,
-                last: Some(Dense::new(w1, b1.clone(), h, f)?),
+                last: Some(LastLayer::new(w1.clone(), b1.clone(), h, f)?),
             },
             [weight, bias] => OutputHead { first: PairLayer::new(weight.clone(), bias.clone(), h, h)?, last: None },
             _ => unreachable!(),

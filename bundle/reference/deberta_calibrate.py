@@ -40,6 +40,7 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 
 import numpy as np
@@ -62,7 +63,7 @@ BLOCK = 128
 
 
 def read_frames(path, seq):
-    """The token frames of a `deberta_calibration` file: a line of ids for each, comment lines apart."""
+    """The token frames, of at most `seq` ids, of a `deberta_calibration` file: a line each, comment lines apart."""
     frames = []
     for line in path.read_text(encoding="ascii").splitlines():
         if line.startswith("#"):
@@ -74,6 +75,18 @@ def read_frames(path, seq):
     if not frames:
         raise ValueError("expected calibration frames")
     return frames
+
+
+def pieces(ids, seq):
+    """A frame as frames of at most `seq` tokens, which hold every token of it, each between its first and last one.
+
+    A longer frame gives pieces of `seq`. The last one ends where the frame does, over tokens of the one before it.
+    """
+    if len(ids) <= seq:
+        return [ids]
+    last = len(ids) - seq + 1
+    starts = [*range(1, last, seq - 2), last]
+    return [np.concatenate((ids[:1], ids[at:at + seq - 2], ids[-1:])) for at in starts]
 
 
 def _observed(core, graph, values, frames, seq):
@@ -312,7 +325,9 @@ def export(source, out, cpu_sha256, frames_path):
     validate_ports(parent, hidden, seq)
     if precise_layers(parent):
         raise ValueError("the source export already marks layers: calibrate before deberta_stream")
-    frames = read_frames(frames_path, seq)
+    if seq < 3:
+        raise ValueError("a piece of a frame needs a token between its first and last")
+    frames = [piece for ids in read_frames(frames_path, sys.maxsize) for piece in pieces(ids, seq)]
     graph, scores, shares = calibrated(core, parent, frames, seq)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         saved = Path(tmp) / "ir"
