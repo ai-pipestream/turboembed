@@ -184,6 +184,10 @@ pub(crate) struct Scorer {
 impl OutputHead {
     /// The scorer of `prompts`, one row a label, for the spans of a window.
     pub(crate) fn scorer(&self, prompts: &[f32]) -> Result<Scorer, String> {
+        // A prompt row is as wide as out_project's output; a remainder would be dropped.
+        if !prompts.len().is_multiple_of(self.last.as_ref().map_or(self.first.n, |last| last.n)) {
+            return Err("gliner head shape mismatch".into());
+        }
         let Some(last) = &self.last else {
             let rows = Matrix::from_rows(&[prompts], self.first.n).map_err(memory)?;
             return Ok(Scorer { rows, bias: vec![0.0; prompts.len() / self.first.n] });

@@ -217,6 +217,21 @@ fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
         let layer = LastLayer::new(vec![1.0; weight], vec![0.0; bias], n, k);
         assert_eq!(layer.err().as_deref(), Some("gliner head shape mismatch"), "{weight} {bias} {n} {k}");
     }
+    // A label's prompt row is as wide as out_project's output, 2 for both
+    // heads here; the MLP's first layer is 3 wide, which no prompt follows.
+    let one = OutputHead { first: PairLayer::new(vec![1.0; 8], vec![0.0; 2], 2, 2).unwrap(), last: None };
+    let mlp = OutputHead {
+        first: PairLayer::new(vec![1.0; 12], vec![0.0; 3], 3, 2).unwrap(),
+        last: Some(LastLayer::new(vec![1.0; 6], vec![0.0; 2], 2, 3).unwrap()),
+    };
+    for head in [&one, &mlp] {
+        let mlp = head.last.is_some();
+        for len in [1, 3, 5] {
+            let made = head.scorer(&vec![1.0; len]).map(|s| s.bias.len());
+            assert_eq!(made, Err("gliner head shape mismatch".to_string()), "{len} values, MLP {mlp}");
+        }
+        assert_eq!(head.scorer(&[1.0; 4]).map(|s| s.bias.len()), Ok(2), "two labels, MLP {mlp}");
+    }
     // The ReLU that follows would turn a NaN into 0.
     let layer = PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap();
     let (mut firsts, mut lasts, mut workers) = (Vec::new(), Vec::new(), MatrixWorkers::default());
