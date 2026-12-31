@@ -15,6 +15,8 @@ use turbo_analysis::Execution;
 mod failure;
 mod info;
 mod session_run;
+#[cfg(feature = "_test-frames")]
+pub mod test_frames;
 pub use failure::{RunFailure, run_error};
 pub use info::{Device, EncoderInfo, EncoderOptions, Precision, RANGE_PER_TOKEN, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};

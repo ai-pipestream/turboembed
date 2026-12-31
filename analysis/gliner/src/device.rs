@@ -199,14 +199,18 @@ impl Table {
 
     /// The states of `p`'s prompts then its words, as [`states`](Self::states)
     /// gives them, from one run of `p` on every session, each session
-    /// once, a failed run keeping the core's status: what a session sets
-    /// up on its first run happens here, before any call takes it.
+    /// once in every frame it has, a failed run keeping the core's status:
+    /// what a session sets up on its first run happens here, before any
+    /// call takes it.
     pub(crate) fn warm(&self, p: &PackedInput) -> Result<Vec<f32>, turbo::status::Error> {
         use turbo::status::{Error, INTERNAL};
         let mut out = Vec::new();
         self.runs.with_every_run(|run| {
             fill(run, &[p]).map_err(|m| Error::new(INTERNAL, m))?;
-            self.encode(run, &mut out)?;
+            for width in run.encoder.warm_widths(run.rows.seq())? {
+                run.rows.widen(width);
+                self.encode(run, &mut out)?;
+            }
             if out.len() != run.ranges.len() * self.width {
                 return Err(Error::new(INTERNAL, "gliner encoder bundle: the run returned the wrong number of states"));
             }

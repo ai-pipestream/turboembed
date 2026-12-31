@@ -4,10 +4,11 @@
 //! request reaches it, and a model that loads but cannot run is refused
 //! while the old load still serves. A bundle's sessions each run one
 //! row; a GLiNER, GLiNER2 or GLiREL package runs one input as a call
-//! does, its encoder once on each encoder session and its heads over the
-//! last run's states. The passes are not counted in the model's series.
-//! The server's own pass on a model that may be down (`down.rs`) is the
-//! same one, on the sessions it serves with.
+//! does, its encoder on each encoder session once at every length it was
+//! compiled at, and its heads over the last run's states. The passes are
+//! not counted in the model's series. The server's own pass on a model
+//! that may be down (`down.rs`) is the same one, on the sessions it
+//! serves with.
 
 use std::collections::HashMap;
 use std::time::Instant;
