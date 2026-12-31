@@ -336,6 +336,7 @@ async fn real_gliner_and_gliner2_served_parity_and_latency() {
                         run_relations(&mut client, &r_cpu, seeded.clone(), req_labels.clone(), 0.5, false).await;
                     assert!(f_cpu.is_empty(), "{f_cpu:?}");
                     let (_, want) = extract_rows(&done_cpu.graph);
+                    assert!(!want.is_empty(), "gliner2 case {idx}: no relation to compare");
                     for target in [&r_gpu, &r_sel] {
                         let (f_gpu, done_gpu) =
                             run_relations(&mut client, target, seeded.clone(), req_labels.clone(), 0.5, false).await;

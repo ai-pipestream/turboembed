@@ -103,36 +103,40 @@ pub fn extract_rows(graph_bytes: &[u8]) -> (Document, Vec<(usize, usize, String,
 }
 
 /// The GLiNER2 reference texts (analysis/relation), each with its labels and
-/// a graph whose entities are its words.
+/// a graph whose entities are the arguments of its reference relations. An
+/// entity must start and end where a word of the model does: any other pair
+/// scores zero, and the step finds no relation.
 #[allow(dead_code)]
 pub fn gliner2_cases() -> Vec<(String, Vec<String>, Vec<u8>)> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../analysis/relation/tests/fixtures/gliner2/real.json");
     let reference: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    reference["cases"]
-        .as_array()
-        .unwrap()
+    let list = |v: &Value, key: &str| v[key].as_array().unwrap().clone();
+    list(&reference, "cases")
         .iter()
         .map(|case| {
             let text = case["text"].as_str().unwrap().to_owned();
-            let labels: Vec<String> =
-                case["labels"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_owned()).collect();
-            let mut toks = Vec::new();
-            let mut i = 0;
-            let bytes = text.as_bytes();
-            while i < bytes.len() {
-                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                    i += 1;
-                }
-                let start = i;
-                while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                    i += 1;
-                }
-                if i > start {
-                    toks.push((start as u32, i as u32));
-                }
-            }
-            let mentions: Vec<(u32, u32, u32, u32, &str)> =
-                toks.iter().enumerate().map(|(idx, &(s, e))| (s, e, idx as u32, (idx + 1) as u32, "ENT")).collect();
+            let labels: Vec<String> = list(case, "labels").iter().map(|l| l.as_str().unwrap().to_owned()).collect();
+            let toks: Vec<(u32, u32)> = text
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .map(|w| (w.as_ptr() as usize - text.as_ptr() as usize, w.len()))
+                .filter(|&(_, len)| len > 0)
+                .map(|(at, len)| (at as u32, (at + len) as u32))
+                .collect();
+            let mut arguments: Vec<(u32, u32)> = list(case, "relations")
+                .iter()
+                .flat_map(|r| [&r["head"], &r["tail"]].map(|a| [&a[0], &a[1]].map(|v| v.as_u64().unwrap() as u32)))
+                .map(|[start, end]| (start, end))
+                .collect();
+            arguments.sort_unstable();
+            arguments.dedup();
+            let mentions: Vec<(u32, u32, u32, u32, &str)> = arguments
+                .iter()
+                .map(|&(start, end)| {
+                    let first = toks.iter().position(|t| t.0 == start).expect("a word starts the argument");
+                    let last = toks.iter().position(|t| t.1 == end).expect("a word ends the argument");
+                    (start, end, first as u32, last as u32 + 1, "ENT")
+                })
+                .collect();
             let seeded = graph(&text, &[(0, text.len() as u32)], &toks, &mentions);
             (text, labels, seeded)
         })

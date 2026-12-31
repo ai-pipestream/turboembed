@@ -96,7 +96,8 @@ async fn entities_are_served_on_the_npu() {
 
     // One sentence of several frames is refused, unless the call lets
     // windows split it.
-    let one = [TEXT.split(". ").next().unwrap(); 4].join(", ") + ".";
+    let sentence = TEXT.split(". ").next().unwrap();
+    let one = vec![sentence; 1 + frame as usize / sentence.split(' ').count()].join(", ") + ".";
     let refused = entities(&mut client, "npu", &one, false).await.expect_err("a sentence over the frame");
     assert_eq!(refused.failure.as_ref().unwrap().turbo_code, TURBO_E_CAPACITY, "{refused:?}");
 
@@ -157,11 +158,11 @@ async fn relations_are_served_on_the_npu() {
                 let of_model = extract_rows(&done.graph).1;
                 rows.push(of_model.into_iter().map(|(s, o, l, p)| ((s, o, l), f64::from(p))).collect::<Vec<_>>());
             }
+            assert!(!rows[0].is_empty(), "case {case}: no relation to compare");
             worst = worst.max(alike(&rows[0], &rows[1]));
             found += rows[0].len();
         }
     }
-    assert!(found > 0, "no relation to compare");
     println!("{found} relations, largest difference of a probability {worst:.1e}");
     let [cpu, npu] = ms.map(stats);
     println!("timing turbo:zero-shot-relations: cpu {cpu}; npu {npu}");
