@@ -292,6 +292,11 @@ commit before them must be regenerated where a line says
   Potion on the CPU and keeps the catalog, vocabularies and training
   runs in a private temporary folder (#5164).
 
+- GLiNER's span heads on the CPU take the labels through `out_project`'s
+  last layer once a window, not every span: the spans of a full window
+  are scored about 2.5 times as fast on four threads, on every backend
+  whose heads run on the host.
+
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
   `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no

@@ -60,13 +60,14 @@ impl Heads {
             SpanHead::Marker { start, end, span } => {
                 let pair = &span.first;
                 let out_first = LinearWeights { weight: &pair.raw, bias: &pair.b, out_dim: pair.n, in_dim: 2 * pair.d };
+                let out_last = span.last.as_ref();
                 SpanWeights::Marker {
                     start_first: as_linear(&start.first),
                     start_last: as_linear(&start.last),
                     end_first: as_linear(&end.first),
                     end_last: as_linear(&end.last),
                     out_first,
-                    out_last: span.last.as_ref().map(as_linear),
+                    out_last: out_last.map(|l| LinearWeights { weight: &l.raw, bias: &l.b, out_dim: l.n, in_dim: l.k }),
                 }
             }
             SpanHead::Token { proj_token, proj_label, out } => SpanWeights::Token {
