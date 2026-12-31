@@ -42,7 +42,7 @@ Splitting a text into words or subwords is called **tokenization**,
 and what comes out are **tokens**. People use the name for both rows,
 which causes a lot of confusion. The tokens of a search engine are
 words. The bottom row shows the subwords that this model's tokenizer
-returned. Later we'll see what it left out.
+returned. Further down we'll meet a text where words go missing in it.
 
 The three steps are separate. In the call under **Show the call** they
 are three names in `steps`: `turbo-sentdetect:rules` finds the
@@ -266,12 +266,6 @@ subwords. A word that its tokenizer can't build from the vocabulary is
 **out of vocabulary**. The whole word becomes one unknown token,
 `[UNK]`, and this model drops it.
 
-The order matters. When you ask Potion to make a vector with
-`TRUNCATE_MODEL`, it first cuts long texts by character count. It
-then keeps the first 512 tokens, including the unknown ones, and
-only then drops `[UNK]`. So even a short bottom row doesn't tell
-you whether the whole text fit.
-
 The vocabulary does have `は`, and the first `は` of the text, after
 `氏`, is read. The second one stands straight after the name. This
 tokenizer breaks a text at spaces, at punctuation and around each
@@ -283,6 +277,11 @@ So the vector this model makes for the two sentences is an average with
 both travellers left out. You get no error and no warning. The picture
 is how you find out: run a sample of your own text against the model
 you plan to use, and look for words with nothing under them.
+
+A short bottom row doesn't tell you either whether a long text fit. When
+you ask Potion for a vector with `TRUNCATE_MODEL`, it cuts the text by
+character count, keeps the first 512 tokens with the unknown ones among
+them, and drops `[UNK]` only after that.
 
 Run the paragraph at the top of the page with the second model as
 well. `Passepartout` is `Passe`, `part` and `out` there, with the ids
