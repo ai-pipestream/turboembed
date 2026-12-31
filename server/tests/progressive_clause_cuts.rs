@@ -126,6 +126,26 @@ async fn a_clause_longer_than_the_budget_is_cut_between_words() {
     s.stop().await;
 }
 
+#[tokio::test]
+async fn the_step_works_with_a_normalizer_and_its_layer_alias() {
+    let (s, mut c) = serve().await;
+    let spaced = LONG_SENTENCE.replace(", ", ",  ");
+    let steps = &[
+        "turbo:normalize:whitespace",
+        "turbo-sentdetect:rules",
+        "turbo-tokenize:uax29-untyped",
+        "turbo:structure-boundaries",
+        "turbo:clause-cuts",
+        "turbo:subwords",
+        "turbo:chunker",
+    ];
+    let rows = leaves(&mut c, &spaced, steps).await;
+    assert_fits_and_covers(&rows, &spaced);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(rows.iter().skip(1).all(|r| r.cut == "clause"), "{rows:?}");
+    s.stop().await;
+}
+
 /// Every chunk fits the budget, and the chunks cover `text` in order with
 /// only whitespace between two of them.
 fn assert_fits_and_covers(rows: &[Leaf], text: &str) {
