@@ -81,8 +81,9 @@ their own sections below.
   selected against 1761 target boundaries). This is the one-layer
   small SaT variant; the wtpsplit peer above used the three-layer
   weights, so the two sentence rows are not the same model in two
-  runtimes. The record's throughput field is one in-process timing,
-  not a 20-run receipt.
+  runtimes. The record's throughput field is one in-process timing;
+  the 20-run receipt is `throughput/turbo-sat-en-ewt.json` (see
+  Throughput receipts below).
 
 ## Conditioning
 
@@ -202,7 +203,9 @@ whitespace baseline beats UAX #29 and matches Stanza's bench score;
 it-markit goes the same way. The fi-ftb and it-markit test files are
 single documents for this scorer, so their bootstrap intervals
 degenerate to the point score. The token-split head's row lands
-here when a trained bundle exists.
+here when a trained bundle exists. The en-ewt command's 20-run
+receipt is `throughput/turbo-tokenize-en-ewt.json` (see Throughput
+receipts below).
 
 The en-masc row (`turbo-tokenize-en-masc-test.json`, via
 `--gold-masc`) scores the same tiers against MASC 3.0.0's Penn
@@ -513,6 +516,35 @@ capture the same evening is not used: it began at host load
 13.74 under other lanes' CI and its seconds followed that load
 down from 10.15 s to 7.35 s.
 
+Two receipts for our own tiers followed on 2026-12-31, over the
+same 2077 English EWT sentences, from a clean tree at commit
+`7cd24cd6d8fd` with `turbo-eval` built in release from that commit.
+`turbo-eval analysis` will not overwrite an existing record, so each
+timed command is `sh -c "exec turbo-eval analysis ..."` writing a
+record named by the shell's process id; on this host a
+`sh -c "exec true"` run timed the same as `true` alone, so the
+wrapper adds no measurable time. One run before each receipt
+reproduced the committed record's scores exactly (for SaT only the
+record's conditioning text differs, in the scorer's newer wording),
+and the 20 records of each receipt are identical apart from the
+in-process `throughput_sentences_per_second` field. That field
+changes on every run, so these receipts hash no output file.
+
+- `throughput/turbo-tokenize-en-ewt.json`, the `uax29` and
+  `whitespace` tiers in one command: min 40.4 ms, mean 42.0 ms, p50
+  41.5 ms (50034 sentences/s), p99 and max 44.1 ms, at host load
+  4.10 for every run (each run is shorter than the kernel's
+  5-second load sampling).
+- `throughput/turbo-sat-en-ewt.json`, the SaT sentence tier with
+  the `sat-1l-sm` bundle on CPU: min 2.17 s, mean 2.20 s, p50 2.20 s
+  (943.55 sentences/s), p99 and max 2.23 s, beginning at host load
+  5.42 and peaking at 7.53 from other work on the host, with no
+  run leaving that 2.17 to 2.23 s band. The record's in-process
+  figure (2553 sentences/s) times segmentation alone; the receipt
+  times the whole command, bundle load, gold parse and scoring
+  included. The wtpsplit receipt above runs the three-layer
+  `sat-3l` weights, a different model in a different runtime.
+
 Receipts for the other analysis systems land as their booked runs
 complete; the records above still carry at most the single
 in-process timing their own sections state.
@@ -612,6 +644,19 @@ python3 analysis/eval/reference/throughput_receipt.py \
   --output <out-dir>/gliner-wnut17.txt \
   -- docker run --rm --network none -v <out-dir>:/out \
   turbo-peer-gliner:0.2.21-small-v2.1 /out/wnut17-test.tsv /out/gliner-wnut17.txt
+
+# Throughput receipt for one of our tiers (SaT shown; turbo-eval on
+# PATH; each run writes its own record because turbo-eval does not
+# overwrite one, and the bundle path ends in / so that the receipt
+# records it as a placeholder inside the one sh -c argument)
+python3 analysis/eval/reference/throughput_receipt.py \
+  analysis/eval/records/peer-analysis-1521/throughput/turbo-sat-en-ewt.json 2077 \
+  --path gold-dir=<gold-dir> --path out-dir=<out-dir> \
+  --path sat-1l-sm-bundle-dir=<sat-1l-sm-bundle-dir> \
+  -- sh -c "exec turbo-eval analysis --gold <gold-dir>/en_ewt-ud-test.conllu \
+  --sha256 fa024f43dc5da3c5ac02563bc9bd0e974f46cbb1560823976a8f342a37dc494a \
+  --system turbo-sat-1l-sm-cpu --sentences sat \
+  --sat-bundle <sat-1l-sm-bundle-dir>/ --out <out-dir>/turbo-sat-en-ewt-\$\$.json"
 ```
 
 Recorded 2026-10-28 under load average about 31 to 36, except

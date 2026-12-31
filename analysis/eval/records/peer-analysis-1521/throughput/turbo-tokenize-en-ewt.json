@@ -1,0 +1,128 @@
+{
+  "schema": "turboembed.throughput-receipt.v1",
+  "command": [
+    "sh",
+    "-c",
+    "exec turbo-eval analysis --gold <gold-dir>/en_ewt-ud-test.conllu --sha256 fa024f43dc5da3c5ac02563bc9bd0e974f46cbb1560823976a8f342a37dc494a --tokenize uax29 --tokenize whitespace --out <out-dir>/turbo-tokenize-en-ewt-$$.json"
+  ],
+  "commit": "7cd24cd6d8fd9c9c938efb50f7f00d36d16f4eca",
+  "working_tree": {
+    "dirty": false,
+    "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "sentences_per_run": 2077,
+  "output_file": null,
+  "runs": [
+    {
+      "seconds": 0.04242032900219783,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04196277399751125,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.043111457001941744,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.041511580006044824,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.042706760999863036,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04352833599841688,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.041457879000518005,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04160773199691903,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04137702600564808,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04088815100112697,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.040852263002307154,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04150743199716089,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.044109845999628305,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04209692700533196,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04055012200115016,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04037098200205946,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04124123899964616,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.044103943997470196,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.04101745599473361,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    },
+    {
+      "seconds": 0.0431232490009279,
+      "load1_before": 4.1,
+      "load1_after": 4.1
+    }
+  ],
+  "seconds": {
+    "min": 0.04037098200205946,
+    "mean": 0.041977274250530175,
+    "p50": 0.041511580006044824,
+    "p99": 0.044109845999628305,
+    "max": 0.044109845999628305
+  },
+  "sentences_per_second_at_p50": 50034.2314047683,
+  "host_cores": 32,
+  "unix_time": 1798738247
+}
