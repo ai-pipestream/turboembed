@@ -40,7 +40,8 @@ sent, and each of the others is the text after one more step. The grey
 labels stand for characters you can't make out on a screen: `SHY` is a
 soft hyphen, `NBSP` a no-break space, `ZWSP` a zero width space and `LF`
 a line break. A space next to one of them is drawn as `·`, and a dotted
-circle shows an accent that is a character of its own. Point at a query
+circle shows an accent that is a character of its own. In a query,
+`\u{A}` is a line break and `\u{20}\u{20}` two spaces. Point at a query
 or at a marked place, and the line under the picture says which bytes it
 is. Below that, the first table has the place of every query after every
 step, and the second one lists all 21 changes.
@@ -115,10 +116,6 @@ Now set **Queries** to **Leave them as typed** and click **Run**.
 so the last view has 5 of the 6. Set **Queries** back to **Normalize
 them too** before you go on.
 
-In a query, `\u{A}` stands for a line break. The picture writes
-a double space as `\u{20}\u{20}` so you can tell it from a single
-space.
-
 Queries that miss a step are a common bug in search systems. One program
 normalizes the documents, another one normalizes the queries, and one
 day somebody adds a step to only one of them. Nothing fails. The search
@@ -143,14 +140,6 @@ frame of the picture does that:
 soft hyphen, the combining accent and the line break are all back.
 [Views and offsets](../start/views-and-offsets.md#map-a-word-back-to-your-text)
 shows how the mapping works.
-
-Two finds can take you back to the same letter. Try the text `🦉ß`
-with just `s` in the query box. The owl takes four bytes. The last
-step writes `ß` as `ss`, so the search finds `s` at both `4..5` and
-`5..6`. Each points back to the same `4..6` in the text you sent.
-The table shows the first match and `+1` for the other. Click
-**The lesson's own** above both boxes to restore the telegram and
-its queries.
 
 The range in the original covers the match. It can include more.
 For instance, `nfkc` rewrites the fullwidth letters `ＡＢ` as `AB`
@@ -346,6 +335,10 @@ cargo run -p turbo-manual-examples --example pairs -- \
   You lose only `détective`. The whitespace step makes a space of the
   no-break space too, and `case-fold` writes `ﬁ` as `fi`. Then write
   `turbo:normalize:nfc` in its place, and all six are found again.
+- Two finds can lead back to one letter. Put `🦉ß` in the text box and
+  `s` in the query box. `ß` becomes `ss`, so the search finds an `s` at
+  `4..5` and one at `5..6`, and both point back to the same `4..6`. (The
+  owl takes the first four bytes.)
 - Paste a paragraph from a PDF or a web page into the box, with a few
   words from it as queries, and see what was hiding in it. The block
   takes up to 2,000 Unicode code points after reading the escapes.
