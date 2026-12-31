@@ -251,8 +251,8 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     for (let n = 0; n < count; n++) {
       const name = `run ${await blocks.nth(n).getAttribute("data-turbo-name")}, block ${n + 1}`;
       const answer = blocks.nth(n).locator(".turbo-answer");
-      // The first two pictures are live. This server has no GLiNER model for the third.
-      if (path === "entities/three-ways" && n === 2) {
+      // The first block runs its rules here. This server has no GLiNER model for the second.
+      if (path === "entities/three-ways" && n === 1) {
         const block = blocks.nth(n);
         assert.ok(await block.locator("button.turbo-run").isDisabled());
         assert.match(await block.locator(".turbo-off").innerText(), /GLiNER.*terms.*turbo:gliner/);

@@ -49,7 +49,7 @@ function protoCamelCase(snakeCase) {
   return b.join("");
 }
 function protoSnakeCase(lowerCamelCase) {
-  return lowerCamelCase.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase());
+  return lowerCamelCase.replace(/[A-Z]/g, (letter2) => "_" + letter2.toLowerCase());
 }
 function safeObjectProperty(name2) {
   return reservedObjectProperties.has(name2) ? name2 + "$" : name2;
@@ -11147,8 +11147,8 @@ function indexesEntities(l, entities2) {
   return l.indexesLayer.some((b) => b.layer === entities2.id && b.instance === entities2.instance);
 }
 function annotatorOf(r, l) {
-  const made8 = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance);
-  return r.models.find((m) => m.modelRef === made8?.modelRef)?.annotator ?? "";
+  const made9 = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance);
+  return r.models.find((m) => m.modelRef === made9?.modelRef)?.annotator ?? "";
 }
 function drawn(r, l) {
   const annotator = annotatorOf(r, l);
@@ -11761,11 +11761,11 @@ async function loadTraining() {
     const t = await training.listTeachers({});
     if (!mine()) return;
     options($("train-teacher"), t.teachers.map((x) => x.name), t.teachers.map((x) => `${x.name} (hidden ${x.hidden}, ${x.vocabSize} words)`), "no teacher is served");
-    let made8;
+    let made9;
     try {
       const s2 = await training.listStaticModels({});
       if (!mine()) return;
-      made8 = table(
+      made9 = table(
         ["name", "dims", "words", "learned", "dtype", "teacher", "quality", "served", ""],
         s2.models.map((m) => [
           m.name,
@@ -11781,9 +11781,9 @@ async function loadTraining() {
       );
     } catch (e) {
       if (!mine()) return;
-      made8 = reachable() === false ? el("p", { class: "error", text: "The server is not reachable, so its static models cannot be listed." }) : failed(explain(e));
+      made9 = reachable() === false ? el("p", { class: "error", text: "The server is not reachable, so its static models cannot be listed." }) : failed(explain(e));
     }
-    box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made8);
+    box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made9);
   } catch (e) {
     if (!mine()) return;
     const down2 = reachable() === false;
@@ -12274,7 +12274,7 @@ function meaningMap(m, link2) {
     const names4 = m.terms(f.chunk);
     info.textContent = `Chunk ${f.chunk + 1} of ${m.chunks.length}, UTF-16 [${c.start}, ${c.end})${names4.length ? `, told apart by ${names4.join(", ")}` : ""}${cos === void 0 ? "" : `, cosine to the next ${cos.toFixed(3)}`}${near[f.chunk] === void 0 ? "" : `, cosine to the query ${near[f.chunk].toFixed(3)}`}: ${short(m.text.slice(c.start, c.end), 140)}`;
   });
-  const others = m.units.length - m.chunks.length;
+  const others2 = m.units.length - m.chunks.length;
   const legend2 = el(
     "div",
     { class: "legend" },
@@ -12283,7 +12283,7 @@ function meaningMap(m, link2) {
     m.third ? el("span", { class: "muted", text: "size: the third direction" }) : null,
     m.spot ? el("span", { class: "swatch query-key" }, el("i", {}), " the query") : null,
     m.spot ? el("span", { class: "swatch glow-key" }, el("i", {}), ` glow: cosine to the query, from ${lo.toFixed(3)} to ${hi.toFixed(3)}; lines join it to the closest`) : null,
-    others > 0 ? el("span", { class: "muted", text: `${others} coarser ${others === 1 ? "unit is" : "units are"} not drawn as dots; one holding some of the chunks is a shaded region` }) : null
+    others2 > 0 ? el("span", { class: "muted", text: `${others2} coarser ${others2 === 1 ? "unit is" : "units are"} not drawn as dots; one holding some of the chunks is a shaded region` }) : null
   );
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), legend2, info);
 }
@@ -12508,7 +12508,7 @@ function show2(r, text) {
   const docTerms = r.documentTermStack?.segments ?? [];
   const docTotal = r.documentTermStack?.totalWeight ?? 0;
   const listed12 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
-  const named11 = chunks.map((c) => {
+  const named12 = chunks.map((c) => {
     const k = stacks.get(c.item);
     return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed12, chunks.length) : [];
   });
@@ -12532,7 +12532,7 @@ function show2(r, text) {
     parts4.push(
       el("h3", { text: "Meaning map" }),
       el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model5 ? `${model5.id}@${model5.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
-      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named11[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
+      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named12[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
       const list7 = el("ol", { class: "closest", id: "projection-closest" });
@@ -12592,14 +12592,14 @@ function show2(r, text) {
     }
   }
   const m = r.strategyMatrix;
-  const rows6 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named11[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
+  const rows6 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named12[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
   parts4.push(
     el(
       "details",
       { class: "tables" },
       el("summary", { text: "As tables" }),
       chunks.length ? table(["chunk", "characters", "told apart by", "heaviest terms", "text"], rows6) : "",
-      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named11[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
+      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named12[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
       m?.strategies.length ? el("h4", { text: "Chunking budgets" }) : "",
       m?.strategies.length ? table(
         ["strategy", "max", "target", "chunks", "over budget", "cost", "cuts shared", "disagreements"],
@@ -14987,12 +14987,12 @@ function solve(u, b) {
 }
 function plans(u, b) {
   const n3 = u.cut.length;
-  const ways = new Array(n3 + 1).fill(0n);
-  ways[n3] = 1n;
+  const ways2 = new Array(n3 + 1).fill(0n);
+  ways2[n3] = 1n;
   for (let i = n3 - 1; i >= 0; i--) {
-    for (let j = i + 1; j <= n3 && fits(u, b, i, j); j++) ways[i] += ways[j];
+    for (let j = i + 1; j <= n3 && fits(u, b, i, j); j++) ways2[i] += ways2[j];
   }
-  return ways[0];
+  return ways2[0];
 }
 function cutsOf(plan2) {
   return plan2.pieces.slice(0, -1).map((p) => p.end);
@@ -16668,11 +16668,11 @@ function later() {
   });
 }
 function make() {
-  const made8 = document.createElement("div");
-  made8.className = "turbo-readbar";
-  made8.setAttribute("aria-hidden", "true");
-  document.body.append(made8);
-  return made8;
+  const made9 = document.createElement("div");
+  made9.className = "turbo-readbar";
+  made9.setAttribute("aria-hidden", "true");
+  document.body.append(made9);
+  return made9;
 }
 function place5() {
   const area = reading3?.closest(".turbo-answer");
@@ -17247,10 +17247,10 @@ function viewDoc(event2) {
     return v;
   };
   if (find2(0).len !== sourceBytes.length || find2(last4).len !== textBytes.length) throw new Error("the answer's mapping does not fit its texts");
-  const made8 = typed2.views;
+  const made9 = typed2.views;
   const steps3 = [];
   for (let v = find2(last4); v.parent !== void 0; v = find2(v.parent)) {
-    steps3.unshift({ view: v.view, instance: v.instance, annotator: made8[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
+    steps3.unshift({ view: v.view, instance: v.instance, annotator: made9[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
     if (steps3.length > views2.length) throw new Error("the views of the answer do not form a tree");
   }
   const words4 = annotationsOf(typed2, "turbo:tokens").map((a2) => {
@@ -17571,7 +17571,7 @@ function scenes(p, temperature, threshold) {
   for (let t = 0; t < solo; t++) {
     const v = said4[t];
     const best3 = p.cents[v.best].label;
-    const others = v.cosines.map((c, j) => `${f3(c)} to ${p.cents[j].label}`);
+    const others2 = v.cosines.map((c, j) => `${f3(c)} to ${p.cents[j].label}`);
     out.push({
       face: toward(p.at.texts[t].at, 0.4),
       up,
@@ -17580,7 +17580,7 @@ function scenes(p, temperature, threshold) {
       links: [{ id: `a${t}`, dot: `t${t}`, pin: `c${v.best}`, hue: v.under ? -1 : v.best, opacity: 0.9, drawn: 1, kind: "arc", when: [0.65, 1] }],
       flash: [],
       wash,
-      says: `${quoted3(p.texts[t])} lands nearest ${best3}: cosine ${listed5(others)}.${v.under ? ` Its best is below the threshold of ${f3(threshold)}, so it gets no label.` : ""}`
+      says: `${quoted3(p.texts[t])} lands nearest ${best3}: cosine ${listed5(others2)}.${v.under ? ` Its best is below the threshold of ${f3(threshold)}, so it gets no label.` : ""}`
     });
   }
   const labelled4 = p.cents.map((c, j) => ({ label: c.label, n: said4.filter((v) => !v.under && v.best === j).length })).filter((x) => x.n);
@@ -17726,15 +17726,15 @@ function globeSurface(root, canvas, redraw) {
     const css = getComputedStyle(root);
     const read = (name2) => rgbOf(css.getPropertyValue(name2));
     const page2 = read("--page");
-    const made8 = {
+    const made9 = {
       hues: Array.from({ length: HUES }, (_, i) => read(`--hue-${i}`)),
       none: read("--hue-none"),
       ink: read("--ink"),
       panel: read("--panel"),
       dark: page2[0] + page2[1] + page2[2] < 384
     };
-    if (root.isConnected) palette = made8;
-    return made8;
+    if (root.isConnected) palette = made9;
+    return made9;
   };
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   const recolour = () => {
@@ -18048,7 +18048,7 @@ function globe(label, reduced) {
     const crowd = [];
     const tagged = [];
     const tagNodes = [];
-    const named11 = [];
+    const named12 = [];
     for (const d of stage2.dots) {
       const node = dotNode(d);
       const v = rotate(view, d.at);
@@ -18095,7 +18095,7 @@ function globe(label, reduced) {
       const width = NAME_W * p.label.length;
       node.side = clearest(x, y, width, crowd, node.side, C2);
       const side = SIDES2[node.side];
-      if (near && p.opacity > 0.2) named11.push(nameBox(x, y, side, width));
+      if (near && p.opacity > 0.2) named12.push(nameBox(x, y, side, width));
       set3(node.name, "x", n(x + side.x));
       set3(node.name, "y", n(y + side.y));
       set3(node.name, "text-anchor", side.anchor);
@@ -18107,7 +18107,7 @@ function globe(label, reduced) {
       spoked = Math.max(spoked, p.spoke * p.opacity);
     }
     const tagsAt = [];
-    placeTags(tagged, { x0: 0, y0: 0, x1: SIZE2, y1: SIZE2 }, named11).forEach((place6, i) => {
+    placeTags(tagged, { x0: 0, y0: 0, x1: SIZE2, y1: SIZE2 }, named12).forEach((place6, i) => {
       const [node, d] = [tagNodes[i], tagged[i]];
       if (!place6) return set3(node.lead, "visibility", "hidden");
       if (d.w > 0) tagsAt.push({ x: d.x + place6.dx, y: d.y + place6.dy, r: d.w / 2 });
@@ -18533,25 +18533,25 @@ function divided(marks2, order, by) {
 function check2(text, num2, found3, hits = []) {
   const written3 = text.slice(num2.start, num2.end);
   const marks2 = marksOf(num2.kind, written3);
-  const others = hits.map((h) => ({ ...h, written: text.slice(h.start, h.end) }));
+  const others2 = hits.map((h) => ({ ...h, written: text.slice(h.start, h.end) }));
   const inOrder = marks2.map((_, i) => i);
   if (num2.kind === "card") {
     const sum3 = luhn(marks2);
     const ends3 = sum3.result % 10;
-    return { ...num2, written: written3, ...sum3, order: inOrder, around: 10, ends: ends3, wants: 0, passes: ends3 === 0, found: found3, others };
+    return { ...num2, written: written3, ...sum3, order: inOrder, around: 10, ends: ends3, wants: 0, passes: ends3 === 0, found: found3, others: others2 };
   }
   if (num2.kind === "iban") {
     const read2 = marks2.map((m) => ({ ...m, counts: String(Number.parseInt(m.written, 36)) }));
     const order = [...inOrder.slice(4), ...inOrder.slice(0, 4)];
     const steps4 = divided(read2, order, 97);
     const ends3 = steps4[steps4.length - 1].value;
-    return { ...num2, written: written3, marks: read2, order, steps: steps4, around: 97, result: ends3, ends: ends3, wants: 1, passes: ends3 === 1, found: found3, others };
+    return { ...num2, written: written3, marks: read2, order, steps: steps4, around: 97, result: ends3, ends: ends3, wants: 1, passes: ends3 === 1, found: found3, others: others2 };
   }
   const read = marks2.map((m, i) => i < 8 ? m : { ...m, counts: "" });
   const steps3 = divided(read, inOrder.slice(0, 8), 23);
   const ends2 = steps3[steps3.length - 1].value;
   const wants = DNI_LETTERS.indexOf(marks2[8].written);
-  return { ...num2, written: written3, marks: read, order: inOrder, steps: steps3, around: 23, result: ends2, ends: ends2, wants, passes: ends2 === wants, found: found3, others };
+  return { ...num2, written: written3, marks: read, order: inOrder, steps: steps3, around: 23, result: ends2, ends: ends2, wants, passes: ends2 === wants, found: found3, others: others2 };
 }
 var KINDS4 = ["card", "iban", "es-dni"];
 var isNum = (h) => KINDS4.includes(h.kind);
@@ -18680,9 +18680,9 @@ function ibansEnd(ibans) {
   const each3 = ibans.map((c, i) => `${i ? "the" : "The"} ${ORDINALS[i] ?? `${i + 1}th`} ${c.passes ? "does" : `leaves ${c.ends}`}`);
   return `An IBAN has to leave 1. ${listed2(each3)}.`;
 }
-function dniEnds(c, alone2) {
+function dniEnds(c, alone3) {
   const [own4, right] = [c.marks[8].written, DNI_LETTERS[c.ends]];
-  return `${alone2 ? "The DNI" : c.written} has to end in ${right}, ${c.passes ? "and it does" : `but it ends in ${own4}`}.`;
+  return `${alone3 ? "The DNI" : c.written} has to end in ${right}, ${c.passes ? "and it does" : `but it ends in ${own4}`}.`;
 }
 var lies = (c, o) => o.written.replace(/^\W+|\W+$/g, "") === c.written ? "whole" : o.start <= c.start && o.end >= c.end ? "around" : "part";
 function toldOf(c) {
@@ -18696,9 +18696,9 @@ function reported(checks2) {
     const n3 = checks2.filter((c) => c.kind === kind && c.found).length;
     return n3 === 0 ? [] : [n3 === 1 ? `${kind === "card" ? "one" : withArticle(kind).split(" ")[0]} ${NAMES2[kind][0]}` : `${words3(n3)} ${NAMES2[kind][1]}`];
   });
-  const others = checks2.flatMap((c) => c.others.map((o) => `${quoted2(o.written)} as ${some(o.kind, 1)}${c.found ? " too" : ""}`));
+  const others2 = checks2.flatMap((c) => c.others.map((o) => `${quoted2(o.written)} as ${some(o.kind, 1)}${c.found ? " too" : ""}`));
   const none = unique(checks2.map((c) => `no ${NAMES2[c.kind][0]}`));
-  const says2 = parts4.length ? `The server reports ${listed2(parts4)}${others.length ? `, and it reports ${listed2(others)}` : ""}.` : others.length ? `The server reports ${listed2(none)}, but it reports ${listed2(others)}.` : checks2.length === 1 ? "The server doesn't report this number." : `The server reports ${checks2.length === 2 ? "neither number" : "none of these numbers"}.`;
+  const says2 = parts4.length ? `The server reports ${listed2(parts4)}${others2.length ? `, and it reports ${listed2(others2)}` : ""}.` : others2.length ? `The server reports ${listed2(none)}, but it reports ${listed2(others2)}.` : checks2.length === 1 ? "The server doesn't report this number." : `The server reports ${checks2.length === 2 ? "neither number" : "none of these numbers"}.`;
   const passed2 = checks2.filter((c) => c.passes && !c.found);
   if (!passed2.length) return says2;
   return `${says2} ${passed2.every((c) => c.kind === "iban") ? "For an IBAN it also looks at the country and the length." : "A right sum alone is no proof."}`;
@@ -18769,8 +18769,8 @@ function checkReads(c) {
 var HEADINGS2 = ["number", "calculation", "result", "has to be", "server"];
 function row(c) {
   const read = c.order.map((i) => c.marks[i].counts);
-  const others = c.others.map((o) => lies(c, o) === "whole" ? o.kind : `${o.kind}: ${o.written}`);
-  const server = [...c.found ? [c.kind] : [], ...others].join(", ") || "nothing";
+  const others2 = c.others.map((o) => lies(c, o) === "whole" ? o.kind : `${o.kind}: ${o.written}`);
+  const server = [...c.found ? [c.kind] : [], ...others2].join(", ") || "nothing";
   if (c.kind === "card") return [c.written, read.join(" + "), String(c.result), "a multiple of 10", server];
   if (c.kind === "iban") return [c.written, `${read.join("")} divided by 97`, `${c.ends} left`, "1 left", server];
   return [c.written, `${read.join("")} divided by 23`, `${c.ends} left`, `${c.wants} left, for the letter ${c.marks[8].written}`, server];
@@ -18834,9 +18834,9 @@ function arc(from2, to2, radius) {
   return `M${point(from2, radius)}A${radius} ${radius} 0 ${to2 - from2 > 0.5 ? 1 : 0} 1 ${point(to2, radius)}`;
 }
 function dial2(around3, names4, wants) {
-  const named11 = new Set(names4.map((n3) => n3.at));
+  const named12 = new Set(names4.map((n3) => n3.at));
   const ticks = Array.from({ length: around3 }, (_, i) => {
-    const long = named11.has(i);
+    const long = named12.has(i);
     return s("path", { class: long ? "cd-tick long" : "cd-tick", d: `M${point(i / around3, RING - 4)}L${point(i / around3, RING - (long ? 9 : 6.5))}` });
   });
   const words4 = names4.map(({ at: i, name: name2 }) => {
@@ -19099,17 +19099,17 @@ function wordMoves() {
       for (const add2 of word.querySelectorAll(".st-add")) animate(add2, [{ transform: "translateY(-0.9em)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: ms2 * 0.35, delay: delay2 + ms2 * 0.3, easing: "ease-out" });
       let k = 0;
       for (const cut5 of word.querySelectorAll(".st-cut")) {
-        const copy2 = pass(word, el("span", { class: "st-falling" }, [...cut5.textContent ?? ""].map((letter) => el("span", { text: letter }))));
+        const copy2 = pass(word, el("span", { class: "st-falling" }, [...cut5.textContent ?? ""].map((letter2) => el("span", { text: letter2 }))));
         copy2.style.left = copy2.style.top = "0";
         const from2 = firstBox(cut5);
         const at7 = firstBox(copy2);
         copy2.style.left = `${from2.left - at7.left}px`;
         copy2.style.top = `${from2.top - at7.top}px`;
         animate(cut5, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: ms2, delay: delay2 });
-        for (const letter of copy2.children) {
+        for (const letter2 of copy2.children) {
           const swing = (seed * 7 + k * 5) % 9 - 4;
           const down2 = Math.min(64 + (seed * 5 + k * 11) % 30, room);
-          animate(letter, [{ transform: "none", opacity: 1 }, { opacity: 1, offset: 0.6 }, { transform: `translate(${swing * 4}px, ${down2}px) rotate(${swing * 26}deg)`, opacity: 0 }], { duration: ms2 * 0.75, delay: delay2 + k++ * 40, easing: FALL2, fill: "both" });
+          animate(letter2, [{ transform: "none", opacity: 1 }, { opacity: 1, offset: 0.6 }, { transform: `translate(${swing * 4}px, ${down2}px) rotate(${swing * 26}deg)`, opacity: 0 }], { duration: ms2 * 0.75, delay: delay2 + k++ * 40, easing: FALL2, fill: "both" });
         }
       }
     }
@@ -19429,9 +19429,9 @@ init_turbo_typed_annotations_pb();
 
 // demo/web/src/viz/context.ts
 var kindOf4 = (label) => label.replace(/(?!^)([A-Z])/g, "_$1").toLowerCase();
-function pageOfStretches(text, stretches3) {
+function pageOfStretches(text, stretches2) {
   const found3 = /* @__PURE__ */ new Map();
-  for (const s2 of stretches3)
+  for (const s2 of stretches2)
     s2.around.forEach(({ label, item: item2 }, k) => {
       const b = found3.get(item2);
       if (b) [b.start, b.end] = [Math.min(b.start, s2.start), Math.max(b.end, s2.end)];
@@ -19464,12 +19464,12 @@ function passagesOf(page2) {
     const head2 = b.kind === "table_row" && b.parent !== void 0 ? heads.get(b.parent) : void 0;
     if (b.kind !== "paragraph" && b.kind !== "code" && b.kind !== "table_row") continue;
     if (head2?.i === b.i) continue;
-    const alone2 = wordsOf(page2, b);
+    const alone3 = wordsOf(page2, b);
     const names4 = head2 ? cellsOf(page2, head2) : [];
     const cells8 = head2 ? cellsOf(page2, b).flatMap((text, i) => text ? [{ name: names4[i] ?? "", text }] : []) : [];
-    if (!alone2 || head2 && !cells8.length) continue;
+    if (!alone3 || head2 && !cells8.length) continue;
     const around3 = pathOf(page2, b.i).slice(0, -1).map((x) => namerOf(page2, x)).flatMap((title) => title && title.i !== b.i ? [wordsOf(page2, title)] : []).filter(Boolean);
-    out.push({ block: b.i, alone: alone2, around: around3, cells: cells8 });
+    out.push({ block: b.i, alone: alone3, around: around3, cells: cells8 });
   }
   return out;
 }
@@ -19608,8 +19608,8 @@ function shownOf(f, k, query) {
     case "money": {
       const v = `${p.value.decimalText} ${p.value.currency}`;
       const said4 = amountSaid(f.comparison, v);
-      const alone2 = f.valueSpanStart !== f.spanStart || f.valueSpanEnd !== f.spanEnd ? ` The amount alone is bytes ${f.valueSpanStart} to ${f.valueSpanEnd}.` : "";
-      return { ...base2, kind: "money", kindName: "money", shownValue: v, chip: `money ${sign2} ${v}`, says: `"${f.surface}" became a filter on money: ${said4}.`, reads: `${at7}: a filter on money, ${said4}.${alone2}` };
+      const alone3 = f.valueSpanStart !== f.spanStart || f.valueSpanEnd !== f.spanEnd ? ` The amount alone is bytes ${f.valueSpanStart} to ${f.valueSpanEnd}.` : "";
+      return { ...base2, kind: "money", kindName: "money", shownValue: v, chip: `money ${sign2} ${v}`, says: `"${f.surface}" became a filter on money: ${said4}.`, reads: `${at7}: a filter on money, ${said4}.${alone3}` };
     }
     case "quantity": {
       const q2 = p.value;
@@ -19804,10 +19804,10 @@ function sentAs(text) {
   return say2`Sent to the model: ${code(some3)}${/[.!?\u2026\u3002]$/.test(some3) ? "" : "."}`;
 }
 function passageReads(doc2, i, context2, scored2 = true) {
-  const [passage, alone2, within3, total] = [doc2.passages[i], doc2.alone[i], doc2.within[i], grouped(doc2.passages.length)];
-  if (!context2) return say2`${sentAs(passage.alone)} Its cosine to the question is ${f33(alone2.cosine)}, and it comes ${ordinal(alone2.place)} of ${total}.`;
-  if (!scored2) return say2`${sentAs(inContext(passage))} By itself it came ${ordinal(alone2.place)} of ${total}, with a cosine of ${f33(alone2.cosine)}.`;
-  return say2`${sentAs(inContext(passage))} Its cosine is ${f33(within3.cosine)}, and it comes ${ordinal(within3.place)} of ${total}. By itself it came ${ordinal(alone2.place)}, with ${f33(alone2.cosine)}.`;
+  const [passage, alone3, within3, total] = [doc2.passages[i], doc2.alone[i], doc2.within[i], grouped(doc2.passages.length)];
+  if (!context2) return say2`${sentAs(passage.alone)} Its cosine to the question is ${f33(alone3.cosine)}, and it comes ${ordinal(alone3.place)} of ${total}.`;
+  if (!scored2) return say2`${sentAs(inContext(passage))} By itself it came ${ordinal(alone3.place)} of ${total}, with a cosine of ${f33(alone3.cosine)}.`;
+  return say2`${sentAs(inContext(passage))} Its cosine is ${f33(within3.cosine)}, and it comes ${ordinal(within3.place)} of ${total}. By itself it came ${ordinal(alone3.place)}, with ${f33(alone3.cosine)}.`;
 }
 function contextRows(doc2) {
   return doc2.passages.map((_, i) => i).sort((a2, b) => doc2.within[a2].place - doc2.within[b].place).map((i) => ({ passage: i, cells: [doc2.passages[i].alone, doc2.passages[i].around.join(JOIN), ...[doc2.alone[i], doc2.within[i]].flatMap((p) => [String(p.place), f33(p.cosine)])] }));
@@ -19831,8 +19831,8 @@ function countOf2(settings, key4) {
   if (!Number.isInteger(n3) || n3 < 1) throw new Error(`${key4} is ${given}, and it must be a whole number of at least 1`);
   return n3;
 }
-function choiceOf(key4, label, own4, others, name2) {
-  const values2 = [own4, ...others.map(String).filter((v) => v !== own4)].sort((a2, b) => Number(a2) - Number(b));
+function choiceOf(key4, label, own4, others2, name2) {
+  const values2 = [own4, ...others2.map(String).filter((v) => v !== own4)].sort((a2, b) => Number(a2) - Number(b));
   return { kind: "choice", key: key4, label, options: values2.map((value) => ({ value, label: name2(value) })), now: own4 };
 }
 
@@ -19858,8 +19858,8 @@ function bookOff(settings, ctx) {
 }
 function modelPick(settings, ctx) {
   if (settings.one("model")) return [];
-  const named11 = (name2) => [name2, where(ctx.served, name2)].filter(Boolean).join(" on ");
-  return [{ kind: "choice", key: "model", label: "Model", options: models3(ctx).map((name2) => ({ value: name2, label: named11(name2) })) }];
+  const named12 = (name2) => [name2, where(ctx.served, name2)].filter(Boolean).join(" on ");
+  return [{ kind: "choice", key: "model", label: "Model", options: models3(ctx).map((name2) => ({ value: name2, label: named12(name2) })) }];
 }
 var calibrateOf = (settings) => countOf2(settings, "calibrate") ?? 100;
 function bookPicks(settings, ctx) {
@@ -21345,8 +21345,8 @@ var context = recipe({
     const want = asked2.get(request);
     if (!want) throw new Error("the request is not one this block made");
     const answer3 = await ctx.clients.analysis.inspectDocumentWindow(request, { signal: ctx.signal });
-    const { text, stretches: stretches3 } = await wholePage(request, answer3, ctx);
-    const passages = passagesOf(pageOfStretches(text, stretches3));
+    const { text, stretches: stretches2 } = await wholePage(request, answer3, ctx);
+    const passages = passagesOf(pageOfStretches(text, stretches2));
     const texts3 = passages.length ? [want.query, ...passages.map((p) => p.alone), ...passages.map(inContext)] : [];
     const vectors = texts3.length ? await embedded(want.model, texts3, ctx) : [];
     const bad = vectors.findIndex((v) => !v.every(Number.isFinite) || v.every((x) => x === 0));
@@ -22568,8 +22568,8 @@ var same5 = (a2, b) => a2.model === b.model && a2.texts[0] === b.texts[0] && a2.
 function added(runs2, next) {
   if (!runs2.length) return [next];
   const [first3, ...rest2] = runs2;
-  const others = rest2.filter((r) => !same5(r, next));
-  return [first3, ...(same5(first3, next) ? others : [...others, next]).slice(1 - KEPT)];
+  const others2 = rest2.filter((r) => !same5(r, next));
+  return [first3, ...(same5(first3, next) ? others2 : [...others2, next]).slice(1 - KEPT)];
 }
 function compared(first3, now) {
   if (same5(first3, now)) return say2`This is your first pair again, with the same ${now.cosine.toFixed(3)}.`;
@@ -22806,9 +22806,9 @@ function formatsFor(formats, layers) {
 }
 function formatChoices(formats, own4) {
   if (!formats?.length) return [{ value: own4, label: own4 }];
-  const named11 = (f) => ({ value: f.formatId, label: `${f.formatId}: ${f.displayName}` });
+  const named12 = (f) => ({ value: f.formatId, label: `${f.formatId}: ${f.displayName}` });
   const mine = formats.find((f) => f.formatId === own4);
-  return [mine ? named11(mine) : { value: own4, label: own4 }, ...formats.filter((f) => f.formatId !== own4).map(named11)];
+  return [mine ? named12(mine) : { value: own4, label: own4 }, ...formats.filter((f) => f.formatId !== own4).map(named12)];
 }
 function formatRows(formats) {
   return formats.map((f) => [f.formatId, f.displayName, f.fileExtension ? `.${f.fileExtension.replace(/^\./, "")}` : "", f.requiredLayers.join(", "), f.description]);
@@ -23577,14 +23577,14 @@ function scoreStage(s2) {
   };
   let drawing = null;
   const marked3 = /* @__PURE__ */ new Set();
-  const markText = (main, named11) => {
+  const markText = (main, named12) => {
     const reg = registry();
     const H4 = HighlightOf();
     if (!reg || !H4) return;
     for (const name2 of marked3) reg.delete(name2);
     marked3.clear();
     if (!main) return;
-    const ranges = named11.map((n3) => rangeOf(n3.start, n3.end)).filter((r3) => r3 !== null);
+    const ranges = named12.map((n3) => rangeOf(n3.start, n3.end)).filter((r3) => r3 !== null);
     if (ranges.length) {
       reg.set("sc-named", new H4(...ranges));
       marked3.add("sc-named");
@@ -24635,9 +24635,9 @@ function reads2(lanes, focus) {
     const by = (k2) => k2 && k2.rows.length > 1 ? times2(words4(k2)) : "only this one";
     return say2`${quoted2(w.written)}, ${partOf2(w.tag)}. By its stem, ${quoted2(w.stem)}, a search finds ${by(lanes.stems.find(has2))}. By its lemma, ${quoted2(w.lemma)}, it finds ${by(lanes.lemmas.find(has2))}.`;
   }
-  const [k, name2, other, others] = "stem" in focus ? [lanes.stems[focus.stem], "stem", "lemma", "lemmas"] : [lanes.lemmas[focus.lemma], "lemma", "stem", "stems"];
+  const [k, name2, other, others2] = "stem" in focus ? [lanes.stems[focus.stem], "stem", "lemma", "lemmas"] : [lanes.lemmas[focus.lemma], "lemma", "stem", "stems"];
   const theirs = distinct(words4(k).map((w) => w[other])).map(quoted2);
-  return say2`The ${name2} ${quoted2(k.name)}: ${count2(k.rows.length, "word has it", "words have it")}, ${times2(words4(k))}. ${k.rows.length === 1 ? "Its" : "Their"} ${theirs.length === 1 ? other : others} ${theirs.length === 1 ? "is" : "are"} ${listed2(theirs)}.`;
+  return say2`The ${name2} ${quoted2(k.name)}: ${count2(k.rows.length, "word has it", "words have it")}, ${times2(words4(k))}. ${k.rows.length === 1 ? "Its" : "Their"} ${theirs.length === 1 ? other : others2} ${theirs.length === 1 ? "is" : "are"} ${listed2(theirs)}.`;
 }
 var HEADINGS3 = ["word", "part of speech", "stem", "lemma"];
 var cells = (w) => [w.written, partOf2(w.tag), w.stem, w.lemma];
@@ -25801,11 +25801,11 @@ function failBars(bars) {
 }
 function filesLine(bars, of2, ms2) {
   const k = of2.length;
-  const named11 = (i) => `File ${i + 1} of ${k}, ${of2[i].path}`;
+  const named12 = (i) => `File ${i + 1} of ${k}, ${of2[i].path}`;
   const asked9 = bars.lastIndexOf("asked");
-  if (asked9 >= 0) return `${named11(asked9)}, ${size(of2[asked9].size)}: requested ${soFar(ms2)} ago. The server reports a file when all of it has arrived.`;
+  if (asked9 >= 0) return `${named12(asked9)}, ${size(of2[asked9].size)}: requested ${soFar(ms2)} ago. The server reports a file when all of it has arrived.`;
   const arrived2 = bars.lastIndexOf("arrived");
-  if (arrived2 >= 0) return `${named11(arrived2)}, has arrived. The server is checking it: ${soFar(ms2)} so far.`;
+  if (arrived2 >= 0) return `${named12(arrived2)}, has arrived. The server is checking it: ${soFar(ms2)} so far.`;
   if (bars.every((b) => b === "checked")) return k === 1 ? "The file is checked." : `All ${counted(k, "file")} are checked.`;
   return `Asked the server to install the model ${soFar(ms2)} ago.`;
 }
@@ -27961,18 +27961,18 @@ function namesOf3(doc2, counted3) {
   const its = once3(doc2.names.filter((n3) => n3.country === counted3.country).map((n3) => cut3(doc2.text, n3)));
   if (counted3.sure === 1) return `once${its.length === 1 ? `, with ${quoted2(its[0])}` : ""}`;
   if (its.length === 2) return `${often2(counted3)}, with ${quoted2(its[0])} and ${quoted2(its[1])}`;
-  const others = its.filter((name2) => name2 !== countryLabel(counted3.country));
-  return `${often2(counted3)}${others.length > 1 ? `, with words such as ${quoted2(others[0])} and ${quoted2(others[1])}` : ""}`;
+  const others2 = its.filter((name2) => name2 !== countryLabel(counted3.country));
+  return `${often2(counted3)}${others2.length > 1 ? `, with words such as ${quoted2(others2[0])} and ${quoted2(others2[1])}` : ""}`;
 }
 var MOST_COUNTRIES = 3;
 function countriesSay(doc2) {
-  const named11 = doc2.countries.filter((c) => c.sure > 0);
+  const named12 = doc2.countries.filter((c) => c.sure > 0);
   const agency = !doc2.agency ? "" : doc2.agencyAt ? ` It says that it comes from ${quoted2(cut3(doc2.text, doc2.agencyAt))}, an international news agency.` : " The server takes it for a story of an international news agency.";
-  if (!named11.length) return `The text names no country.${agency}`;
-  if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0])}. It names no other country.${agency}`;
-  const shown5 = named11.slice(0, MOST_COUNTRIES);
+  if (!named12.length) return `The text names no country.${agency}`;
+  if (named12.length === 1) return `The text names ${countryName(named12[0].country)} ${namesOf3(doc2, named12[0])}. It names no other country.${agency}`;
+  const shown5 = named12.slice(0, MOST_COUNTRIES);
   const each3 = shown5.map((c) => `${countryName(c.country)} ${often2(c)}`);
-  const more = named11.length - shown5.length;
+  const more = named12.length - shown5.length;
   return `The text names ${listed2([...each3, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
 }
 function byEvidence(doc2) {
@@ -27980,9 +27980,9 @@ function byEvidence(doc2) {
   const bare = bareOnes(doc2);
   const written3 = writtenDollars(doc2);
   if (!bare.length) return [{ stage: "decided", says: [`${amounts.length === 1 ? `${wordsAt(doc2, 0)} says its currency itself` : "Every amount says its currency itself"}, so there is nothing to decide.`] }];
-  const alone2 = bare.length <= MOST_NAMED ? amountsOf(doc2, bare) : share4(doc2, bare);
+  const alone3 = bare.length <= MOST_NAMED ? amountsOf(doc2, bare) : share4(doc2, bare);
   const question = home ? "" : " What else does the text say?";
-  const frames = [{ stage: "signs", says: [`By the sign alone, ${alone2} ${areIn(bare.length)} ${currencies(doc2, bare, (a2) => a2.sign)}.${question}`] }];
+  const frames = [{ stage: "signs", says: [`By the sign alone, ${alone3} ${areIn(bare.length)} ${currencies(doc2, bare, (a2) => a2.sign)}.${question}`] }];
   if (home) frames.push({ stage: "home", says: [`The request gives ${countryName(home)} as the home country.`] });
   else {
     frames.push({ stage: "names", says: [countriesSay(doc2)] });
@@ -28081,8 +28081,8 @@ function becomes({ rates }, a2) {
 }
 var MOST_MORE = 2;
 function coinsOf(doc2) {
-  const named11 = [...doc2.amounts.flatMap((a2) => a2.other ?? []), ...doc2.countries.filter((c) => c.sure > 0).map((c) => c.country)];
-  const more = doc2.step === "sign" || doc2.home ? [doc2.home].filter(Boolean) : once3(named11);
+  const named12 = [...doc2.amounts.flatMap((a2) => a2.other ?? []), ...doc2.countries.filter((c) => c.sure > 0).map((c) => c.country)];
+  const more = doc2.step === "sign" || doc2.home ? [doc2.home].filter(Boolean) : once3(named12);
   return [...SIX, ...more.filter((c) => !SIX.includes(c)).slice(0, MOST_MORE)];
 }
 function coinReads(doc2, country) {
@@ -28158,11 +28158,11 @@ function reason(doc2, open3) {
   return `The answer's reason for ${amountsOf(doc2, open3)}: ${why}${other ? `, with the country ${other}` : ""}.`;
 }
 function notes(doc2) {
-  const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences: sentences3 }) => `${countryLabel(country)} ${sure} in ${count2(sentences3, "sentence")}`);
+  const named12 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences: sentences3 }) => `${countryLabel(country)} ${sure} in ${count2(sentences3, "sentence")}`);
   const { rates } = doc2;
   return [
     ...doc2.amounts.some((a2) => a2.excluded) ? [`Below the chosen evidence level: ${amountsOf(doc2, doc2.amounts.flatMap((a2, i) => a2.excluded ? [i] : []))}.`] : [],
-    ...named11.length ? [`How often the text names a country: ${named11.join(", ")}.`] : [],
+    ...named12.length ? [`How often the text names a country: ${named12.join(", ")}.`] : [],
     ...byReason(doc2).filter(([i]) => doc2.amounts[i].why).map((open3) => reason(doc2, open3)),
     ...rates ? [...ratesOf(doc2).map(({ source: source2, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source2} = ${rate} ${rates.target}.`), `The answer's counts: ${counts2(rates)}.`] : []
   ];
@@ -28425,7 +28425,7 @@ function flaps(n3, name2) {
       const way = before2[k] === now && was !== tone && now !== " " ? [now, now] : lettersBetween(before2[k], now);
       const flips2 = way.length - 1;
       if (!flips2) return;
-      const half2 = (which, letter, z) => moves.pass(cell, el("i", { class: `fl-half fl-${which}`, "data-tone": letter < flips2 ? was : tone, style: `z-index: ${z}`, text: way[letter] }));
+      const half2 = (which, letter2, z) => moves.pass(cell, el("i", { class: `fl-half fl-${which}`, "data-tone": letter2 < flips2 ? was : tone, style: `z-index: ${z}`, text: way[letter2] }));
       const start4 = delay2 + k * NEXT_MS;
       const end2 = start4 + flips2 * FLAP_MS;
       const turned = (angle2, more = {}) => ({ opacity: 1, transform: `perspective(4em) rotateX(${angle2}deg)`, ...more });
@@ -28748,8 +28748,8 @@ function known2(settings, key4, values2, without2) {
   return one3;
 }
 function askOf(settings) {
-  const named11 = known2(settings, "step", Object.values(STEPS5), STEPS5.sign);
-  const step2 = Object.keys(STEPS5).find((s2) => STEPS5[s2] === named11);
+  const named12 = known2(settings, "step", Object.values(STEPS5), STEPS5.sign);
+  const step2 = Object.keys(STEPS5).find((s2) => STEPS5[s2] === named12);
   const home = known2(settings, "home-country", HOMES, "none");
   const rule = known2(settings, "convert-from", ["document", "given", "written"], "document");
   return { step: step2, rule, target: known2(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
@@ -29177,9 +29177,9 @@ function list6(items) {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
-function some2(items, others) {
+function some2(items, others2) {
   if (items.length <= 3) return list6(items);
-  return list6([...items.slice(0, 2), others(items.length - 2)]);
+  return list6([...items.slice(0, 2), others2(items.length - 2)]);
 }
 function groups2(xs, key4) {
   const out = /* @__PURE__ */ new Map();
@@ -29207,8 +29207,8 @@ function kindSays(kind, changes) {
     const gs2 = groups2(all2, (c) => c);
     const were = all2.length === 1 ? "was" : "were";
     if (gs2.length > 3) {
-      const others = gs2.length - 2;
-      return `${all2.length} characters a reader never sees were deleted: ${list6([named5(gs2[0].key, true), named5(gs2[1].key, true), plural4(others, "other kind", "other kinds")])}.`;
+      const others2 = gs2.length - 2;
+      return `${all2.length} characters a reader never sees were deleted: ${list6([named5(gs2[0].key, true), named5(gs2[1].key, true), plural4(others2, "other kind", "other kinds")])}.`;
     }
     return `${list6(gs2.map((g) => `${g.n} ${named5(g.key, g.n > 1)}`))}, which a reader never sees, ${were} deleted.`;
   }
@@ -29562,12 +29562,12 @@ function wordsSays(doc2, f) {
   const spaces = left.some(space2);
   const punctLeft = left.filter(isPunct).length;
   const punctIn = f.c.chars.filter((ch, i) => on[i] && isPunct(ch)).length;
-  const others = left.some((ch) => !space2(ch) && !isPunct(ch));
+  const others2 = left.some((ch) => !space2(ch) && !isPunct(ch));
   const share5 = punctIn === 0 ? "" : punctLeft > punctIn ? "most " : "some ";
   let tail = "";
-  if (!others && spaces && punctLeft) tail = `: spaces and ${share5}punctuation are left out`;
-  else if (!others && spaces) tail = ": the spaces are left out";
-  else if (!others && punctLeft) tail = `: ${share5}punctuation is left out`;
+  if (!others2 && spaces && punctLeft) tail = `: spaces and ${share5}punctuation are left out`;
+  else if (!others2 && spaces) tail = ": the spaces are left out";
+  else if (!others2 && punctLeft) tail = `: ${share5}punctuation is left out`;
   return `${head2} ${n3 === 1 ? "It covers" : "They cover"} ${k} of the ${total} characters${tail}.`;
 }
 function joinsOf(doc2, f) {
@@ -29607,10 +29607,10 @@ function joinsOf(doc2, f) {
 function overhang(doc2, f, w, p) {
   const ws = doc2.words[w].span;
   const ps = doc2.pieces[p].span;
-  const others = f.wordsOfPiece[p];
+  const others2 = f.wordsOfPiece[p];
   return {
-    before: ps.start < ws.start ? others.includes(w - 1) ? "starts in the word before it" : "starts before it" : null,
-    after: ps.end > ws.end ? others.includes(w + 1) ? "runs on into the word after it" : "runs on past it" : null
+    before: ps.start < ws.start ? others2.includes(w - 1) ? "starts in the word before it" : "starts before it" : null,
+    after: ps.end > ws.end ? others2.includes(w + 1) ? "runs on into the word after it" : "runs on past it" : null
   };
 }
 var named6 = (doc2, f, p) => `${q(f.textOf(doc2.pieces[p].span))} ${doc2.pieces[p].id}`;
@@ -30036,11 +30036,11 @@ function queriesCaption(doc2) {
   return `Where each query is in each view, in bytes. ${how}${means}`;
 }
 function editsCaption(doc2) {
-  const made8 = doc2.views.slice(1);
-  const total = made8.reduce((n3, v) => n3 + v.edits.length, 0);
-  if (!total) return made8.length === 1 ? "The step made no edit." : "None of the steps made an edit.";
-  if (made8.length === 1) return `${plural6(total, "edit", "edits")} by ${shortName2(made8[0].step)}. The places are in bytes.`;
-  return `${plural6(total, "edit", "edits")}: ${list6(made8.map((v) => `${v.edits.length} by ${shortName2(v.step)}`))}. The places are in bytes.`;
+  const made9 = doc2.views.slice(1);
+  const total = made9.reduce((n3, v) => n3 + v.edits.length, 0);
+  if (!total) return made9.length === 1 ? "The step made no edit." : "None of the steps made an edit.";
+  if (made9.length === 1) return `${plural6(total, "edit", "edits")} by ${shortName2(made9[0].step)}. The places are in bytes.`;
+  return `${plural6(total, "edit", "edits")}: ${list6(made9.map((v) => `${v.edits.length} by ${shortName2(v.step)}`))}. The places are in bytes.`;
 }
 
 // demo/web/src/viz/normplaces.ts
@@ -31270,8 +31270,8 @@ var offsets = recipe({
 function noteOf4(c, unit4, found3) {
   const total = (u) => c[u][c[u].length - 1];
   const short3 = (u) => `${total(u)} ${u === "utf8" ? "bytes" : UNIT_NAME[u].many}`;
-  const others = UNITS2.filter((u) => u !== unit4).map(short3);
-  return `The server answered in ${UNIT_NAME[unit4].long}: ${found3} word${found3 === 1 ? "" : "s"} in ${total(unit4)} ${UNIT_NAME[unit4].long} of text (${others.join(", ")}).`;
+  const others2 = UNITS2.filter((u) => u !== unit4).map(short3);
+  return `The server answered in ${UNIT_NAME[unit4].long}: ${found3} word${found3 === 1 ? "" : "s"} in ${total(unit4)} ${UNIT_NAME[unit4].long} of text (${others2.join(", ")}).`;
 }
 function rawTable(spans, unit4) {
   return el(
@@ -31292,7 +31292,7 @@ function figure16(c, words4, unit4) {
   const says2 = el("p", { class: "turbo-says turbo-offsets-says", role: "status" });
   const pointed = el("p", { class: "turbo-pointed" });
   const head2 = (u) => u === unit4 ? `${UNIT_NAME[u].long} (from the server)` : UNIT_NAME[u].long;
-  const rowsOf7 = words4.map((w, k) => {
+  const rowsOf8 = words4.map((w, k) => {
     const r = el(
       "tr",
       {},
@@ -31308,13 +31308,13 @@ function figure16(c, words4, unit4) {
     pointed.textContent = readsAt2(c, words4, w.from);
     keepInSight(pointed, true);
   };
-  const light = (k) => rowsOf7.forEach((r, i) => r.classList.toggle("lit", i === k));
+  const light = (k) => rowsOf8.forEach((r, i) => r.classList.toggle("lit", i === k));
   const table3 = el(
     "table",
     { class: "turbo-matrix turbo-offsets-table" },
     el("caption", { text: `${words4.length} word${words4.length === 1 ? "" : "s"}. The server counted in ${UNIT_NAME[unit4].long}; the other two columns are the page's count of the same places.` }),
     el("tr", {}, el("th", { scope: "col", text: "word" }), UNITS2.map((u) => el("th", { scope: "col", class: u === unit4 ? "asked" : void 0, text: head2(u) }))),
-    rowsOf7
+    rowsOf8
   );
   let at7 = 0;
   pic.onMove((place6) => {
@@ -31338,7 +31338,7 @@ function figure16(c, words4, unit4) {
   );
   pointed.textContent = readsAt2(c, words4, frames[at7].cursor);
   const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Every word in the three units" }, table3);
-  rowWalk(tableBox, rowsOf7, (k, by) => {
+  rowWalk(tableBox, rowsOf8, (k, by) => {
     if (k !== null) return on(k);
     if (by === "over") return keepInSight(pointed, false);
     const f = frames[at7];
@@ -31394,9 +31394,9 @@ function pairStory(doc2) {
     const step2 = code(doc2.names[k]);
     const last4 = k === doc2.names.length - 1;
     const rest2 = n3 - now.length;
-    const others = !last4 || !rest2 ? "" : now.length ? rest2 === 1 ? " The other pair stays different." : ` The other ${rest2} pairs stay different.` : "";
-    if (!came6.length) frames.push({ view: k, says: say2`The step ${step2} makes no ${before2 ? "other " : ""}pair equal. It is still ${now.length} of ${n3}.${others}` });
-    else frames.push({ view: k, says: say2`The step ${step2} makes ${came6.length}${before2 ? " more" : ""} ${came6.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came6.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n3}.${others}` });
+    const others2 = !last4 || !rest2 ? "" : now.length ? rest2 === 1 ? " The other pair stays different." : ` The other ${rest2} pairs stay different.` : "";
+    if (!came6.length) frames.push({ view: k, says: say2`The step ${step2} makes no ${before2 ? "other " : ""}pair equal. It is still ${now.length} of ${n3}.${others2}` });
+    else frames.push({ view: k, says: say2`The step ${step2} makes ${came6.length}${before2 ? " more" : ""} ${came6.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came6.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n3}.${others2}` });
   }
   return frames;
 }
@@ -31664,9 +31664,118 @@ function figure17(doc2) {
 
 // demo/web/src/learn/runs/entities.ts
 init_esm();
-init_dom();
 init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
+
+// demo/web/src/learn/waysview.ts
+init_dom();
+
+// demo/web/src/viz/threeways.ts
+function rowsOf6(doc2) {
+  const all2 = doc2.ways.flatMap((way, w) => (way.found ?? []).map((f) => ({ f, w }))).sort((a2, b) => a2.f.start - b.f.start || b.f.end - a2.f.end);
+  const rows6 = [];
+  for (const { f, w } of all2) {
+    const last4 = rows6.at(-1);
+    if (last4 && f.start < last4.end && last4.by[w] === null) {
+      last4.by[w] = f;
+      last4.end = Math.max(last4.end, f.end);
+    } else rows6.push({ start: f.start, end: f.end, by: doc2.ways.map((_, i) => i === w ? f : null) });
+  }
+  return rows6;
+}
+var letter = (c) => c !== void 0 && c.toLowerCase() !== c.toUpperCase();
+function alone2(doc2) {
+  const rows6 = rowsOf6(doc2);
+  for (const row3 of rows6) {
+    const words4 = doc2.text.slice(row3.start, row3.end).split(" ");
+    const word = words4.at(-1);
+    if (words4.length < 2 || ![...word].every(letter)) continue;
+    for (let at7 = doc2.text.indexOf(word); at7 >= 0; at7 = doc2.text.indexOf(word, at7 + word.length)) {
+      const inside4 = rows6.some((r) => at7 < r.end && r.start < at7 + word.length);
+      if (!inside4 && !letter(doc2.text[at7 - 1]) && !letter(doc2.text[at7 + word.length])) return { word, at: at7 };
+    }
+  }
+  return null;
+}
+var named8 = (doc2, f) => `${quoted2(doc2.text.slice(f.start, f.end))} (${f.kind})`;
+function waysStory(doc2) {
+  const frames = doc2.ways.map((way) => {
+    if (!way.found) return { says: say2`${way.about} This server has no model for it, so its line stays empty.` };
+    if (!way.found.length) return { says: say2`${way.about} ${way.many ? "They find" : "It finds"} nothing here.` };
+    return { says: say2`${way.about} ${way.many ? "They find" : "It finds"} ${listed2(way.found.map((f) => named8(doc2, f)))}.` };
+  });
+  const rows6 = rowsOf6(doc2);
+  const ran = doc2.ways.filter((w) => w.found);
+  const every2 = rows6.filter((r) => r.by.filter(Boolean).length === ran.length).length;
+  const rest2 = alone2(doc2);
+  const last4 = say2`${count2(rows6.length, "thing")} found, ${every2 === 0 ? "none" : every2} of them by ${ran.length === 2 ? "both" : `all ${ran.length}`}.${rest2 ? ` And nobody marks ${quoted2(rest2.word)} when it stands on its own.` : ""}`;
+  return ran.length > 1 ? [...frames, { says: last4 }] : frames;
+}
+var made6 = (doc2, row3, f) => f ? `${f.kind}${f.start !== row3.start || f.end !== row3.end ? `, only ${quoted2(doc2.text.slice(f.start, f.end))}` : ""}` : "";
+var waysReads = (doc2, i) => {
+  const row3 = rowsOf6(doc2)[i];
+  return say2`${quoted2(doc2.text.slice(row3.start, row3.end))}. ${doc2.ways.map((w, k) => `${w.name}: ${w.found ? made6(doc2, row3, row3.by[k]) || "missed" : "no model"}`).join("; ")}.`;
+};
+var waysTable = (doc2) => rowsOf6(doc2).map((row3) => [doc2.text.slice(row3.start, row3.end), ...doc2.ways.map((w, k) => w.found ? made6(doc2, row3, row3.by[k]) || "missed" : "no model")]);
+
+// demo/web/src/learn/waysview.ts
+var figures10 = 0;
+function waysFigure(doc2) {
+  const frames = waysStory(doc2);
+  const rows6 = rowsOf6(doc2);
+  const id = `wy-${++figures10}`;
+  const marks2 = [];
+  const lanes = doc2.ways.map((way, w) => {
+    const text = el("p", { class: "wy-text" });
+    let at7 = 0;
+    rows6.forEach((row3, i) => {
+      const f = row3.by[w];
+      if (!f || f.start < at7) return;
+      const mark2 = el("mark", { style: `--hue: var(--hue-${i % 6})` }, doc2.text.slice(f.start, f.end), el("small", { text: f.kind }));
+      marks2.push({ row: i, mark: mark2 });
+      text.append(doc2.text.slice(at7, f.start), mark2);
+      at7 = f.end;
+    });
+    text.append(doc2.text.slice(at7));
+    return el("div", { class: "wy-lane" }, el("span", { class: "wy-name", text: way.name + (way.found ? "" : ", no model loaded") }), text);
+  });
+  const cells8 = waysTable(doc2);
+  const lines2 = cells8.map((c) => el("tr", {}, c.map((text, k) => k ? el("td", { class: text === "missed" || text === "no model" ? "wy-none" : void 0, "data-head": doc2.ways[k - 1].name, text }) : el("th", { scope: "row", text }))));
+  const heads = ["in the text", ...doc2.ways.map((w) => w.name)];
+  const table3 = el("table", { class: "turbo-matrix vt-table rk-table rk-cards", "aria-labelledby": id }, el("thead", {}, el("tr", {}, heads.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, lines2));
+  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "What each way made of each name" }, table3);
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: 4600,
+      moveMs: 700,
+      label: "The ways of finding names, one after another",
+      idle: doc2.ways.length > 1 ? "Point at a mark or a row of the table to compare the ways." : "Point at a mark or a row of the table to find one in the other.",
+      readings: rows6.map((_, i) => waysReads(doc2, i)),
+      reads: (i) => waysReads(doc2, i),
+      show(frame2) {
+        lanes.forEach((lane2, w) => {
+          lane2.classList.toggle("wy-later", w > frame2);
+          lane2.classList.toggle("wy-now", w === frame2);
+        });
+      },
+      light(i) {
+        for (const { row: row3, mark: mark2 } of marks2) mark2.classList.toggle("lit", row3 === i);
+        lines2.forEach((tr, k) => tr.classList.toggle("lit", k === i));
+      }
+    },
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  for (const { row: row3, mark: mark2 } of marks2) {
+    mark2.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && told2.point(row3, "hover"));
+    mark2.addEventListener("pointerleave", (e) => e.pointerType !== "touch" && told2.point(null, "hover"));
+    mark2.addEventListener("click", () => told2.point(row3, "pick"));
+  }
+  rowWalk(box6, lines2, (i, by) => told2.point(i, howOf(by)));
+  return el("div", { class: "rc-figure wy-figure" }, el("div", { class: "turbo-stage rk-stage" }, told2.says, lanes, frames.length > 1 ? told2.clock : null, told2.line), el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: "What each way made of each name" }), box6));
+}
+
+// demo/web/src/learn/runs/entities.ts
 var RULES = "turbo-namefind:rule-entities";
 var OPEN3 = "turbo:gliner";
 var HEAD2 = "turbo-tagger:entities";
@@ -31678,25 +31787,39 @@ function step(settings) {
       return HEAD2;
     case "open":
       return OPEN3;
+    // The first of the three; the call runs the other two after it.
+    case "all":
+      return RULES;
     default:
-      throw new Error("Choose rules, head or open.");
+      throw new Error("Choose rules, head, open or all.");
   }
 }
+var WAYS = [
+  { step: RULES, name: "Rules", about: "The rules know what a date, a time, a sum of money and a percentage look like.", many: true },
+  { step: HEAD2, name: "Tagger", about: "The tagger has seen marked texts, and its labels were fixed then." },
+  { step: OPEN3, name: "Your labels", about: "This model gets your labels together with the text." }
+];
+var others = /* @__PURE__ */ new WeakMap();
+var ways = /* @__PURE__ */ new WeakMap();
 function models11(settings, ctx) {
   return (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(step(settings))).map((b) => b.name);
 }
-function stretches(text, mentions) {
-  const ends2 = [.../* @__PURE__ */ new Set([0, text.length, ...mentions.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
-  return ends2.slice(1).map((end2, i) => {
-    const start4 = ends2[i];
-    const annotations2 = mentions.flatMap(
-      (m, item2) => m.start <= start4 && end2 <= m.end ? [{ layer: "turbo:entities", instance: "", item: item2, label: m.kind, score: 0 }] : []
-    );
-    return { text: text.slice(start4, end2), annotations: annotations2 };
-  });
+function requestFor(which, model5, text, settings) {
+  const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
+  const labels2 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
+  if (which === OPEN3 && labels2.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
+  const openSpan = which === OPEN3 ? { labels: labels2, threshold: 0.5 } : void 0;
+  return create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: steps3, model: model5, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
 }
-function entitySlots(segs) {
-  return new Map(legend(segs, /* @__PURE__ */ new Set()).map((s2) => [s2.name, colourSlot(s2.index)]));
+function foundIn5(typed2) {
+  const text = typed2.rawText;
+  return annotationsOf(typed2, "turbo:entities").map((a2) => {
+    if (a2.value.case !== "entity") throw new Error("Expected an entity.");
+    const { start: start4, end: end2 } = spanOf(a2);
+    if (start4 >= end2 || end2 > text.length) throw new Error("An entity lies outside the text.");
+    const { kind, canonical } = a2.value.value;
+    return { start: start4, end: end2, text: text.slice(start4, end2), kind, canonical };
+  });
 }
 var entities = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
@@ -31711,63 +31834,44 @@ var entities = recipe({
   },
   picks(settings, ctx) {
     const picks = [{ kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true }];
-    if (step(settings) === OPEN3) picks.push({ kind: "line", key: "labels", label: "Labels, separated by commas", value: settings.one("labels") ?? "" });
+    if (step(settings) === OPEN3 || settings.one("method") === "all") picks.push({ kind: "line", key: "labels", label: "Labels, separated by commas", value: settings.one("labels") ?? "" });
     if (step(settings) !== RULES && !settings.one("model")) picks.push({ kind: "choice", key: "model", label: "Model", options: models11(settings, ctx).map((name2) => ({ value: name2, label: name2 })) });
     return picks;
   },
   request(settings, ctx) {
+    const text = textOf3(settings);
+    if (settings.one("method") === "all") {
+      const first3 = requestFor(RULES, "", text, settings);
+      const by = (which2) => ctx.served?.bundles.find((b) => b.headSteps.includes(which2))?.name;
+      others.set(first3, [HEAD2, OPEN3].map((which2) => by(which2) === void 0 ? null : requestFor(which2, by(which2), text, settings)));
+      return first3;
+    }
     const which = step(settings);
-    const model5 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
-    const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
-    const labels2 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
-    if (which === OPEN3 && labels2.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
-    const openSpan = which === OPEN3 ? { labels: labels2, threshold: 0.5 } : void 0;
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps3, model: model5, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
+    return requestFor(which, which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0], text, settings);
   },
-  call: (request, ctx) => analyzed(request, ctx),
+  calls: (request) => 1 + (others.get(request) ?? []).filter(Boolean).length,
+  async call(request, ctx) {
+    const event2 = await analyzed(request, ctx);
+    const rest2 = others.get(request);
+    if (rest2) {
+      const found3 = [foundIn5(typedOf(event2)).map(({ start: start4, end: end2, kind }) => ({ start: start4, end: end2, kind }))];
+      for (const next of rest2) {
+        const answer3 = next && await analyzed(next, ctx);
+        found3.push(answer3 ? foundIn5(typedOf(answer3)).map(({ start: start4, end: end2, kind }) => ({ start: start4, end: end2, kind })) : null);
+      }
+      ways.set(event2, { text: request.text, ways: WAYS.map((w, i) => ({ ...w, found: found3[i] })) });
+    }
+    return event2;
+  },
   draw(box6, answer3, request) {
     const typed2 = typedOf(answer3);
     const text = typed2.rawText;
-    const mentions = annotationsOf(typed2, "turbo:entities").map((a2) => {
-      if (a2.value.case !== "entity") throw new Error("Expected an entity.");
-      const { start: start4, end: end2 } = spanOf(a2);
-      if (start4 >= end2 || end2 > text.length) throw new Error("An entity lies outside the text.");
-      const { kind, canonical } = a2.value.value;
-      return { start: start4, end: end2, text: text.slice(start4, end2), kind, canonical };
-    });
-    const source2 = request.model || RULES;
-    const count8 = mentions.length;
-    const note6 = el("p", { class: "turbo-note", text: count8 ? `${source2} found ${count8} ${count8 === 1 ? "mention" : "mentions"}.` : `${source2} found no mentions.` });
-    if (count8 > 100) throw new Error("This figure shows at most 100 mentions. Try a shorter text.");
-    if (!count8) {
-      box6.replaceChildren(note6, el("p", { class: "doc", text }));
-      return;
-    }
-    const segs = stretches(text, mentions);
-    box6.replaceChildren(note6, annotated(segs, /* @__PURE__ */ new Set(), true));
-    const list7 = foundList(segs);
-    if (list7) box6.append(list7);
-    const { entities: entities2, of: of2 } = gather(mentions);
-    if (entities2.length > 16) {
-      box6.append(el("p", { text: "More than 16 names. Try a shorter text to see the constellation." }));
-      return;
-    }
-    const sentences3 = annotationsOf(typed2, "turbo:sentences").map(spanOf);
-    const pairs3 = together(mentions, of2, sentences3);
-    const slots = entitySlots(segs);
-    const info = el("p", { class: "info", role: "status", text: "Focus a dot to read its name. A dotted line joins names in the same sentence." });
-    const listeners3 = [];
-    const chart = constellation(
-      { entities: entities2, mentions, edges: [], pairs: pairs3, slots, text, sentences: sentences3, chunks: [] },
-      info,
-      (i) => listeners3.forEach((fn) => fn(i)),
-      (fn) => listeners3.push(fn)
-    );
-    chart.tabIndex = 0;
-    chart.setAttribute("role", "group");
-    chart.setAttribute("aria-label", "Names in the same sentence");
-    const hint = el("p", { class: "entity-pan", text: "Scroll the picture sideways to see every name." });
-    box6.append(hint, el("div", { class: "figure" }, chart), info);
+    const compared4 = ways.get(answer3);
+    if (compared4) return box6.replaceChildren(waysFigure(compared4));
+    const mentions = foundIn5(typed2);
+    if (mentions.length > 100) throw new Error("This figure shows at most 100 mentions. Try a shorter text.");
+    const way = WAYS.find((w) => request.steps.includes(w.step));
+    box6.replaceChildren(waysFigure({ text, ways: [{ ...way, name: request.model || way.name, found: mentions }] }));
   }
 });
 
@@ -32297,10 +32401,10 @@ var parse = recipe({
     box6.replaceChildren(parses.length === 1 ? figure18(parses[0]).root : tabbed(parses));
   }
 });
-var figures10 = 0;
+var figures11 = 0;
 function figure18(sentence5) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `dp-${++figures10}`;
+  const id = `dp-${++figures11}`;
   const { words: words4 } = sentence5;
   const tagged = words4.some((w) => w.tag !== "");
   const frames = story13(sentence5);
@@ -32344,7 +32448,7 @@ function figure18(sentence5) {
   return { root, end: () => told2.seek(frames.length - 1) };
 }
 function tabbed(parses) {
-  const id = `dp-tabs-${++figures10}`;
+  const id = `dp-tabs-${++figures11}`;
   const panel = el("div", { role: "tabpanel", id: `${id}-panel` });
   const name2 = ({ text, start: start4, end: end2 }) => text.slice(start4, end2).trim().replace(/\s+/g, " ");
   const tabs = parses.map((p, k) => el("button", { type: "button", role: "tab", class: "dp-tab", id: `${id}-${k}`, "aria-controls": panel.id, text: name2(p) }));
@@ -32382,7 +32486,7 @@ function knownBy({ tier: tier2, kind }) {
   if (tier2 === "labelled") return "label";
   return (tier2 === "labelled-checksum" ? "label and " : "") + checkOf(kind).replace(/^(a|two) /, "");
 }
-function rowsOf6(doc2) {
+function rowsOf7(doc2) {
   return [...new Set(doc2.found.map((f) => f.kind))].map((kind) => {
     const risk = doc2.risk.kinds.find((k) => k.kind === kind);
     if (!risk) throw new Error(`the answer's score says nothing of ${kind}`);
@@ -32427,7 +32531,7 @@ function finding(doc2) {
   const refused3 = wrong ? `${quoted2(wrong.written)} looks like ${some(wrong.kind, 1)} too, but ${itsCheck(wrong.kind, false)}, so the server leaves it alone.` : "";
   if (!found3.length) return [opening3, { stage: "found", says: [`The rules find nothing in it, so the score is 0.${refused3 ? ` ${refused3.replace(" too,", ",")}` : ""}`], wrong }];
   const by = (...tiers2) => found3.flatMap((f, i) => tiers2.includes(f.tier) ? [i] : []);
-  const rows6 = rowsOf6(doc2).sort((a2, b) => b.risk.points - a2.risk.points);
+  const rows6 = rowsOf7(doc2).sort((a2, b) => b.risk.points - a2.risk.points);
   const list7 = rows6.length > MOST_NAMED2 ? ` of ${words3(rows6.length)} kinds` : `: ${kinds2(doc2, found3.map((_, i) => i))}`;
   const same8 = (f) => found3.findIndex((e) => e.start === f.start && e.end === f.end);
   const again2 = found3.find((f, i) => same8(f) !== i);
@@ -32514,7 +32618,7 @@ function scoreReads({ risk, masked }) {
   if (masked) return [`The text scores ${which(risk)}. The new text scores ${which(masked.risk)}.`];
   return [`The score is ${which(risk)}. A score is ${listed2(LEVELS.map(([name2, from2]) => `${name2} from ${from2}`))}.`];
 }
-function stretches2(doc2) {
+function stretches(doc2) {
   const places = doc2.masked ? doc2.masked.edits : doc2.found.map((f, i) => ({ start: f.start, end: f.end, now: doc2.text.slice(f.start, f.end), found: [i] }));
   const out = [];
   let from2 = 0;
@@ -32568,7 +32672,7 @@ function keyFrom4(pieces5, rows6, from2, key4) {
   };
   return to2[key4];
 }
-var readings3 = (doc2) => [...doc2.found.map((_, i) => foundReads(doc2, i)), ...rowsOf6(doc2).map((row3) => rowReads(doc2, row3)), scoreReads(doc2)].sort((a2, b) => plain3(b).length - plain3(a2).length);
+var readings3 = (doc2) => [...doc2.found.map((_, i) => foundReads(doc2, i)), ...rowsOf7(doc2).map((row3) => rowReads(doc2, row3)), scoreReads(doc2)].sort((a2, b) => plain3(b).length - plain3(a2).length);
 
 // demo/web/src/learn/piitext.ts
 init_dom();
@@ -32588,8 +32692,8 @@ function marked(word, marks2) {
 }
 var alike = ({ text, now }) => [...text].length === [...now].length;
 function piiText(doc2) {
-  const rows6 = rowsOf6(doc2);
-  const all2 = stretches2(doc2);
+  const rows6 = rowsOf7(doc2);
+  const all2 = stretches(doc2);
   const frames = story14(doc2);
   const { masked } = doc2;
   const after2 = masked?.risk ?? doc2.risk;
@@ -32633,7 +32737,7 @@ function piiText(doc2) {
   const was = layer3(false);
   const now = masked && !inPlace ? layer3(true) : null;
   const scan = el("i", { class: "pi-scan" });
-  const letter = el("div", { class: "pi-letter" }, was.root, now?.root, scan);
+  const letter2 = el("div", { class: "pi-letter" }, was.root, now?.root, scan);
   let sum3 = 0;
   const bars = rows6.map(({ risk }) => {
     const bar5 = el("i", { class: "pi-bar", style: `left: ${share5(sum3)}; width: ${share5(risk.points)}` });
@@ -32650,7 +32754,7 @@ function piiText(doc2) {
   const levels2 = LEVELS.map(([name2, from2]) => el("i", { class: "pi-mark", style: `left: ${share5(from2)}`, "data-level": name2, text: String(from2) }));
   const totalRow2 = el("div", { class: "pi-row pi-total", "data-row": String(rows6.length) }, el("span", { class: "pi-name", text: "score" }), level, el("span", { class: "pi-track" }, levels2, pin), total);
   const list7 = el("div", { class: "pi-rows" }, rowEls, rows6.length ? totalRow2 : null);
-  const root = el("div", { class: `pi-picture${masked ? " pi-masks" : ""}`, tabindex: "0", role: "group", "aria-label": "The text and the PII in it. Left and Right walk the pieces that were found, Up and Down the kinds and the score." }, el("div", { class: "pi-field", "aria-hidden": "true" }, letter, list7), masked && el("p", { class: "pi-spoken", text: `The new text: ${masked.text}` }));
+  const root = el("div", { class: `pi-picture${masked ? " pi-masks" : ""}`, tabindex: "0", role: "group", "aria-label": "The text and the PII in it. Left and Right walk the pieces that were found, Up and Down the kinds and the score." }, el("div", { class: "pi-field", "aria-hidden": "true" }, letter2, list7), masked && el("p", { class: "pi-spoken", text: `The new text: ${masked.text}` }));
   let frame2 = frames[0];
   let focus = null;
   let tell = () => {
@@ -32664,7 +32768,7 @@ function piiText(doc2) {
     for (const l of [was, now]) l?.pieces.forEach((p, k) => p.classList.toggle("lit", has2(all2[k].found)));
     rowEls.forEach((r, k) => r.classList.toggle("lit", has2(rows6[k].found)));
     const labels2 = new Set(focus !== null || frame2.stage === "labelled" ? lit?.map((i) => String(doc2.found[i].label?.start)) : []);
-    for (const label of letter.querySelectorAll(".pi-label")) label.classList.toggle("lit", labels2.has(label.dataset.from ?? ""));
+    for (const label of letter2.querySelectorAll(".pi-label")) label.classList.toggle("lit", labels2.has(label.dataset.from ?? ""));
   };
   const score = (to2, part6) => {
     const at7 = to2.score * part6;
@@ -32737,9 +32841,9 @@ function piiText(doc2) {
   };
   const close = (ms2, before2) => {
     if (!now) return;
-    const box6 = letter.getBoundingClientRect();
+    const box6 = letter2.getBoundingClientRect();
     const leave = (word, from2, delay2, cls) => {
-      const copy2 = moves.pass(letter, el("span", { class: cls, text: word.textContent ?? "" }));
+      const copy2 = moves.pass(letter2, el("span", { class: cls, text: word.textContent ?? "" }));
       copy2.style.left = `${from2.left - box6.left}px`;
       copy2.style.top = `${from2.top - box6.top}px`;
       moves.animate(copy2, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-7px)" }], { duration: ms2 * 0.24, delay: delay2, easing: "ease-in", fill: "both" });
@@ -32863,13 +32967,13 @@ function docOf4(answer3, request) {
   });
   return { text, found: places, risk, masked: { mask, text: typed2.rawText || text, edits: edits2, risk: riskOf(typedOf(second)) } };
 }
-var figures11 = 0;
+var figures12 = 0;
 function figure19(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `pi-${++figures11}`;
+  const id = `pi-${++figures12}`;
   const frames = story14(doc2);
   const view = piiText(doc2);
-  const rows6 = rowsOf6(doc2);
+  const rows6 = rowsOf7(doc2);
   const { masked } = doc2;
   const line2 = ([first3, kind, ...rest2]) => el("tr", {}, el("th", { scope: "row", text: first3 }), el("td", {}, el("code", { text: kind })), rest2.map((text) => el("td", { text })));
   const rowEls = masked ? masked.edits.map((e) => line2(maskCells(doc2, e))) : rows6.map((r) => line2(cells4(doc2, r)));
@@ -33041,13 +33145,13 @@ function nearest3(at7, [x, y], reach2) {
 }
 
 // demo/web/src/learn/atlaswalk.ts
-var figures12 = 0;
+var figures13 = 0;
 var DOT = 6;
 var HIT2 = 13;
 function atlasWalk(doc2) {
   const frames = walkStory(doc2);
   const groups4 = sectionsOf(doc2);
-  const id = `aw-${++figures12}`;
+  const id = `aw-${++figures13}`;
   const narrow = matchMedia("(max-width: 40rem)").matches;
   const [W6, H4, pad2] = narrow ? [330, 330, 34] : [660, 380, 46];
   const every2 = [...doc2.chunks, ...groups4.length ? doc2.sections.dots : []];
@@ -34360,11 +34464,11 @@ function holdsHeight(inner) {
 }
 var FRAME_MS19 = 4600;
 var MOVE_MS19 = 1400;
-var figures13 = 0;
+var figures14 = 0;
 function rankFigure(story20) {
   const { frames, above } = story20;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rk-${++figures13}`;
+  const id = `rk-${++figures14}`;
   const list7 = rankList(story20.heads, story20.label);
   if (frames.every((f) => f.rows.every((r) => !r.note))) list7.root.classList.add("rk-noteless");
   if (story20.dense) list7.root.classList.add("rk-dense");
@@ -34539,10 +34643,10 @@ var ranking = (doc2) => el("div", {}, el("p", { class: "cx-query" }, "Question: 
   columns: ["chunk", "apart", "together"],
   rows: askedRows(doc2)
 }));
-var figures14 = 0;
+var figures15 = 0;
 function figure20(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `pw-${++figures14}`;
+  const id = `pw-${++figures15}`;
   const frames = windowStory(doc2);
   const view = windowView(doc2);
   const rows6 = pairRows2(doc2).map(([name2, ...scores]) => el("tr", {}, el("th", { scope: "row", text: name2 }), scores.map((text) => el("td", { class: "num", text }))));
@@ -35101,10 +35205,10 @@ var CHIPS = [
   { name: "binary", size: "1 bit", from: "bits", value: (d) => String(d.bit), note: () => "" }
 ];
 var ARRIVES = 0.6;
-var figures15 = 0;
+var figures16 = 0;
 function figure21(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `qz-${++figures15}`;
+  const id = `qz-${++figures16}`;
   const dims2 = dimensions(doc2);
   const frames = quantStory(doc2, dims2);
   const view = quantView(doc2, dims2, (d) => plain3(dimensionReads(dims2[d])));
@@ -35384,9 +35488,9 @@ function placeGrid(wanted, n3) {
 
 // demo/web/src/learn/searchtabs.ts
 init_dom();
-var made6 = 0;
+var made7 = 0;
 function searchTabs(rows6, panel) {
-  const id = `rc-tabs-${++made6}`;
+  const id = `rc-tabs-${++made7}`;
   const parts4 = rows6.map((_, k) => {
     const [name2, bytes4, found3] = ["rc-name", "rc-bytes", "rc-found"].map((cls) => el("span", { class: cls }));
     return { name: name2, bytes: bytes4, found: found3, tab: el("button", { type: "button", role: "tab", class: "rc-tab", id: `${id}-${k}`, "aria-controls": panel.id }, name2, el("span", { class: "rc-size" }, bytes4, el("span", { class: "rc-unit", text: " bytes" })), found3) };
@@ -35474,10 +35578,10 @@ var recall3 = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got3.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure22(doc2, want.candidates));
   }
 });
-var figures16 = 0;
+var figures17 = 0;
 function figure22(doc2, candidates) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rc-${++figures16}`;
+  const id = `rc-${++figures17}`;
   const n3 = doc2.sentences.length;
   const top2 = topOf(doc2);
   const squares = squaresOf(doc2);
@@ -35645,8 +35749,8 @@ function startSays(s2, i, n3, max) {
     const tied = row3.tries.filter((t, k) => k !== row3.kept && t.total === kept5.total);
     if (tied.length) out += ` ${capital2(either(tied.map((t) => ending(t, n3))))} costs the same, and the ${tied.length > 1 ? "earliest" : "earlier"} end is kept.`;
   } else {
-    const alone2 = p.over ? `Sentence ${i + 1} is a chunk by itself. It has ${p.tokens} tokens, over the budget of ${max}, and a sentence is never split.` : kept5.end === n3 ? `Only one chunk can start at the last sentence: sentence ${i + 1} by itself.` : `Sentence ${i + 1} can only be a chunk by itself: with sentence ${i + 2} it would not fit.`;
-    out = `${alone2} ${kept5.end === n3 ? `Its size penalty is ${p.size}, and the text ends there` : `It costs ${parts3(kept5)}`}.`;
+    const alone3 = p.over ? `Sentence ${i + 1} is a chunk by itself. It has ${p.tokens} tokens, over the budget of ${max}, and a sentence is never split.` : kept5.end === n3 ? `Only one chunk can start at the last sentence: sentence ${i + 1} by itself.` : `Sentence ${i + 1} can only be a chunk by itself: with sentence ${i + 2} it would not fit.`;
+    out = `${alone3} ${kept5.end === n3 ? `Its size penalty is ${p.size}, and the text ends there` : `It costs ${parts3(kept5)}`}.`;
   }
   return `${out} The entry for sentence ${i + 1} is ${row3.best}.`;
 }
@@ -35674,8 +35778,8 @@ function countSays(s2, n3, plans3) {
   if (n3 === 1) return `${filled2} A text of one sentence is always one chunk.`;
   const within3 = withinWords(s2);
   if (plans3 === 1n) return `${filled2} There is one way to split these ${n3} sentences ${within3}, and it costs ${s2.total}.`;
-  const ways = plans3 > 1000000000000n ? "more than a million million" : grouped4(plans3);
-  return `${filled2} There are ${ways} ways to split these ${n3} sentences ${within3}, and none of them costs less than ${s2.total}.`;
+  const ways2 = plans3 > 1000000000000n ? "more than a million million" : grouped4(plans3);
+  return `${filled2} There are ${ways2} ways to split these ${n3} sentences ${within3}, and none of them costs less than ${s2.total}.`;
 }
 var EMPTY_SAYS = "The table has one entry for each sentence: the lowest cost of splitting the text from that sentence on. It is filled from the last sentence back.";
 function story15(s2, n3, plans3, max) {
@@ -36161,11 +36265,11 @@ function cutsLine(s2) {
   if (!cuts2.length) return `One chunk for the whole text: total cost ${s2.total}.`;
   return `Split after ${cuts2.length === 1 ? "sentence" : "sentences"} ${listed10(cuts2)}: total cost ${s2.total}.`;
 }
-function countLine2(s2, ways) {
+function countLine2(s2, ways2) {
   const compared4 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
   const within3 = withinWords(s2);
-  if (ways === 1n) return `${compared4} One way to split the text ${within3}.`;
-  const count8 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
+  if (ways2 === 1n) return `${compared4} One way to split the text ${within3}.`;
+  const count8 = ways2 > 1000000000000n ? "More than a million million" : grouped4(ways2);
   return `${compared4} ${count8} ways to split the text ${within3}.`;
 }
 var solveRun = recipe({
@@ -36192,10 +36296,10 @@ var solveRun = recipe({
 });
 var swatch = (cls) => el("i", { class: `turbo-swatch ${cls}` });
 var scroll = (label, table3) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table3);
-function figure23(doc2, s2, ways, max) {
+function figure23(doc2, s2, ways2, max) {
   const n3 = doc2.tokens.length;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frames = story15(s2, n3, ways, max);
+  const frames = story15(s2, n3, ways2, max);
   const says2 = el("p", { class: "turbo-says turbo-solve-says", role: "status" });
   const pointed = el("p", { class: "turbo-pointed" });
   const pic = solveFigure(doc2, s2);
@@ -36272,7 +36376,7 @@ function figure23(doc2, s2, ways, max) {
     el("div", { class: "turbo-stage" }, says2, pic.root, posts, legend2, ticker, pointed),
     tableBox,
     el("p", { class: "turbo-solve-sum", text: cutsLine(s2) }),
-    el("p", { class: "turbo-solve-sum", text: countLine2(s2, ways) })
+    el("p", { class: "turbo-solve-sum", text: countLine2(s2, ways2) })
   );
 }
 function serverOnly(doc2, max) {
@@ -36494,7 +36598,7 @@ function languageOf(settings) {
   if (!LANGUAGES.some(([c]) => c === code2)) throw new Error(`language is ${code2}, and it must be one of ${LANGUAGES.map(([c]) => c).join(", ")}`);
   return code2;
 }
-var named8 = (code2) => LANGUAGES.find(([c]) => c === code2)?.[1] ?? code2;
+var named9 = (code2) => LANGUAGES.find(([c]) => c === code2)?.[1] ?? code2;
 function requestOf(query, language) {
   const field3 = (name2, termForm) => ({ field: name2, language, termForm });
   return create(AnalyzeQueryRequestSchema, { query, offsets: 1 /* UTF16 */, fieldProfiles: [field3("folded", 1 /* QUERY_TERM_FORM_FOLDED */), field3("stem", 0 /* QUERY_TERM_FORM_STEM */)] });
@@ -36536,14 +36640,14 @@ var stems = recipe({
   },
   draw(box6, answer3, request) {
     const search3 = alongside4.get(answer3);
-    const doc2 = { language: named8(request.fieldProfiles[0]?.language ?? ""), text: request.query, words: wordsOf7(answer3), query: searches.get(request) ?? "", asked: search3 ? wordsOf7(search3) : [] };
+    const doc2 = { language: named9(request.fieldProfiles[0]?.language ?? ""), text: request.query, words: wordsOf7(answer3), query: searches.get(request) ?? "", asked: search3 ? wordsOf7(search3) : [] };
     box6.replaceChildren(figure24(doc2));
   }
 });
-var figures17 = 0;
+var figures18 = 0;
 function figure24(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `st-${++figures17}`;
+  const id = `st-${++figures18}`;
   const frames = story3(doc2);
   const groups4 = groupsOf(doc2.words);
   const view = stemCards(doc2, "The text and the cards of its index. The left and right arrow keys walk the words of the text.");
@@ -37071,7 +37175,7 @@ var DEADLINES = [1, 20, 50, 100, 200, 1e3];
 function models13(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
-var named9 = (v) => /^\d+$/.test(v) ? group(Number(v)) : v;
+var named10 = (v) => /^\d+$/.test(v) ? group(Number(v)) : v;
 function arrivalOf(event2, at7) {
   const seq = Number(event2.sequence);
   const e = event2.event;
@@ -37112,9 +37216,9 @@ var stream = recipe({
       picks.push({ kind: "choice", key: "model", label: "Model", options: models13(ctx.served).map((name2) => ({ value: name2, label: [name2, where(ctx.served, name2)].filter(Boolean).join(" on ") })) });
     }
     const after2 = settings.one("stop-after");
-    if (after2 !== void 0) picks.push(choiceOf("stop-after", "Cancel", after2, CANCEL_AFTER, (v) => `after event ${named9(v)}`));
+    if (after2 !== void 0) picks.push(choiceOf("stop-after", "Cancel", after2, CANCEL_AFTER, (v) => `after event ${named10(v)}`));
     const deadline = settings.one("deadline-ms");
-    if (deadline !== void 0) picks.push(choiceOf("deadline-ms", "Deadline", deadline, DEADLINES, (v) => `${named9(v)} ms`));
+    if (deadline !== void 0) picks.push(choiceOf("deadline-ms", "Deadline", deadline, DEADLINES, (v) => `${named10(v)} ms`));
     return picks;
   },
   request(settings, ctx) {
@@ -37269,13 +37373,13 @@ function end(watches) {
 }
 function story16(doc2) {
   const watches = watchesOf(doc2);
-  const [first3, ...others] = doc2.copies;
+  const [first3, ...others2] = doc2.copies;
   const n3 = doc2.copies.length;
   const two = watches[n3].apart.degrees;
   return [
     { set: 0, on: doc2.copies.map((_, i) => i), says: say2`The first sentence goes to ${words3(n3)} ${doc2.same ? "copies of one model" : "models"}, and each answers with a vector.` },
     { set: 1, on: [0], says: say2`The first vector comes from ${code(first3.name)}. Its direction is 12 o'clock.` },
-    ...others.map((c, i) => ({ set: i + 2, on: [i + 1], says: copySays(c.name, watches[i + 1].apart.degrees) })),
+    ...others2.map((c, i) => ({ set: i + 2, on: [i + 1], says: copySays(c.name, watches[i + 1].apart.degrees) })),
     {
       set: n3 + 1,
       on: [n3],
@@ -37357,8 +37461,8 @@ function groupsOf2(ctx) {
 }
 function copiesPick(settings, ctx) {
   const own4 = namesOf5(settings);
-  const others = groupsOf2(ctx).filter((g) => !g.some((n3) => own4.includes(n3)));
-  return [{ kind: "choice", key: "models", label: "Models", options: [own4, ...others].map((names4) => ({ value: names4.join(", "), label: both3(names4) })) }];
+  const others2 = groupsOf2(ctx).filter((g) => !g.some((n3) => own4.includes(n3)));
+  return [{ kind: "choice", key: "models", label: "Models", options: [own4, ...others2].map((names4) => ({ value: names4.join(", "), label: both3(names4) })) }];
 }
 function sameBundle(served2, names4) {
   const sums = names4.map((name2) => served2?.bundles.find((b) => b.name === name2)?.model?.sha256);
@@ -37388,9 +37492,9 @@ var DOWN = 37;
 var at6 = (turns2, radius) => `${n(Math.sin(turns2 * 2 * Math.PI) * radius)} ${n(-Math.cos(turns2 * 2 * Math.PI) * radius)}`;
 var slice = (turns2, radius) => turns2 > 0 ? `M0 0L0 ${-radius}A${radius} ${radius} 0 ${turns2 > 0.5 ? 1 : 0} 1 ${at6(turns2, radius)}Z` : "";
 var HOURS = ["XII", "I", "II", "III", "IIII", "V", "", "VII", "VIII", "IX", "X", "XI"];
-var made7 = 0;
+var made8 = 0;
 function watch5() {
-  const id = `tw-silver-${++made7}`;
+  const id = `tw-silver-${++made8}`;
   const stop6 = (offset, tone) => s("stop", { offset, class: `tw-${tone}` });
   const silver = s("linearGradient", { id, x1: "0", y1: "0", x2: "1", y2: "1" }, stop6("0", "bright"), stop6("0.35", "mid"), stop6("0.55", "bright"), stop6("1", "dark"));
   const links = [];
@@ -37616,10 +37720,10 @@ var tiers = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure25(doc2));
   }
 });
-var figures18 = 0;
+var figures19 = 0;
 function figure25(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tw-${++figures18}`;
+  const id = `tw-${++figures19}`;
   const frames = story16(doc2);
   const lines2 = linesOf2(doc2);
   const view = watchRow(doc2);
@@ -38314,10 +38418,10 @@ function median(ms2) {
   return all2.length % 2 ? all2[half2] : (all2[half2 - 1] + all2[half2]) / 2;
 }
 function chance(n3, k) {
-  let [ways, sum3] = [1, 0];
+  let [ways2, sum3] = [1, 0];
   for (let i = 0; i <= Math.min(k, n3 - k); i++) {
-    sum3 += ways;
-    ways = ways * (n3 - i) / (i + 1);
+    sum3 += ways2;
+    ways2 = ways2 * (n3 - i) / (i + 1);
   }
   return Math.min(1, 2 * sum3 / 2 ** n3);
 }
@@ -38685,10 +38789,10 @@ var tripsRun = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure27(doc2));
   }
 });
-var figures19 = 0;
+var figures20 = 0;
 function figure27(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tr-${++figures19}`;
+  const id = `tr-${++figures20}`;
   const { copies } = doc2;
   const frames = story17(doc2);
   const view = trainLanes(doc2);
@@ -38915,10 +39019,10 @@ var triples = recipe({
     box6.replaceChildren(found3.length ? figure28(parses, found3) : el("p", { class: "turbo-note", text: NONE6 }));
   }
 });
-var figures20 = 0;
+var figures21 = 0;
 function figure28(parses, found3) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `svo-${++figures20}`;
+  const id = `svo-${++figures21}`;
   const frames = story18(parses, found3);
   const view = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
   const rowEls = found3.map((t) => el("tr", {}, cells7(parses, t).map((text, k) => k === 0 ? el("td", { class: "num", text }) : k === 1 ? el("th", { scope: "row", text }) : el("td", { text }))));
@@ -39002,9 +39106,9 @@ function stamp(iso, id) {
     s("text", { class: "vl-stamp-star", x: 50, y: 80, "text-anchor": "middle" }, "\u2605")
   );
 }
-var figures21 = 0;
+var figures22 = 0;
 function ledger(doc2, mentions) {
-  const id = `vl-${++figures21}`;
+  const id = `vl-${++figures22}`;
   const bytes4 = enc7.encode(doc2.text);
   const cut5 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
@@ -39284,7 +39388,7 @@ function valuesRequest(settings) {
     typedResult: { view: 0, offsets: 0 /* UTF8 */ }
   });
 }
-var figures22 = 0;
+var figures23 = 0;
 var values = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // The value steps need no model.
@@ -39310,7 +39414,7 @@ function figure29(doc2, mentions) {
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
   const kinds3 = KINDS6.filter((k) => kindsOf(mentions).includes(k) || k === "number" && doc2.annotations.some((r) => r.value.case === "number"));
   const legend2 = kinds3.length ? el("p", { class: "turbo-legend vl-legend" }, kinds3.map((k) => el("span", { class: "vl-key" }, sample(k), KIND_NAMES[k]))) : null;
-  const id = `vl-t-${++figures22}`;
+  const id = `vl-t-${++figures23}`;
   const mentionRows = [];
   const mentionTable = el(
     "table",
@@ -39649,7 +39753,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper3 = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures24 = ++count7;
+  const figures25 = ++count7;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper3, lower);
   root.append(ribbon);
@@ -39689,7 +39793,7 @@ function viewText(doc2, changes) {
     const rects = e.getClientRects();
     return rects.length ? rects[0] : e.getBoundingClientRect();
   };
-  const gradId = `vt-grad-${figures24}`;
+  const gradId = `vt-grad-${figures25}`;
   const stops3 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
   const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops3);
   const band = s("path", { class: "band", fill: `url(#${gradId})` });
@@ -40083,7 +40187,7 @@ function sameFocus2(a2, b) {
 }
 
 // demo/web/src/learn/runs/views.ts
-var figures23 = 0;
+var figures24 = 0;
 var FRAME_MS31 = 3400;
 var MOVE_MS30 = 1100;
 var IDLE21 = "Point at a word in either text to see where it is in the other.";
@@ -40109,13 +40213,13 @@ function madeBy(doc2) {
 }
 function noteSays(doc2, changes) {
   const by = madeBy(doc2);
-  const made8 = by.length ? ` made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
-  return `The server answered: ${plural8(bytes3(doc2.source), "byte", "bytes")} sent, a view of ${plural8(bytes3(doc2.text), "byte", "bytes")}${made8}, ${plural8(changes, "change", "changes")}, ${plural8(doc2.words.length, "word", "words")}.`;
+  const made9 = by.length ? ` made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
+  return `The server answered: ${plural8(bytes3(doc2.source), "byte", "bytes")} sent, a view of ${plural8(bytes3(doc2.text), "byte", "bytes")}${made9}, ${plural8(changes, "change", "changes")}, ${plural8(doc2.words.length, "word", "words")}.`;
 }
 function changesCaption(doc2, changes) {
   const by = madeBy(doc2);
-  const made8 = by.length ? `, made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
-  return `${plural8(changes, "change", "changes")} between the text you sent (${plural8(bytes3(doc2.source), "byte", "bytes")}) and the view (${plural8(bytes3(doc2.text), "byte", "bytes")})${made8}.`;
+  const made9 = by.length ? `, made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
+  return `${plural8(changes, "change", "changes")} between the text you sent (${plural8(bytes3(doc2.source), "byte", "bytes")}) and the view (${plural8(bytes3(doc2.text), "byte", "bytes")})${made9}.`;
 }
 function wordsCaption(doc2) {
   const k = doc2.words.filter((w) => w.sent !== w.text).length;
@@ -40168,7 +40272,7 @@ function figure30(doc2, changes) {
   const line2 = el("p", { class: "turbo-pointed vt-reads", "aria-live": "off" });
   const longest = [IDLE21, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a2, b) => b.length > a2.length ? b : a2);
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
-  const id = `vt-${++figures23}`;
+  const id = `vt-${++figures24}`;
   const changeRows = /* @__PURE__ */ new Map();
   const wordRows = /* @__PURE__ */ new Map();
   const changeTable = el(
@@ -40521,7 +40625,7 @@ function show3(name2) {
   for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name2));
   for (const p of document.querySelectorAll("section.panel")) p.hidden = p.id !== `tab-${name2}`;
 }
-function named10() {
+function named11() {
   const want = location.hash.slice(1);
   return document.getElementById(`tab-${want}`) ? want : "embed";
 }
@@ -40559,9 +40663,9 @@ async function start3() {
   init3();
   init16();
   init11();
-  addEventListener("hashchange", () => show3(named10()));
-  addEventListener("popstate", () => show3(named10()));
-  const first3 = named10();
+  addEventListener("hashchange", () => show3(named11()));
+  addEventListener("popstate", () => show3(named11()));
+  const first3 = named11();
   if (location.hash !== `#${first3}`) history.replaceState(null, "", `#${first3}`);
   show3(first3);
 }
