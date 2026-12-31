@@ -345,7 +345,7 @@ test("an amount in the currency of the reader stays as it is, and an undecided o
       assert.deepEqual([first[2], second, (await shown(block))[1]], [value, undecided(open), OPEN]);
     }
     // The bare sign of an American text needs the home country, too.
-    says("The server never carries US dollars over to a bare sign. Even a long list of American cities won't settle it.");
+    says("So the server never carries US dollars over to a bare sign, and even a long list of American cities");
     await runWith(cafe, { home: "United States" });
     assert.deepEqual([(await narrations(cafe)).at(-1), (await table(cafe))[1]], ["The request gives the date of publication, 24 December 2026. US$3.10 and $4.50 are in US dollars already, so they stay as they are.", ["$4.50", "USD", "4.50", "the home country", "0.9"]]);
   });

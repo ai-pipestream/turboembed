@@ -24,10 +24,10 @@ image: figures/money-sign.webp
 
 You need a workbench.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. This lesson needs no model. You can keep the one
-from the first lesson. If your server isn't running yet, use
-[one of the commands further down](#the-rate-of-the-day). Both give
-the server the exchange rates for the second half.
+how to start one. This lesson needs no model. The second half needs a
+file with exchange rates, so if your server isn't running yet, start it
+with [one of the commands further down](#the-rate-of-the-day). Both load
+that file.
 
 The report is
 [Australia announces levy bill to offset cost of Queensland floods](https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods)
@@ -95,12 +95,12 @@ only when three things are true:
 If one of them isn't true, the amount is **undecided**. That doesn't
 mean US dollars. It means that the text doesn't say.
 
-US dollars are the exception. An American shop writes `US$3` for milk
-and `$4` for bread. The server leaves the price of bread undecided.
-A Canadian shop might write the same prices and mean two different
-currencies. The server never carries US dollars over to a bare sign.
-Even a long list of American cities won't settle it.
-If you know what the writer means, give the home country as shown below.
+US dollars are the exception. Say a shop writes `US$3` for milk and `$4`
+for bread. If it's in Canada, the bread is in Canadian dollars. That's why
+they wrote `US` in front of the other price. So the server never carries
+US dollars over to a bare sign, and even a long list of American cities
+won't settle it. If you know what the writer means, give the home country
+as shown below.
 
 The answer says for each amount what decided its currency:
 
@@ -164,11 +164,9 @@ caption: The nine amounts in US dollars at the rate of 27 January 2011, when one
 image: figures/money-converted.webp
 ```
 
-**Convert to** is for you. The live page may suggest a currency
-from the region in your browser language, or show your previous
-choice if your browser saved it. French alone gives no country.
-Even in Canada you might want euros. The examples still start in
-US dollars. Your choice says nothing about the dollars in the story.
+**Convert to** is the currency you want to read. It says nothing about the
+dollars in the story. The page may suggest the one from your browser's
+region, or the one you chose last time.
 
 The report starts with its date, January 27, 2011, and the server takes
 the rates of that day. One euro was 1.3716 US dollars, and it was 1.3845
@@ -237,11 +235,11 @@ It still isn't converted. The text has no date, and the counts under the
 table say so: *without a date 1*. Type `2026-12-24` as the date of
 publication and run it again, and `$5` comes to 3.26 US dollars.
 
-Try **Written or supplied**. Your choice of Australia counts as
-evidence, so the server converts the price. Set **Home country**
-back to **Not given**. Now it leaves the price out. Count that omission
-when you add up the prices. An empty total doesn't mean the coffee
-was free.
+Now set **Home country** back to **Not given** and choose **Written or
+supplied**. The server has nothing to go on any more, so it leaves the
+price out. Give it Australia again and the 3.26 comes back, because a home
+country counts as supplied. When a price is left out, say so next to the
+total. An empty total doesn't mean the coffee was free.
 
 ## Two countries in one text
 
@@ -282,8 +280,7 @@ there. It tells you nothing about how often you get such a text.
 A wrong answer here can get all the way into a total. Try **Written
 only** on the edited text. The Canadian price still gets converted.
 You can see what the server made of the other price without adding
-it in. One home country can't tell you which of two bare signs
-belongs to which country.
+it in.
 
 ## Who wrote the story?
 
@@ -319,8 +316,8 @@ wrong.
 Of 31 made-up agency stories, 18 came out wrong without the credit.
 It can go the other way too. A local paper can end its own story with
 the same reporting and editing credits as an agency. Then a local
-price stays undecided. Those are two different problems. One changes
-the amount you report. The other leaves a gap.
+price stays undecided. The first mistake gives you a wrong amount, the
+second a missing one.
 
 Ask who wrote the story and what that writer means by a bare dollar
 sign. An Australian site can reprint a story unchanged. Sending

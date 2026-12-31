@@ -63,9 +63,9 @@ async fn no_bare_dollar_of_an_american_text_comes_out_in_us_dollars() {
         assert_eq!(reason(&at, &long, "$100").await, why);
         assert_eq!(rows(table(&at, &with(&long, "home-country", "US")).await), ["USD GIVEN 0.9"; 100]);
     }
-    says("The server leaves the price of bread undecided.");
-    says("The server never carries US dollars over to a bare sign.");
-    says("Even a long list of American cities won't settle it.");
+    says(
+        "So the server never carries US dollars over to a bare sign, and even a long list of American cities won't settle it.",
+    );
     says("If you know what the writer means, give the home country as shown below.");
     assert!(flat(&read("docs/money.md")).contains("**US dollars are never taken over.**"));
     server.stop().await;

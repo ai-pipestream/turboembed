@@ -268,10 +268,10 @@ fn both_commands_start_a_server_with_rates() {
     let model = without.iter().position(|word| word == "--model").unwrap();
     without.drain(model..model + 2);
     assert_eq!(Args::parse_with(without, |_| None).unwrap_err(), "at least one --model is required");
-    says("This lesson needs no model. You can keep the one from the first lesson.");
+    says("This lesson needs no model. The second half needs a file with exchange rates");
     let make = "cargo run --release -p turbo-bundle -- make minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M";
     assert!(words(&first).join(" ").contains(make));
-    says("If your server isn't running yet, use [one of the commands further down](#the-rate-of-the-day).");
+    says("if your server isn't running yet, start it with [one of the commands further down](#the-rate-of-the-day).");
     // The whole file of the ECB goes to the same flag.
     says("start the server with `--exchange-rates eurofxref-hist.csv`");
     assert!(read("docs/grpc-analysis.md").contains("--exchange-rates eurofxref-hist.csv"));
