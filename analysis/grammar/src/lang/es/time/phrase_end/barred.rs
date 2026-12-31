@@ -67,11 +67,23 @@ fn part_of_a_barred_end(node: &Node, c: &Ctx<'_>) -> bool {
             barred_from(c, k) && (cue_open(c, k)..end).any(|at| holds(at, &[MODED, RANGE, TRANGE, LRANGE], end))
         })
     };
+    // `viernes` in `viernes a mediodía`, `mayo de 2020` before `a las 9`.
+    let follows_a_date = |day: usize| {
+        [DATE, HOL, WD, MONTHD].iter().any(|&dim| {
+            c.nodes_at(day, dim).any(|date| {
+                let end = date.end as usize;
+                end < c.start && (end..c.start).all(|i| matches!(c.word(i), "a" | "al" | "de" | "del" | "la" | "las"))
+            })
+        })
+    };
     part && (c.start.saturating_sub(BOUND_REACH)..c.start).any(|day| {
-        holds(day, &[DATE, DT, DTP], node.end as usize)
+        (holds(day, &[DATE, DT, DTP], node.end as usize) || follows_a_date(day))
             && on_one_line(c, day, c.start)
             && !(day..c.start).any(|i| c.is_punct(i, ','))
-            && (0..day).rev().take_while(|&k| cue_word(c, k)).any(|k| c.word(k) == "hasta" && barred_until(k))
+            && (0..day)
+                .rev()
+                .take_while(|&k| cue_word(c, k))
+                .any(|k| c.word(k) == "hasta" && (barred_from(c, k) || barred_until(k)))
     })
 }
 

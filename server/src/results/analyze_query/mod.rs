@@ -19,10 +19,10 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::{
     AnalyzeQueryRequest, AnalyzeQueryResponse, QueryEntityFilterProto, QueryFieldPlanProto, QueryFieldProfileProto,
-    QueryFieldTokenizerProto, QueryGlossaryFilterProto, QueryMoneyFilterProto, QueryOrdinalTermProto,
-    QueryPlaceFilterProto, QueryQuantityFilterProto, QueryStructuredFilterProto, QuerySynonymMatchProto,
-    QuerySynonymRuleProto, QueryTemporalFilterProto, QueryTermFormProto, SearchGeoBbox,
-    query_structured_filter_proto::Payload as FilterPayloadProto,
+    QueryFieldTokenizerProto, QueryGlossaryFilterProto, QueryMoneyFilterProto, QueryMoneyUpperBoundProto,
+    QueryOrdinalTermProto, QueryPlaceFilterProto, QueryQuantityFilterProto, QueryQuantityUpperBoundProto,
+    QueryStructuredFilterProto, QuerySynonymMatchProto, QuerySynonymRuleProto, QueryTemporalFilterProto,
+    QueryTermFormProto, SearchGeoBbox, query_structured_filter_proto::Payload as FilterPayloadProto,
 };
 use crate::results::wire_names;
 use crate::state::State;
@@ -143,7 +143,7 @@ fn filter_to_proto(offsetter: &Offsetter, text: &str, f: &StructuredFilterPlan) 
             origin: t.origin.name().to_owned(),
             ambiguous: t.ambiguous,
         }),
-        StructuredFilterPayload::Money { raw, amount_f64, ecb_converted } => {
+        StructuredFilterPayload::Money { raw, amount_f64, ecb_converted, upper, approximate } => {
             FilterPayloadProto::Money(QueryMoneyFilterProto {
                 currency: raw.currency.as_str().to_owned(),
                 decimal_text: raw.decimal_text.clone(),
@@ -152,9 +152,16 @@ fn filter_to_proto(offsetter: &Offsetter, text: &str, f: &StructuredFilterPlan) 
                 ecb_currency: ecb_converted.as_ref().map(|c| c.currency.as_str().to_owned()),
                 ecb_decimal_text: ecb_converted.as_ref().map(|c| c.decimal_text.clone()),
                 ecb_amount_f64: ecb_converted.as_ref().map(|c| c.amount_f64),
+                upper: upper.as_ref().map(|u| QueryMoneyUpperBoundProto {
+                    decimal_text: u.raw.decimal_text.clone(),
+                    amount_f64: u.amount_f64,
+                    ecb_decimal_text: u.ecb_converted.as_ref().map(|c| c.decimal_text.clone()),
+                    ecb_amount_f64: u.ecb_converted.as_ref().map(|c| c.amount_f64),
+                }),
+                approximate: *approximate,
             })
         }
-        StructuredFilterPayload::Quantity { raw, si_base_unit, si_plain_value, si_value_f64 } => {
+        StructuredFilterPayload::Quantity { raw, si_base_unit, si_plain_value, si_value_f64, upper, approximate } => {
             FilterPayloadProto::Quantity(QueryQuantityFilterProto {
                 written_unit: raw.unit.clone(),
                 written_decimal_text: raw.decimal_text.clone(),
@@ -162,6 +169,13 @@ fn filter_to_proto(offsetter: &Offsetter, text: &str, f: &StructuredFilterPlan) 
                 si_plain_value: si_plain_value.clone(),
                 si_value_f64: *si_value_f64,
                 is_percent: raw.is_percent,
+                upper: upper.as_ref().map(|u| QueryQuantityUpperBoundProto {
+                    written_unit: u.raw.unit.clone(),
+                    written_decimal_text: u.raw.decimal_text.clone(),
+                    si_plain_value: u.si_plain_value.clone(),
+                    si_value_f64: u.si_value_f64,
+                }),
+                approximate: *approximate,
             })
         }
         StructuredFilterPayload::Place { raw, bbox, spine_path } => FilterPayloadProto::Place(QueryPlaceFilterProto {

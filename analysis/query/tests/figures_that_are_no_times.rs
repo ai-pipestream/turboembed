@@ -23,9 +23,9 @@ fn a_dotted_figure_beside_a_unit_or_prose_is_no_clock() {
     check(
         "es",
         &[
-            ("desde 3.30 euros", (&["3.30 euros|Eq|3.30 EUR"], ""), (&["3.30 euros|3.30 EUR"], ""), &[]),
-            ("desde 3.30 kg", (&["3.30 kg|Eq|3.3 kg"], ""), (&["3.30 kg|3.3 kg"], ""), &[]),
-            ("desde 3.30 %", (&["3.30 %|Eq|3.3 %"], ""), (&["3.30 %|3.3 %"], ""), &[]),
+            ("desde 3.30 euros", (&["desde 3.30 euros|Gte|3.30 EUR"], ""), (&["3.30 euros|3.30 EUR"], ""), &[]),
+            ("desde 3.30 kg", (&["desde 3.30 kg|Gte|3.3 kg"], ""), (&["3.30 kg|3.3 kg"], ""), &[]),
+            ("desde 3.30 %", (&["desde 3.30 %|Gte|3.3 %"], ""), (&["3.30 %|3.3 %"], ""), &[]),
             (
                 "después de 3.30 metros",
                 (&["3.30 metros|Eq|3.3 m"], "después"),

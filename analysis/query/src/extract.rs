@@ -21,6 +21,12 @@ mod currency;
 mod day_pairs;
 mod halved_money;
 mod impossible_months;
+mod offset_clock_tail;
+mod offset_clock_text;
+mod offset_day_words;
+mod offset_named_day;
+mod offset_periods;
+mod offset_pointed_day;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;
@@ -216,6 +222,34 @@ pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     Some(LanguageEvidence { best_code: best_code.to_owned(), best_score, rankings, spans, evidence })
 }
 
+/// The spans the money and quantity layers read as an amount where no
+/// filter in `temporals` reads a time: the `3 percent` of `rates at 3
+/// percent`, and not the `5 horas` of `a las 5 horas`. An amount that
+/// starts inside a figure is the end of a clock (`17:00 hours`).
+fn amount_spans(doc: &Document, temporals: &[QueryFilter]) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let mut take = |view: ViewId, raw: Span| {
+        let span = doc.to_source(view, raw);
+        let inside = doc.source()[..span.start as usize].ends_with([':', '.', ',']);
+        if !inside && !temporals.iter().any(|f| f.span.overlaps(span)) {
+            spans.push(span);
+        }
+    };
+    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
+        if let Some(money) = doc.get_key(&key) {
+            let view = money.spans.view();
+            money.spans.iter().for_each(|(_, raw)| take(view, raw));
+        }
+    }
+    for key in [GRAMMAR_PERCENTS, Key::<Quantities>::DEFAULT] {
+        if let Some(quantities) = doc.get_key(&key) {
+            let view = quantities.spans.view();
+            quantities.spans.iter().for_each(|(_, raw)| take(view, raw));
+        }
+    }
+    spans
+}
+
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
     for (priority, key) in [(0u8, Key::<Money>::DEFAULT), (1u8, GRAMMAR_MONEY)] {
@@ -336,11 +370,10 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     filters
 }
 
-/// The unit grammar already reads `1/2 mm` and `1 1/2 meters` with the
-/// full amount and its SI conversion. When it refuses the fraction, e.g.
-/// `1/0 mm`, it can still start a new quantity at the denominator. Return
-/// the span including the missing numerator, without re-parsing the unit
-/// words or mistaking the slash in a speed symbol for an amount separator.
+/// The unit grammar converts `1/2 mm` and `1 1/2 meters` to SI. For a
+/// rejected fraction like `1/0 mm`, it may restart at the denominator.
+/// Restore the numerator without parsing the unit again or splitting
+/// a speed symbol at its slash.
 fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     use crate::one_pass_filters::same_line_gap_char as gap;
     use turbo_unicode::java::is_digit;
@@ -387,9 +420,8 @@ fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     }
 }
 
-/// The text after a `t/m` gap: leading whitespace with no paragraph
-/// break, as the time grammar reads the gaps around `/`. An empty gap
-/// joins too (`t/m`); a blank line does not.
+/// Skip whitespace around the slash in Dutch `t/m`. The time grammar
+/// allows an empty gap and rejects a paragraph break.
 fn tm_gap(s: &str) -> Option<&str> {
     let end = s.find(|c: char| !turbo_unicode::whitespace::is_whitespace(c as u32)).unwrap_or(s.len());
     let (gap, rest) = s.split_at(end);

@@ -173,7 +173,6 @@ fn a_dash_glued_to_the_word_before_it_is_no_sign() {
     check(&[
         ("en", "under-50 dollars", "50 dollars", "50", "USD", None, ""),
         ("en", "under-$50", "$50", "50", "USD", None, ""),
-        ("en", "5-10 euros", "10 euros", "10", "EUR", None, "5"),
         ("en", "covid-19 dollars", "19 dollars", "19", "USD", None, "covid"),
         ("en", "twenty-five dollars", "twenty-five dollars", "25", "USD", None, ""),
         ("en", "--5 dollars", "5 dollars", "5", "USD", None, ""),
@@ -293,7 +292,8 @@ fn a_cue_of_the_comparison_table_keeps_the_spaced_minus_after_it() {
     assert_eq!(raw.decimal_text, "5");
 }
 
-/// Both bounds of a range that a word opened keep their spaced minus.
+/// Both bounds of a range that a word opened keep their spaced minus, in
+/// the one filter they make.
 #[test]
 fn both_bounds_of_an_opened_range_keep_the_spaced_minus() {
     for (language, query) in [
@@ -308,11 +308,14 @@ fn both_bounds_of_an_opened_range_keep_the_spaced_minus() {
         let amounts: Vec<&str> = plan
             .filters
             .iter()
-            .map(|filter| match &filter.payload {
-                StructuredFilterPayload::Quantity { raw, .. } => raw.decimal_text.as_str(),
+            .flat_map(|filter| match &filter.payload {
+                StructuredFilterPayload::Quantity { raw, upper: Some(upper), .. } => {
+                    [raw.decimal_text.as_str(), upper.raw.decimal_text.as_str()]
+                }
                 other => panic!("{query}: {other:?}"),
             })
             .collect();
         assert_eq!(amounts, ["-10", "-5"], "{query}");
+        assert_eq!(plan.filters[0].comparison, QueryComparisonOp::Range, "{query}");
     }
 }

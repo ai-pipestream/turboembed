@@ -207,7 +207,6 @@ fn a_half_before_a_word_that_is_no_unit_is_the_moneys() {
             ("5 dollars and a half all in", "5 dollars and a half", "5.5", usd()),
             ("$5 and a half in fees", "$5 and a half", "5.5", usd()),
             ("50€ and a half of it", "50€ and a half", "50.5", eur()),
-            ("5 euros y medio o más", "5 euros y medio", "5.5", eur()),
             ("3 euro en een half in de winkel", "3 euro en een half", "3.5", eur()),
             // A sign before a digit is the next amount's.
             ("5 dollars and a half $3 more", "5 dollars and a half", "5.5", usd()),
@@ -219,6 +218,12 @@ fn a_half_before_a_word_that_is_no_unit_is_the_moneys() {
                 failures.push(format!("{language} {query:?}: got {got:?}, free {free:?}; want first {want:?}"));
             }
         }
+    }
+    // The words behind the half bound the money (`o` is no degree sign).
+    for language in LANGUAGES {
+        let (got, free) = rows(&analyzer(language), "5 euros y medio o más");
+        let want = ("5 euros y medio o más".to_owned(), QueryComparisonOp::Gte, Some(("5.5".to_owned(), eur())));
+        assert_eq!((got, free), (vec![want], String::new()), "{language}");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
