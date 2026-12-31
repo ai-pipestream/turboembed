@@ -150,6 +150,38 @@ fn a_later_failure_drops_partial_candidates_and_later_documents_stay_whole() {
     assert_eq!(got, [Ok(vec![1]), Err("window 4 of [4]".into()), Ok(vec![5, 6])]);
 }
 
+/// How many runs a call takes changes neither the runs made nor what each
+/// document gets, whichever window or run fails: once, or from there on.
+#[test]
+fn a_call_of_several_runs_ends_as_the_runs_one_at_a_time() {
+    type Fails<'a> = &'a dyn Fn(usize, &[u32]) -> bool;
+    let docs = documents(&[1, 3, 2, 0, 5, 1, 1, 2]);
+    let ends = |rows: usize, runs: usize, fails: Fails| {
+        let mut made: Vec<Vec<u32>> = Vec::new();
+        let out = score_in_calls(&refs(&docs), rows, runs, |run| {
+            let ids: Vec<u32> = run.iter().map(|p| p.ids[0]).collect();
+            made.push(ids.clone());
+            if fails(made.len(), &ids) { Err(format!("a failure of {ids:?}")) } else { Ok(named(run)) }
+        });
+        (made, out.iter().map(names).collect::<Vec<_>>())
+    };
+    for rows in 1..=3 {
+        for at in 1..=16 {
+            let failures: [Fails; 3] = [&|_, ids| ids.contains(&(at as u32)), &|n, _| n == at, &|n, _| n >= at];
+            for (kind, fails) in failures.into_iter().enumerate() {
+                let want = ends(rows, 1, fails);
+                for runs in [2, 3, 8] {
+                    assert_eq!(
+                        ends(rows, runs, fails),
+                        want,
+                        "{rows} rows, {runs} runs a call, failure {kind} at {at}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct LiveCounter {
     alive: Cell<usize>,
@@ -256,10 +288,11 @@ where
         self.steps.push(Step::Finish(doc));
         acc
     }
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
+    fn score(&mut self, packed: &[&PackedInput], scored: &mut Vec<Vec<Candidate>>) -> Result<(), RunFailure> {
         self.score_calls += 1;
         self.steps.push(Step::Score(packed.iter().map(|p| p.ids[0]).collect()));
-        Ok((self.score)(packed, &self.poisoned)?)
+        *scored = (self.score)(packed, &self.poisoned)?;
+        Ok(())
     }
     fn score_error(&mut self, failure: RunFailure) -> String {
         failure.detail

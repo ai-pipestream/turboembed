@@ -3,6 +3,15 @@
 //! each would wait for the other: the device while the host reads a run's
 //! states, the host while the device computes the next ones.
 
+use turbo::device::Device;
+
+/// Whether an encoder on `backend` (None for the CPU encoder itself) and
+/// heads on `heads` run on different processors, so that one may work while
+/// the other does.
+pub(crate) fn apart(backend: Option<&str>, heads: Device) -> bool {
+    backend.is_some_and(|b| b != "cpu") && heads == Device::Cpu
+}
+
 /// Runs handed over together where the two can overlap. More would only
 /// save the wait at the end of each group.
 pub(crate) const RUNS: usize = 8;
@@ -50,7 +59,14 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
-    use super::each_run;
+    use super::{Device, apart, each_run};
+
+    #[test]
+    fn only_an_accelerator_with_heads_on_the_host_overlaps() {
+        assert!(apart(Some("npu"), Device::Cpu) && apart(Some("cuda"), Device::Cpu));
+        assert!(!apart(None, Device::Cpu) && !apart(Some("cpu"), Device::Cpu));
+        assert!(!apart(Some("cuda"), Device::Cuda(0)) && !apart(Some("metal"), Device::Metal(0)));
+    }
 
     /// Each run's states reach the heads in order, whether or not they
     /// overlap, and every encode is on the caller's thread.

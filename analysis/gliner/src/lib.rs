@@ -393,38 +393,56 @@ impl Model {
         threshold: Option<f32>,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, RunFailure> {
+        let mut scored = Vec::with_capacity(packed.len());
+        self.score_runs(packed, schema, threshold, work, &mut scored)?;
+        Ok(scored)
+    }
+    /// [`score_batch_for`](Self::score_batch_for) into `scored`, which on a
+    /// failure holds the candidates of the runs before the one that failed.
+    pub(crate) fn score_runs(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+        scored: &mut Vec<Vec<Candidate>>,
+    ) -> Result<(), RunFailure> {
         let table = match &self.encoder {
             Backend::Table(t, _) if self.lora.is_none() => t,
             _ => {
-                let each = packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work));
-                return Ok(each.collect::<Result<_, String>>()?);
+                for p in packed {
+                    scored.push(self.score_packed_for(p, schema, threshold, work)?);
+                }
+                return Ok(());
             }
         };
-        for p in packed {
-            p.check(&self.config, self.encoder.config(), schema.labels().len())?;
-        }
         let width = self.encoder.config().hidden;
-        let mut scored = Vec::with_capacity(packed.len());
         let runs: Vec<_> = packed.chunks(table.max_batch()).collect();
+        let encode = |run: &&[&PackedInput], states: &mut Vec<f32>| {
+            for p in *run {
+                p.check(&self.config, self.encoder.config(), schema.labels().len())?;
+            }
+            table.states(run, states)
+        };
         // Each input's prompts' and words' states, one row each, in order,
         // one input after another.
         let heads = |run: &&[&PackedInput], states: &[f32]| {
-            let mut at = 0;
+            let (mut at, mut read) = (0, Vec::with_capacity(run.len()));
             for p in *run {
                 let n = p.prompts.len() + p.words.len();
-                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
+                read.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
                 at += n;
             }
+            scored.append(&mut read);
             Ok(())
         };
-        overlap::each_run(&runs, self.overlaps(), |run, states| table.states(run, states), heads)?;
-        Ok(scored)
+        overlap::each_run(&runs, self.overlaps(), encode, heads)
     }
 
-    /// Whether the encoder and the heads run on different processors, so
-    /// that one may work while the other does.
+    /// Whether the heads may read one run while the encoder computes the
+    /// next. With LoRA adapters every window is encoded and read by itself.
     fn overlaps(&self) -> bool {
-        self.execution().is_some_and(|e| e.backend != "cpu") && self.heads_device() == turbo::device::Device::Cpu
+        self.lora.is_none() && overlap::apart(self.execution().map(|e| e.backend.as_str()), self.heads_device())
     }
 
     /// Windows worth handing to one [`score_batch_for`](Self::score_batch_for).
