@@ -142,6 +142,8 @@ with `levelzero-onednn` prints that warning as one line on `stderr`).
 ## Serving
 
 `cargo build --release -p turbo-kserve --features levelzero` (or
-`levelzero-onednn`), then [../grpc.md](../grpc.md). For GLiNER and GLiNER2
+`levelzero-onednn`), then [../grpc.md](../grpc.md). For a container,
+`server/Dockerfile.levelzero` builds the server with this backend
+([../release.md](../release.md), Images). For GLiNER and GLiNER2
 packages on Level Zero, see
 [../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

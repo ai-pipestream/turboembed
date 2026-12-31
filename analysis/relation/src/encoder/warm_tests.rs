@@ -9,6 +9,7 @@ use turbo::safetensors::File;
 use turbo::sentencepiece::SentencePiece;
 use turbo::status::{DEVICE_UNAVAILABLE, Error};
 use turbo_analysis::ModelRef;
+use turbo_analysis_embed::encoder::test_frames::with_frames;
 
 use crate::encoder::{Admitted, DebertaEncoder, Device, EncoderOptions, EncoderStates, RunGate};
 use crate::gliner2::Gliner2Relations;
@@ -96,6 +97,16 @@ fn the_pass_runs_the_encoder_once_a_session_and_never_after() {
     // heads' errors would flatten to INTERNAL, would fail the pass.
     model(2, Some((2, DEVICE_UNAVAILABLE))).warm().unwrap();
     model(1, Some((1, DEVICE_UNAVAILABLE))).warm().unwrap();
+}
+
+/// An encoder compiled at several lengths runs at each of them, on every
+/// session, so that no call is the first at its length. The shortest here
+/// holds no input at all: the pass's own is 27 tokens.
+#[test]
+fn the_pass_runs_every_length_on_every_session() {
+    let model = model(2, None);
+    let ran = with_frames(&[16, 32, 64, 128], || model.warm().unwrap());
+    assert_eq!(ran, [27, 64, 128, 27, 64, 128]);
 }
 
 #[test]

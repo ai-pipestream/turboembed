@@ -9,6 +9,7 @@ mod heads;
 mod lora;
 pub mod open_span;
 mod output;
+mod overlap;
 pub mod package;
 mod packing;
 mod precision;
@@ -392,31 +393,61 @@ impl Model {
         threshold: Option<f32>,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, RunFailure> {
+        let mut scored = Vec::with_capacity(packed.len());
+        self.score_runs(packed, schema, threshold, work, &mut scored)?;
+        Ok(scored)
+    }
+    /// [`score_batch_for`](Self::score_batch_for) into `scored`, which on a
+    /// failure holds the candidates of the runs before the one that failed.
+    pub(crate) fn score_runs(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+        scored: &mut Vec<Vec<Candidate>>,
+    ) -> Result<(), RunFailure> {
         let table = match &self.encoder {
             Backend::Table(t, _) if self.lora.is_none() => t,
             _ => {
-                let each = packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work));
-                return Ok(each.collect::<Result<_, String>>()?);
+                for p in packed {
+                    scored.push(self.score_packed_for(p, schema, threshold, work)?);
+                }
+                return Ok(());
             }
         };
-        for p in packed {
-            p.check(&self.config, self.encoder.config(), schema.labels().len())?;
-        }
         let width = self.encoder.config().hidden;
-        let mut scored = Vec::with_capacity(packed.len());
-        let mut states = Vec::new();
-        for run in packed.chunks(table.max_batch()) {
-            // Each input's prompts' and words' states, one row each, in
-            // order, one input after another.
-            table.states(run, &mut states)?;
-            let mut at = 0;
-            for p in run {
+        let runs: Vec<_> = packed.chunks(table.max_batch()).collect();
+        let encode = |run: &&[&PackedInput], states: &mut Vec<f32>| {
+            for p in *run {
+                p.check(&self.config, self.encoder.config(), schema.labels().len())?;
+            }
+            table.states(run, states)
+        };
+        // Each input's prompts' and words' states, one row each, in order,
+        // one input after another.
+        let heads = |run: &&[&PackedInput], states: &[f32]| {
+            let (mut at, mut read) = (0, Vec::with_capacity(run.len()));
+            for p in *run {
                 let n = p.prompts.len() + p.words.len();
-                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
+                read.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
                 at += n;
             }
-        }
-        Ok(scored)
+            scored.append(&mut read);
+            Ok(())
+        };
+        overlap::each_run(&runs, self.overlaps(), encode, heads)
+    }
+
+    /// Whether the heads may read one run while the encoder computes the
+    /// next. Never with LoRA adapters, which only the CPU encoder takes.
+    fn overlaps(&self) -> bool {
+        overlap::apart(self.execution().map(|e| e.backend.as_str()), self.heads_device())
+    }
+
+    /// Windows worth handing to one [`score_batch_for`](Self::score_batch_for).
+    pub(crate) fn call_limit(&self) -> usize {
+        self.batch_limit() * if self.overlaps() { overlap::RUNS } else { 1 }
     }
 
     /// The heads over one input's states, its prompts' rows then its
@@ -429,7 +460,12 @@ impl Model {
         work: &mut heads::Work,
     ) -> Result<Vec<Candidate>, String> {
         #[cfg(test)]
-        HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
+        {
+            HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
+            if HEADS_LEFT.replace(HEADS_LEFT.get().saturating_sub(1)) == 0 {
+                return Err("an injected heads failure".into());
+            }
+        }
         let (np, nw) = (p.prompts.len(), p.words.len());
         let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
         let width = self.encoder.config().hidden;
@@ -438,11 +474,11 @@ impl Model {
 
     /// One short pass before any call reaches the model: a one-word input
     /// run as a call runs it, on a core bundle its encoder run on each
-    /// session once and the heads over the last run's states. What a
-    /// session sets up on its first run happens here, and a model that
-    /// loads but cannot run says so, with the status a served call would
-    /// get: a failed session run keeps the core's, an input over a limit
-    /// is `CAPACITY`, and any other failure `INTERNAL`.
+    /// session once in every frame it has and the heads over the last run's
+    /// states. What a session sets up on its first run happens here, and a
+    /// model that loads but cannot run says so, with the status a served
+    /// call would get: a failed session run keeps the core's, an input over
+    /// a limit is `CAPACITY`, and any other failure `INTERNAL`.
     pub fn warm(&self) -> Result<(), turbo::status::Error> {
         use turbo::status::{CAPACITY, Error, INTERNAL};
         const WARM: &str = "warm";
@@ -478,6 +514,9 @@ thread_local! {
     /// Test only: the threshold this thread's last core-bundle heads call
     /// was given.
     pub(crate) static HEADS_THRESHOLD: std::cell::Cell<Option<Option<f32>>> = const { std::cell::Cell::new(None) };
+    /// Test only: how many windows the heads read on this thread before
+    /// they fail.
+    pub(crate) static HEADS_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
 /// Stable logit-priority decoding. Nested mode allows containment but rejects

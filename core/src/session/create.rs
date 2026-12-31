@@ -156,18 +156,18 @@ fn create_session(
         t.timings = timings.as_mut_ptr();
         t.timings_len = TIMINGS_LEN as u32;
     }
+    let desc = backend::turbo_backend_session_desc {
+        struct_size: size_of::<backend::turbo_backend_session_desc>() as u32,
+        task: backend_task,
+        max_batch,
+        max_seq,
+        precision: d.precision,
+        cpu_threads: d.cpu_threads,
+        max_ranges,
+        reserved: 0,
+    };
     match (open, tuned, create) {
         (Some(f), _, _) => {
-            let desc = backend::turbo_backend_session_desc {
-                struct_size: size_of::<backend::turbo_backend_session_desc>() as u32,
-                task: backend_task,
-                max_batch,
-                max_seq,
-                precision: d.precision,
-                cpu_threads: d.cpu_threads,
-                max_ranges,
-                reserved: 0,
-            };
             // turbo_backend.h: the out fields come in with the one-path
             // values, which a backend with one path leaves alone.
             t.tuned = TURBO_TUNED_DEFAULT;
@@ -212,6 +212,11 @@ fn create_session(
         )
         .into());
     }
+    let shorter = match open {
+        Some(f) => frames::open_shorter(m, f, release, &desc, compute_dtype, failure)
+            .inspect_err(|_| unsafe { release(raw) })?,
+        None => Vec::new(),
+    };
     // Only a measured choice with nothing forced and nothing widened is
     // kept: any other session's choice is not the key's to give.
     if let Some(k) = key {
@@ -281,6 +286,7 @@ fn create_session(
         model: m.clone(),
         backend: b,
         raw,
+        shorter,
         release,
         run,
         info,

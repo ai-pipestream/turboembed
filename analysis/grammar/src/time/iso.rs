@@ -127,7 +127,7 @@ pub fn meridiem_suffix_len(text: &str) -> usize {
 // After a fraction or signed offset, only a written date or clock
 // establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
-    let clock_text = text.strip_prefix('T').unwrap_or(text);
+    let clock_text = text.strip_prefix(['T', 't']).unwrap_or(text);
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
@@ -159,7 +159,7 @@ fn list_item(text: &str) -> bool {
             return true;
         }
         end += text.len() - clock_text.len();
-        end + usize::from(text.as_bytes().get(end) == Some(&b'Z'))
+        end + usize::from(matches!(text.as_bytes().get(end), Some(b'Z' | b'z')))
     };
     !text[end..].chars().next().is_some_and(identifier)
 }

@@ -145,8 +145,9 @@ unsafe fn write_ranges(
         (rows.taps, rows.tap_alone) = (taps, alone as u32);
         let b = s.backend;
         let write = backend::offered!(b, embed_write_ranges)?;
-        backend::check(b, "embed_write_ranges", |err| write(s.raw, &rows, ranges.as_ptr(), count, err))?;
-        record(&mut state, &o, count * blocks, rows.output_dim, false);
+        let frame = s.frame_for(rows.seq, count * blocks);
+        backend::check(b, "embed_write_ranges", |err| write(s.raw_on(frame), &rows, ranges.as_ptr(), count, err))?;
+        record(&mut state, &o, count * blocks, rows.output_dim, false, frame);
         Ok(())
     }
 }

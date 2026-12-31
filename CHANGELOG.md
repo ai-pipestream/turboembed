@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `AnalysisService` serves the pipeline step `turbo:clause-boundaries`
+  (also selected by its layer, `turbo:clause-cuts`). With it in `steps`
+  the chunker cuts a sentence longer than the chunk budget at clause
+  boundaries, then between tokens, instead of returning it as one
+  `over_budget` chunk. No profile runs it (#5241).
 - `turbo:source-items`: the seed of a `pipestream_document` writes one
   entry per source item with text (its span, `self_ref`, `container_ref`,
   label and furniture flag). The layer is in the `DocumentGraph` and in the
@@ -297,6 +302,20 @@ commit before them must be regenerated where a line says
 - `turbo-kserve --learn` starts the local lesson workbench, serves
   Potion on the CPU and keeps the catalog, vocabularies and training
   runs in a private temporary folder (#5164).
+
+- `turbo-kserve` serves GLiNER and GLiNER2 packages with the encoder on
+  an Intel NPU (`device=npu`, or `device=select` when no accelerator
+  ranked before it loads the package). `turbo-bundle npu-encoder` adds the
+  encoder's OpenVINO IR to a package, after checking the export's measured
+  error and that it holds the package's own weights. A GLiREL package is
+  refused there (#5237, docs/gliner.md).
+
+- A bundle may hold the same OpenVINO IR at several frames, and a run
+  takes the shortest one its rows fit. `turbo-bundle npu-encoder` adds one
+  length a run. On an Arrow Lake NPU a served GLiNER call over 74 words
+  takes 31 ms and not 55, one over 8 words 15 ms and not 47, and GLiNER2
+  relations over short texts 28 ms and not 90 (#2922, docs/bundle.md,
+  docs/gliner.md).
 
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
@@ -801,6 +820,12 @@ In the gRPC services:
   spellcheck, corpus statistics and Voronoi centroids. A projection's
   amounts and dates are optional fields, absent rather than zero
   (#2524).
+- `AnalyzeQuery` reads a range of money or quantities as one filter with
+  comparison `range`: `between $5000 and $7000`, `10-25 kg`, `de 500 a 700
+  euros`. The upper end is in the new `upper` of `QueryMoneyFilterProto`
+  (8) and `QueryQuantityFilterProto` (7). A rough amount (`about $5000`,
+  `~25 kg`) sets the new `approximate` (9 and 8). Each of these was one or
+  two exact values before (#5032, #5034).
 - `CapabilitiesResponse.runtime_warnings` (5, `RuntimeLogEntry`) and
   `runtime_warnings_dropped` (6): what the runtime warned about (#2521).
 - `AnalyzePipelineRequest.typed_result` (18, `TypedResultOptions`): the
@@ -1454,6 +1479,10 @@ In what a release holds:
 
 ### Changed
 
+- GLiNER's span heads on the CPU take the labels through `out_project`'s
+  last layer once a window, not every span: the spans of a full window
+  are scored about 2.5 times as fast on four threads, on every backend
+  whose heads run on the host (#2922).
 - `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
   `/readyz` now also tell when a loaded model cannot run. After a call
   whose forward pass failed or never started, the server makes a short pass
@@ -1466,6 +1495,9 @@ In what a release holds:
   that is down) (#5022). In `turbo-analysis-embed`,
   `SessionRuns::with_admitted_run` gives its closure a second argument,
   which the closure tells how its forward pass ended.
+- When GLiNER's encoder runs on a device and its heads on the host, the
+  heads read one window while the device encodes the next. On an Arrow
+  Lake NPU a served call over two windows takes 104 ms and not 124 (#2922).
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
@@ -1666,9 +1698,23 @@ In what a release holds:
   `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
   through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
   (#4776).
+- `turbo-kserve`: the bytes of an
+  `AnalyzePipelineRequest.pipestream_document` are bounded by
+  `--max-message-bytes` and no longer by `max_graph_bytes` as well, so a
+  server started with a larger request limit takes a Document that is
+  over 64 MiB in page and picture images. The text laid out from the
+  Document is bounded by `max_graph_bytes` as before, and with the
+  default request limit no request changes (docs/grpc-analysis.md,
+  Seeding from an `ai.pipestream.document.v1.Document`) (#5246).
 
 ### Fixed
 
+- `AnalyzeQuery` reads a bound written after an amount (`$5000 or less`,
+  `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price
+  (`from $5000`), and bounds in more words before an amount (`upwards of
+  $5000`, `cheaper than $5000`, `menos de $5000`, `onder 25 kg`, `unter 25
+  kg`). The amount was an exact value (#5033, #5050). A negation turns the
+  bound after it round: `not at most $50` is more than $50 (#3903).
 - PII: digits of the same length are told apart by layout, length and
   label (docs/pii.md). A `phone` without `+` has to be grouped as a
   numbering plan writes it or stand near a phone label, so the end of an
@@ -2076,6 +2122,12 @@ In what a release holds:
   set `NEOReadDebugKeys` to anything but `1` keeps it, and neither
   variable is written. turbo.h says the first `turbo_runtime_create` may
   write the environment and how to opt out (#2023).
+- levelzero: with the `levelzero-onednn` feature on Linux, opening oneDNN
+  for the first session no longer closes a file or a connection of
+  another thread. Intel's driver closes one descriptor twice when SYCL
+  starts it; the backend now has the driver do that part first, with its
+  closes held back and made once each (docs/levelzero.md, oneDNN for the
+  linear layers) (#5232).
 - The cpu backend's embed cells set field 9's bit (`layers`) in
   `turbo_capability.options_honored`, which reads `0b1_1111_1111` there,
   and a layer count of 0 or over an encoder's layers is

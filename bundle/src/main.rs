@@ -34,6 +34,10 @@ usage:
       the core bundle, the heads and glirel.json
   turbo-bundle glirel-verify <directory>
       verify a native GLiREL package and its sealed core bundle
+  turbo-bundle npu-encoder <package> <export-dir> <arch> <new-dir>
+      copy a GLiNER or GLiNER2 package and add an OpenVINO IR of its encoder
+      for the Intel NPUs of that arch label, such as arl-npu, after checking
+      that deberta_stream.py exported it from the same weights (docs/npu.md)
   turbo-bundle postag-verify <directory>
       check a native part-of-speech bundle's provenance and digests
       (archive conversion is retired; native exporters use postag::export)
@@ -161,6 +165,12 @@ fn run(args: &[&str]) -> Result<()> {
                 .open(out)
                 .and_then(|mut f| std::io::Write::write_all(&mut f, &out_bytes))
                 .map_err(|e| format!("{out}: {e}"))
+        }
+        ["npu-encoder", package, export, arch, out] => {
+            let (package, export) = (Path::new(package), Path::new(export));
+            let difference = turbo_bundle::deberta::write_npu_package(package, export, arch, Path::new(out))?;
+            println!("the export's rows are within {difference:e} of the package's encoder");
+            Ok(())
         }
         ["deberta-verify", dir] => {
             turbo::deberta::package::PackageManifest::load(Path::new(dir)).map(|_| ()).map_err(|e| e.message)

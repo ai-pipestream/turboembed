@@ -3,11 +3,13 @@
 //! artifact the device loads, its files read once and verified, and every
 //! tensor a BERT encoder needs checked against the architecture.
 
+mod frames;
 mod heads;
 mod place;
 mod roles;
 mod rotary;
 
+pub use frames::shorter_frames;
 pub use heads::{classifier_tensors, mlm_tensors, projection_tensors};
 pub use roles::{
     BERT_EMBEDDING_ROLES, BERT_LAYER_ROLES, DEBERTA_EMBEDDING_ROLES, Expected, bert_tensors, embedding_tensors,
@@ -126,8 +128,9 @@ pub fn runs_band(backend: &str, lookahead: u32) -> Result<()> {
     ))
 }
 
-/// Whether this backend implements the encoder family. Hailo takes a compiled
-/// DeBERTa-v2 HEF. The raw-weights backends also implement the rotary families.
+/// Whether this backend implements the encoder family. Hailo and the NPU take
+/// a compiled DeBERTa-v2 graph, a HEF and an OpenVINO IR. The raw-weights
+/// backends also implement the rotary families.
 pub fn runs_family(backend: &str, family: u32) -> Result<()> {
     // Only the CPU, CUDA, Level Zero and Metal have a rotary encoder so far (#1461).
     if matches!(family, TURBO_FAMILY_MODERNBERT | TURBO_FAMILY_NOMIC_BERT) {
@@ -140,13 +143,15 @@ pub fn runs_family(backend: &str, family: u32) -> Result<()> {
             format!("{name}: the {backend} backend has no encoder for it yet; use cpu, cuda, levelzero or metal"),
         ));
     }
-    if family != TURBO_FAMILY_DEBERTA_V2 || matches!(backend, "cpu" | "cuda" | "levelzero" | "metal" | "hailo") {
+    let deberta = matches!(backend, "cpu" | "cuda" | "levelzero" | "metal" | "hailo" | "npu");
+    if family != TURBO_FAMILY_DEBERTA_V2 || deberta {
         return Ok(());
     }
     Err(Error::new(
         UNSUPPORTED,
         format!(
-            "FAMILY_DEBERTA_V2: the {backend} backend has no DeBERTa-v2 encoder yet; use cpu, cuda, levelzero, metal or hailo"
+            "FAMILY_DEBERTA_V2: the {backend} backend has no DeBERTa-v2 encoder yet; use cpu, cuda, levelzero, \
+             metal, hailo or npu"
         ),
     ))
 }

@@ -434,6 +434,81 @@ fn a_multi_run_batch_across_documents_matches_single_document_annotation() {
     assert_eq!(batch.batch_run_telemetry(), crate::BatchRunTelemetry::default());
 }
 
+/// On a device whose heads stay on the host, the heads read one run while
+/// the next is encoded: a call then takes several runs, and gives what it
+/// gave a run at a time. The bundle runs on the CPU here, under a device's
+/// name.
+#[test]
+fn runs_that_overlap_the_heads_give_the_same_entities() {
+    let long = "Zoë visited Paris 🙂 and Bob met Carol near Lake Geneva . ".repeat(24);
+    let docs = [words(long.trim_end()), words("Dana flew to Oslo ."), words("Erin met Frank in Rome .")];
+    let inputs: Vec<_> = docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect();
+    let (host, mut device) = (model(1, 1), model(1, 1));
+    assert_eq!((host.batch_limit(), host.call_limit()), (1, 1), "on the CPU nothing overlaps");
+    let crate::Backend::Table(table, _) = &mut device.encoder else { panic!("the model runs on a core bundle") };
+    table.execution.backend = "npu".into();
+    assert_eq!((device.batch_limit(), device.call_limit()), (1, crate::overlap::RUNS));
+    // The caller's thread, at each run, says whether it read the run before.
+    let read_here = Arc::new(Asked::default());
+    let of = |model: Model| {
+        crate::HEADS_THRESHOLD.set(None);
+        let model = model.with_run_gate(Arc::clone(&read_here) as _);
+        let got = GlinerAnnotator::new(Arc::new(model), schema()).annotate_batch(inputs.clone());
+        (got, std::mem::take(&mut *read_here.0.lock().unwrap()))
+    };
+    let ((got, beside), (want, alone)) = (of(device), of(host));
+    for (i, (got, want)) in got.into_iter().zip(want).enumerate() {
+        same_entities(got.unwrap(), &want.unwrap(), &format!("document {i}"));
+    }
+    let runs = alone.len();
+    assert!(runs > crate::overlap::RUNS, "{runs} runs are more than one call");
+    assert_eq!(alone, (0..runs).map(|run| run > 0).collect::<Vec<_>>());
+    // Only a call's last run is read by the caller, with no next one to encode.
+    let first_of_a_later_call = |run| run > 0 && run % crate::overlap::RUNS == 0;
+    assert_eq!(beside, (0..runs).map(first_of_a_later_call).collect::<Vec<_>>());
+}
+
+/// A gate that notes whether its asker has read a run since the last ask.
+#[derive(Default)]
+struct Asked(std::sync::Mutex<Vec<bool>>);
+
+impl turbo_analysis_embed::encoder::RunGate for Asked {
+    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, turbo::status::Error> {
+        self.0.lock().unwrap().push(crate::HEADS_THRESHOLD.take().is_some());
+        Ok(Box::new(Leave))
+    }
+}
+
+/// A refused or failed run costs its own document, whether or not the call
+/// held the runs of other documents.
+#[test]
+fn a_failed_run_costs_no_more_where_the_heads_overlap() {
+    let long = "Zoë visited Paris 🙂 and Bob met Carol near Lake Geneva . ".repeat(24);
+    let short = "Dana flew to Oslo .";
+    let docs = [short, long.trim_end(), short, short, short].map(words);
+    let inputs: Vec<_> = docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect();
+    let ends = |backend: &str, refusals: usize, good: Option<usize>| -> Vec<Option<turbo_analysis::Error>> {
+        let gate = Refusing { left: refusals.into(), code: turbo::status::BUSY };
+        let mut model = model(1, 1).with_run_gate(Arc::new(gate));
+        let crate::Backend::Table(table, _) = &mut model.encoder else { panic!("the model runs on a core bundle") };
+        table.execution.backend = backend.into();
+        *table.fault.lock().unwrap() = good.map(|runs| (runs, turbo::status::RUNTIME));
+        let got = GlinerAnnotator::new(Arc::new(model), schema()).annotate_batch(inputs.clone());
+        got.into_iter().map(Result::err).collect()
+    };
+    let count = |ends: &[Option<_>]| ends.iter().flatten().count();
+    for refusals in 0..=5 {
+        let host = ends("cpu", refusals, None);
+        assert_eq!(count(&host), refusals.min(5), "a refusal a document");
+        assert_eq!(ends("npu", refusals, None), host, "{refusals} refusals");
+    }
+    for good in [0, 1, 4, 9] {
+        let host = ends("cpu", 0, Some(good));
+        assert!(host[0].is_some() == (good == 0) && host[4].is_some(), "{good} good runs");
+        assert_eq!(ends("npu", 0, Some(good)), host, "{good} good runs");
+    }
+}
+
 /// A gate that refuses its first asks with `code` and gives leave to
 /// every ask after them.
 struct Refusing {

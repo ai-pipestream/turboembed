@@ -187,6 +187,8 @@ pub(crate) struct SessionInner {
     model: Arc<Model>,
     backend: &'static turbo_backend,
     raw: *mut c_void,
+    /// The sessions on the model's shorter frames, shortest first.
+    shorter: Vec<FrameSession>,
     release: unsafe extern "C" fn(*mut c_void),
     run: unsafe extern "C" fn(*mut c_void, *mut turbo_backend_run, *mut turbo_error) -> i32,
     info: turbo_session_info,
@@ -248,6 +250,8 @@ struct Written {
     tokenized: bool,
     /// What the run returns its vectors as; int8 reads State::int8_ranges.
     quantization: Quantization,
+    /// The shorter frame that was written, or None for the model's own.
+    frame: Option<usize>,
 }
 
 impl SessionInner {
@@ -276,6 +280,8 @@ impl SessionInner {
 
 impl Drop for SessionInner {
     fn drop(&mut self) {
+        // Before the model, a field, goes.
+        self.shorter.clear();
         unsafe {
             (self.release)(self.raw);
             drop(Box::from_raw(self.result));
@@ -324,6 +330,10 @@ unsafe fn result<'a>(r: *mut turbo_result) -> Result<&'a mut turbo_result> {
 
 mod create;
 pub use create::*;
+
+mod frames;
+use frames::FrameSession;
+pub use frames::session_frames;
 
 mod options;
 use options::*;

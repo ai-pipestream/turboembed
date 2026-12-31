@@ -144,8 +144,10 @@ pub(super) fn effective_text_and_orig<'a>(text: &'a str, orig: &'a str) -> (&'a 
     }
 }
 
-/// Remaps `orig`-indexed `charspan` slots onto `display`, returning `true` if
-/// any `Some` slot was cleared to `None` because it fell outside `display`.
+/// Remaps `orig`-indexed `charspan` slots onto `display` when `orig` is
+/// `display` with a prefix in front, returning `true` if any `Some` slot was
+/// cleared to `None` because it fell outside `display`. Any other `orig`
+/// leaves the slots as they are: they count in `display` already.
 fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<(i32, i32)>>) -> bool {
     let disp_clean = trim_ws(display);
     if entries.is_empty() || disp_clean.is_empty() || orig.is_empty() || orig == display {
@@ -188,14 +190,13 @@ fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<
                 cleared = true;
             }
         }
-    } else {
-        for e in entries {
-            if e.is_some() {
-                *e = None;
-                cleared = true;
-            }
-        }
     }
+    // Otherwise `display` is not `orig` with a prefix taken off: the producer
+    // changed the text inside the item. gRParse joins a word hyphenated across
+    // a line or page break in `text`, keeps `orig` as read, and moves each
+    // `charspan` along with the text, so the slots already count in `display`
+    // and stay as they are. One that reaches past `display` is refused by
+    // name where the boxes are projected.
     cleared
 }
 

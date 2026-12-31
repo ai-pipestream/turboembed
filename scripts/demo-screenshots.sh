@@ -84,7 +84,7 @@ for scheme in light dark; do
     --allow /turbo.vocabulary.v1.TurboVocabularyService/LearnVocabulary >"$WORK/$scheme/demo.log" 2>&1 &
   PIDS+=($!)
   for _ in $(seq 120); do
-    if grep -q "ready" "$WORK/$scheme/server.log" && grep -q "open http" "$WORK/$scheme/demo.log"; then break; fi
+    if grep -qx "turbo-kserve: ready" "$WORK/$scheme/server.log" && grep -q "open http" "$WORK/$scheme/demo.log"; then break; fi
     for pid in "${PIDS[@]}"; do
       if ! kill -0 "$pid" 2>/dev/null; then
         cat "$WORK/$scheme/server.log" "$WORK/$scheme/demo.log" >&2
@@ -94,7 +94,7 @@ for scheme in light dark; do
     done
     sleep 0.5
   done
-  if ! grep -q "ready" "$WORK/$scheme/server.log"; then
+  if ! grep -qx "turbo-kserve: ready" "$WORK/$scheme/server.log"; then
     cat "$WORK/$scheme/server.log" >&2
     echo "error: the server was not ready in 60 s" >&2
     exit 1

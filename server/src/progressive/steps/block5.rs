@@ -23,8 +23,8 @@ use turbo_analysis_layers::{
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
 use turbo_chunker::{
-    ChunkCitationAnnotator, Costs, LayoutBoundaries, LexicalBoundaries, STRUCTURE, StructureBoundaries,
-    TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
+    ChunkCitationAnnotator, ClauseBoundaries, Costs, LayoutBoundaries, LexicalBoundaries, STRUCTURE,
+    StructureBoundaries, TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
 };
 use turbo_keywords::{Keywords, Stopwords as KeywordStopwords, YakeAnnotator};
 use turbo_numeric::{DocumentDateSelector, NumberScanner};
@@ -217,6 +217,7 @@ fn add_lexical_or_boundary_step(
             builder.add(StructureBoundaries { costs: Costs::default() })
         }
         "turbo:lexical-boundaries" => builder.step(LexicalBoundaries::default().bound()),
+        "turbo:clause-boundaries" | "turbo:clause-cuts" => builder.step(ClauseBoundaries::default().bound()),
         "turbo:term-indexer" | "turbo:term-index" => builder.add(TermIndexer),
         "turbo:level-builder" | "turbo:levels" => builder.add(LevelBuilder),
         _ => return Ok((builder, false)),

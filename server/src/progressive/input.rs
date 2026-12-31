@@ -58,7 +58,10 @@ pub(super) fn build_initial_document(
                 ),
             )));
         }
-        check_graph_cap("pipestream_document", req.pipestream_document.len())?;
+        // The Document is one field of a request `--max-message-bytes` has
+        // already bounded. Most of a large one is page and picture images,
+        // which seeding steps over, so its bytes have no second limit; the
+        // text laid out from it is what the graph's limit bounds.
         let (doc, locator) = turbo_structure::pipestream::seed_document(&req.pipestream_document).map_err(|e| {
             plain(Failure::new(TURBO_E_INVALID_ARGUMENT, PIPESTREAM_FIELD, format!("pipestream_document: {e}")))
         })?;

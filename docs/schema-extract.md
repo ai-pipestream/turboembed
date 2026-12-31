@@ -184,6 +184,15 @@ logit within 1e-4. On Metal (Apple M2) these tests and the real
 checkpoint's pass at `model` and `exact`; the figures are in
 docs/receipts/gliner2-metal-920.
 
+The Intel NPU runs the encoder of a package `turbo-bundle npu-encoder`
+wrote ([gliner.md](gliner.md#on-an-intel-npu)), but schema extraction is
+not qualified there. On an Arrow Lake NPU the real checkpoint's test
+(`analysis/schema-extract/tests/device_real.rs`) fails: two of the 256
+logits of one task differ from the CPU's by up to 0.022, and 0.01 is
+allowed. Its 93 decisions and 72 decoded values were the CPU's.
+With the encoder at 256, 192, 128 and 64 tokens the test stops at a
+difference of 0.0101 in its first case.
+
 ## Parity
 
 `analysis/schema-extract/reference/build_fixture.py` writes both fixtures,

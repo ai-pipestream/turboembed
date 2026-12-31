@@ -3,16 +3,16 @@
 
 use std::time::Instant;
 
-use turbo::cpu::{Matrix, Mode};
-
-use crate::heads::{PromptHead, SPANS, SpanHead, Work, finite, memory, sigmoid, size};
+use crate::heads::{PromptHead, SpanHead, Work, span_scores};
 use crate::{Backend, Candidate, ExtractionSchema, Model, PackedInput, decode};
 
 /// Milliseconds spent in each stage of [`Model::profile_packed`].
 ///
 /// When all head stages execute inside one fused device head op, their combined
 /// device execution and logit copy time is reported in `device_heads_ms` while
-/// the host stage fields remain `0.0`.
+/// the host stage fields remain `0.0`. On the host, `span_rep_ms` is
+/// out_project's first layer over the words, and `span_score_ms` everything
+/// that is done for each span.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StageProfile {
     pub encoder_d2h_ms: f64,
@@ -105,7 +105,6 @@ impl crate::heads::Heads {
                 w.prompts.extend_from_slice(&w.projected[..labels * d]);
             }
         }
-        let scorer = Matrix::from_rows(&[&w.prompts], d).map_err(memory)?;
         prof.projection_ms = elapsed_ms(t);
 
         let t = Instant::now();
@@ -132,28 +131,12 @@ impl crate::heads::Heads {
         prof.boundary_mlp_ms = elapsed_ms(t);
 
         let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n.min(i + max_width)).map(move |j| (i, j))).collect();
-        let mut out = Vec::new();
-        out.try_reserve_exact(pairs.len() * labels)
-            .map_err(|_| memory(pairs.len() * labels * size_of::<Candidate>()))?;
-        let t_rep = Instant::now();
+        let t = Instant::now();
         span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
-        prof.span_rep_ms += elapsed_ms(t_rep);
-        for block in pairs.chunks(SPANS) {
-            let t_rep = Instant::now();
-            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
-            prof.span_rep_ms += elapsed_ms(t_rep);
-
-            let t_sc = Instant::now();
-            let logits = size(&mut w.logits, block.len(), labels);
-            scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
-            finite(logits, "span score")?;
-            for (&(i, j), row) in block.iter().zip(logits.chunks_exact(labels)) {
-                for (label, &logit) in row.iter().enumerate() {
-                    out.push(Candidate { start: i, end: j + 1, label, logit, score: sigmoid(logit) });
-                }
-            }
-            prof.span_score_ms += elapsed_ms(t_sc);
-        }
+        prof.span_rep_ms = elapsed_ms(t);
+        let t = Instant::now();
+        let out = span_scores(span, &pairs, labels, w)?;
+        prof.span_score_ms = elapsed_ms(t);
         Ok(out)
     }
 

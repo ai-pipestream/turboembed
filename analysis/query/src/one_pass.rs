@@ -22,6 +22,7 @@ use turbo_stem::TermAnnotator;
 use turbo_stopword::{ListChoice, StopwordAnnotator, StopwordLanguage};
 use turbo_tokenize::{TokenizerOptions, WhitespaceTokenizer, WordTokenizer};
 
+use crate::amount_phrases::{AmountReader, read_amount_phrases};
 use crate::one_pass_filters::{FilterEnricherConfig, build_structured_filters, source_word_spans};
 use crate::one_pass_types::{
     FieldQueryPlan, FieldQuerySpec, FieldTokenizerKind, OnePassQueryPlan, OrdinalQueryTerm, QuerySynonymMatch,
@@ -295,7 +296,9 @@ impl OnePassQueryAnalyzer {
             entity_linker: self.entity_linker.as_ref(),
         };
         let src_tokens = source_word_spans(&doc);
-        let filters = build_structured_filters(&doc, &base_filters, &src_tokens, &cfg)?;
+        let mut filters = build_structured_filters(&doc, &base_filters, &src_tokens, &cfg)?;
+        let amounts = AmountReader { src: doc.source(), toks: &src_tokens, profile: &self.profile, cfg: &cfg };
+        read_amount_phrases(&amounts, &mut filters)?;
         let stranded = stranded_heads(doc.source(), &src_tokens, &filters);
 
         let src_view = doc.require(&Key::<View>::DEFAULT)?;

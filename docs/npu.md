@@ -774,6 +774,12 @@ export, the digest of the frames, the share of the attended scores'
 size that is left (0.17 for GLiNER small S256) and each layer's error
 against nearest rounding (0.22 over all 36 layers).
 
+An encoder shorter than 256 tokens takes the same file. A frame that is
+too long for it is cut into pieces of the encoder's length, each between
+the frame's first and last token, and the last piece ends where the frame
+does, so every token is used. That gives 104 frames for 192 tokens, 135
+for 128 and 220 for 64.
+
 ```powershell
 python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_kernels bundle.reference.test_deberta_calibrate bundle.reference.test_deberta_stream
 $shift = (Get-FileHash .\s256-shift\cpu.json -Algorithm SHA256).Hash.ToLower()
@@ -876,9 +882,10 @@ The fourteen other texts ran once, on the calibrated export with the
 plugin's compiler: 14 of 14 inside the limits, worst row 0.02258, lowest
 cosine 0.99999824. That run came before the stream was laid out in rows
 of 256. The German text and the repeated phrase, outside before, came to
-0.0198 and 0.0226. The margin to the row limit stays small, so a text
-outside it remains possible, and the served heads have not been compared
-on these rows.
+0.0198 and 0.0226. The margin to the row limit stays small, and other
+texts do cross it: two of the four in the library's row test, by up to
+0.0269. What a server answers with these rows, beside the CPU's, is in
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 What did not help: the NPU's turbo mode (34.7 ms), and more requests at
 once. The NPU encodes at most 29.3 full frames a second with any
@@ -972,10 +979,10 @@ calibration step, on the frames of 256 tokens that GLiNER small uses.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
 | GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
-| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | not recorded | not recorded |
 | GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
 | GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
-| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | not recorded | not recorded |
 | GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
 | GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
 | GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
@@ -1009,6 +1016,34 @@ the frames it was fitted to. One frame in ten would miss the limits,
 whatever the sealed cases say. What such a row does to the relations
 GLiREL returns has not been measured.
 
+#### Shorter frames
+
+A graph costs its whole frame whatever a row holds, so the shorter
+encoders are for the shorter texts. They are exported by the same steps,
+with `--seq 192`, `128` or `64` in the first. A fourth session on that
+machine (2026-12-31) ran each on its sealed cases, cut to the frame where
+they are longer. There the graphs were cut from the sealed exports of 256
+tokens, and their reference rows are their own on the CPU in F32. The
+times are p50 and p95 in milliseconds of a full frame.
+
+| Export | CPU, F32, OpenVINO | NPU, plugin's compiler | NPU, the library with the driver's compiler | Cases inside the limits | Worst row | Lowest cosine |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GLiNER small, 192 | 33.2, 35.3 | 22.2, 22.6 | 26.7, 26.9 | 10 of 10 | 0.01910 | 0.99999928 |
+| GLiNER small, 128 | 22.9, 24.8 | 13.1, 13.6 | 15.4, 15.6 | 10 of 10 | 0.01463 | 0.99999934 |
+| GLiNER small, 64 | 12.5, 13.6 | 8.3, 8.8 | 8.4, 8.5 | 10 of 10 | 0.02200 | 0.99999890 |
+| GLiNER2 base, 192 | 65.6, 68.2 | 42.9, 43.9 | 51.6, 52.5 | 10 of 10 | 0.01291 | 0.99999928 |
+| GLiNER2 base, 128 | 46.9, 63.9 | 25.0, 25.2 | 29.6, 29.9 | 10 of 10 | 0.01356 | 0.99999868 |
+| GLiNER2 base, 64 | 25.1, 27.0 | 14.6, 15.2 | 15.9, 16.0 | 10 of 10 | 0.01314 | 0.99999921 |
+
+The rows were read through the plugin's compiler. Through the driver's
+they are inside the limits too: `core/tests/npu_deberta.rs` passes on all
+six.
+
+In the library a frame of 128 tokens takes two fifths of the time of one
+of 256, and one of 64 a fifth. A package may hold them all, and the
+library runs each row in the shortest that fits
+([bundle.md](bundle.md#loader-rules)).
+
 #### The library and the driver's compiler
 
 Through OpenVINO the driver's 8.1 compiler does not see the marks, as
@@ -1031,8 +1066,21 @@ $env:TURBO_TEST_NPU_DEBERTA = (Resolve-Path .\s256-stream).Path
 cargo test --release -p turbo --features npu --test npu_deberta -- --include-ignored --nocapture
 ```
 
-The test calls the backend and not a served model. `model_load` refuses
-a DeBERTa-v2 encoder on the NPU, so no package runs one there yet.
+The test calls the backend and not a served model. To serve the export,
+add it to the package it was made from:
+
+```sh
+turbo-bundle npu-encoder ./gliner ./s256-stream arl-npu ./gliner-npu
+```
+
+The command takes a GLiNER or a GLiNER2 package and only the last export
+of the chain above, whose receipt says that every case is inside the
+limits in F16. It refuses a GLiREL package. The IR becomes an artifact
+`openvino-arl-npu-s256` for that NPU generation, and `model_load` picks it
+for `device=npu` on such a device. Run it again on the new package to add
+an export of another length. The longest one comes first in the manifest,
+and a second one of the same length is refused. See
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 The probe compiles an IR that carries marks in accuracy mode and records
 `precise_layers` and `execution_mode` in its report. An IR without marks

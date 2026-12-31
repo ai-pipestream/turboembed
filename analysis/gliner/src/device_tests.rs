@@ -8,7 +8,9 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use turbo_analysis::{Annotator, Document, Error, Key, ModelRef, Span, Spans, View};
+use turbo_analysis_embed::encoder::test_frames::with_frames;
 use turbo_analysis_layers::{Sentences, Tokens};
+use turbo_scratch::Scratch;
 
 use super::*;
 use crate::{Config, Decode, ExtractionSchema, GlinerAnnotator, Model};
@@ -168,6 +170,11 @@ fn an_exact_stride_is_accepted_and_a_later_over_long_row_changes_nothing() {
 /// past the SentencePiece model's pieces and inside the encoder's
 /// vocabulary.
 fn model_at(max_batch: u32, max_seq: u32, sessions: u32) -> Model {
+    model_of(&root().join("testdata/tiny-deberta-bundle"), max_batch, max_seq, sessions)
+}
+
+/// As `model_at`, over the encoder bundle at `dir`.
+fn model_of(dir: &Path, max_batch: u32, max_seq: u32, sessions: u32) -> Model {
     let config = Config {
         hidden: 16,
         projection_factor: 4,
@@ -185,10 +192,7 @@ fn model_at(max_batch: u32, max_seq: u32, sessions: u32) -> Model {
     let identity = ModelRef { id: "turboembed/tiny-deberta".into(), revision: "1".into(), sha256: String::new() };
     let heads = include_bytes!("../tests/fixtures/heads.safetensors");
     let o = EncoderOptions { max_batch, max_seq, cpu_threads: 1, ..EncoderOptions::default() };
-    Model::open_on(&root().join("testdata/tiny-deberta-bundle"), &o, config, heads, &spm, identity)
-        .unwrap()
-        .with_sessions(sessions)
-        .unwrap()
+    Model::open_on(dir, &o, config, heads, &spm, identity).unwrap().with_sessions(sessions).unwrap()
 }
 
 fn model(max_batch: u32, sessions: u32) -> Model {
@@ -297,6 +301,41 @@ fn a_max_seq_shorter_than_a_window_is_refused_and_a_fitting_span_round_trips() {
     assert!(got > max, "{got} over {max}");
 }
 
+/// An artifact compiled for one length, as an accelerator's is, is the
+/// sequence windows are packed to when the caller names none. A longer
+/// document is read whole, in several windows, and no window is longer.
+#[test]
+fn a_document_over_the_artifacts_frame_is_read_in_windows() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-frame-{}", std::process::id())));
+    let source = root().join("testdata/tiny-deberta-bundle");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(source.join("manifest.json")).unwrap()).unwrap();
+    for file in manifest["files"].as_array().unwrap() {
+        let path = file["path"].as_str().unwrap();
+        std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+        std::fs::copy(source.join(path), dir.join(path)).unwrap();
+    }
+    manifest["artifacts"][0]["fixed_seq"] = 48.into();
+    manifest["artifacts"][0]["fixed_batch"] = 1.into();
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let framed = Arc::new(model_of(&dir, 0, 0, 0));
+    assert_eq!((framed.context_limit(), framed.model_max_seq()), (48, 48));
+
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let long = Document::new("aa ".repeat(200).trim_end());
+    let view = long.require(&Key::<View>::DEFAULT).unwrap();
+    let (tokens, _) = word_tokens(view, false);
+    let windows = crate::window::pack_windows(&framed, &schema, view, &tokens, None).unwrap();
+    assert!(windows.len() > 4, "{} windows", windows.len());
+    assert!(windows.iter().all(|w| w.packed.ids.len() <= 48));
+    let read: std::collections::BTreeSet<usize> = windows.iter().flat_map(|w| w.tokens.clone()).collect();
+    assert_eq!(read.into_iter().collect::<Vec<_>>(), (0..200).collect::<Vec<_>>(), "every word is in a window");
+    let (entities, _) = GlinerAnnotator::new(framed, schema).annotate((view, &tokens, None)).unwrap();
+    spans_are_token_bytes(view, &tokens, &entities);
+    let last = entities.tokens.iter().map(|t| t.end.get()).max().unwrap();
+    assert!(last > 100, "an entity past the first windows, not {last}");
+}
+
 /// Two loaded bundles do not share a session list: holding one of the
 /// first still leaves the second free to encode its own rows.
 #[test]
@@ -356,6 +395,50 @@ fn the_warm_pass_runs_the_encoder_once_a_session_and_never_after() {
     // one the heads' errors would flatten to INTERNAL, would fail it.
     for sessions in [1, 2] {
         failing(sessions, sessions as usize, turbo::status::DEVICE_UNAVAILABLE).warm().unwrap();
+    }
+}
+
+/// An encoder compiled at several lengths runs at each of them, on every
+/// session, so that no call is the first at its length.
+#[test]
+fn the_warm_pass_runs_every_length_on_every_session() {
+    let model = model(1, 2);
+    let ran = with_frames(&[16, 64, 128], || model.warm().unwrap());
+    assert_eq!(ran.len(), 6, "{ran:?}");
+    assert!(ran.chunks(3).all(|session| session[0] <= 16 && session[1..] == [64, 128]), "{ran:?}");
+}
+
+/// What a call hands back beside a failure is whole runs, those before the
+/// one that failed: the runner takes the next one for the failed run. So a
+/// window the heads fail on takes its run's earlier windows with it, and
+/// one that does not fit is refused at its own run, not before the first.
+#[test]
+fn a_failed_call_gives_the_whole_runs_before_the_failure() {
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    for backend in ["cpu", "npu"] {
+        let mut model = model(2, 1);
+        let crate::Backend::Table(table, _) = &mut model.encoder else { panic!("a core bundle") };
+        table.execution.backend = backend.into();
+        let score = |packed: &[PackedInput]| {
+            let (packed, mut scored) = (packed.iter().collect::<Vec<_>>(), Vec::new());
+            let ran = model.score_runs(&packed, &schema, None, &mut Default::default(), &mut scored);
+            (scored, ran.err().map(|failure| failure.detail))
+        };
+        let good: Vec<_> = (1..=5).map(|n| model.pack(&vec!["Ann"; n], &schema).unwrap()).collect();
+        let (all, None) = score(&good) else { panic!("five good windows") };
+        assert_eq!(all.len(), 5);
+        for at in 0..5 {
+            let whole = &all[..at / 2 * 2];
+            let mut packed = good.clone();
+            packed[at].words.clear();
+            assert_eq!(score(&packed), (whole.to_vec(), Some("max_tokens limit: 1..=384".into())), "{backend}: {at}");
+            // Beside an encode the heads are on a thread this count is not on.
+            if backend == "cpu" {
+                crate::HEADS_LEFT.set(at);
+                assert_eq!(score(&good), (whole.to_vec(), Some("an injected heads failure".into())), "window {at}");
+                crate::HEADS_LEFT.set(usize::MAX);
+            }
+        }
     }
 }
 

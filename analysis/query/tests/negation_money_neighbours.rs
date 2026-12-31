@@ -128,13 +128,13 @@ fn spanish_mas_o_menos_negates_nothing() {
     rows(
         "es",
         &[
-            ("más o menos €5", &[("€5", Eq, 5.0)], "menos"),
-            ("más o menos 5 euros", &[("5 euros", Eq, 5.0)], "menos"),
-            ("mas o menos €5", &[("€5", Eq, 5.0)], "mas menos"),
-            ("más o menos €5 y medio", &[("€5 y medio", Eq, 5.5)], "menos"),
-            ("vuelos por más o menos 200 euros", &[("200 euros", Eq, 200.0)], "vuelos menos"),
+            ("más o menos €5", &[("más o menos €5", Eq, 5.0)], ""),
+            ("más o menos 5 euros", &[("más o menos 5 euros", Eq, 5.0)], ""),
+            ("mas o menos €5", &[("mas o menos €5", Eq, 5.0)], ""),
+            ("más o menos €5 y medio", &[("más o menos €5 y medio", Eq, 5.5)], ""),
+            ("vuelos por más o menos 200 euros", &[("más o menos 200 euros", Eq, 200.0)], "vuelos"),
             // Its amount still takes its hundredths, as after `al menos`.
-            ("más o menos €5 con 50 céntimos", &[("€5 con 50 céntimos", Eq, 5.5)], "menos"),
+            ("más o menos €5 con 50 céntimos", &[("más o menos €5 con 50 céntimos", Eq, 5.5)], ""),
             // The shorter spellings of about negate nothing either.
             ("precio más menos $500", &[("$500", Eq, 500.0)], "precio menos"),
             ("cuesta más menos 5 euros", &[("5 euros", Eq, 5.0)], "cuesta menos"),
@@ -245,7 +245,7 @@ fn dutch_subtraction_before_prefix_money_keeps_its_sign() {
             // Controls: a bare minimum price beside `per`, and the
             // signed compounds with no first amount.
             ("huur min €500 per maand", &[("min €500 per maand", Gte, 500.0)], "huur"),
-            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("€50", Eq, 50.0)], "per persoon"),
+            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("tot €50", Lte, 50.0)], "per persoon"),
             ("min € 5 en een half", &[("min € 5 en een half", Eq, -5.5)], ""),
             ("min €5 één cent", &[("min €5 één cent", Eq, -5.01)], ""),
             ("negatief €5", &[("negatief €5", Eq, -5.0)], ""),
@@ -426,10 +426,10 @@ fn dutch_min_before_a_bare_price_stays_the_minimum_beside_other_triggers() {
             ),
             ("min €5 per persoon", &[("min €5", Gte, 5.0)], "per persoon"),
             ("min €2,50 per kilo", &[("min €2,50", Gte, 2.5)], "per kilo"),
-            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("€50", Eq, 50.0)], "per persoon"),
+            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("tot €50", Lte, 50.0)], "per persoon"),
             (
                 "hotel min €50 tot €100 per nacht",
-                &[("min €50", Gte, 50.0), ("€100", Eq, 100.0), ("nacht", QueryComparisonOp::Range, 14_400_000.0)],
+                &[("min €50", Gte, 50.0), ("tot €100", Lte, 100.0), ("nacht", QueryComparisonOp::Range, 14_400_000.0)],
                 "hotel per",
             ),
             ("massage half uur min €45", &[("min €45", Gte, 45.0)], "massage half uur"),
@@ -448,8 +448,8 @@ fn dutch_min_before_a_bare_price_stays_the_minimum_beside_other_triggers() {
             ("negatief €5", &[("negatief €5", Eq, -5.0)], ""),
             ("minimaal €5", &[("minimaal €5", Gte, 5.0)], ""),
             ("plus of min €5", &[("min €5", Gte, 5.0)], "plus"),
-            ("min €5 of meer", &[("min €5", Gte, 5.0)], ""),
-            ("min of meer €5", &[("€5", Eq, 5.0)], "min"),
+            ("min €5 of meer", &[("min €5 of meer", Gte, 5.0)], ""),
+            ("min of meer €5", &[("min of meer €5", Eq, 5.0)], ""),
             ("min €20 max €50", &[("min €20", Gte, 20.0), ("max €50", Lte, 50.0)], ""),
         ],
     );

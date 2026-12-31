@@ -231,7 +231,7 @@ fn split_rows(analyzer: &OnePassQueryAnalyzer, cases: &[SplitCase<'_>]) {
     }
 }
 
-use QueryComparisonOp::{Eq, Gte, Lte, Range};
+use QueryComparisonOp::{Eq, Gte, Lt, Lte, Range};
 
 /// A half before a unit of its own is that unit's, as after word money:
 /// the symbol form splits into the negated amount and the half, where
@@ -503,43 +503,43 @@ fn dutch_every_upper_bound_word_makes_min_the_minimum_beside_money() {
         &[
             (
                 "huur tot 1500 euro min €800 per maand",
-                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                &[("tot 1500 euro", Lte, 1500.0), ("min €800 per maand", Gte, 800.0)],
                 "huur",
             ),
             (
                 "huur onder 1500 euro min €800 per maand",
-                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                &[("onder 1500 euro", Lt, 1500.0), ("min €800 per maand", Gte, 800.0)],
                 "huur",
             ),
             (
                 "hotel tot 100 euro min €50 per nacht",
-                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                &[("tot 100 euro", Lte, 100.0), ("min €50", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "hotel onder de 100 euro min €50 per nacht",
-                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                &[("onder de 100 euro", Lt, 100.0), ("min €50", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "minder dan 100 euro min €50 per nacht",
-                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
-                "minder dan per",
+                &[("minder dan 100 euro", Lt, 100.0), ("min €50", Gte, 50.0), nacht],
+                "per",
             ),
             (
                 "niet meer dan 100 euro min €50 per nacht",
-                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
-                "niet meer dan per",
+                &[("niet meer dan 100 euro", Lte, 100.0), ("min €50", Gte, 50.0), nacht],
+                "per",
             ),
             (
                 "kamer goedkoper dan 80 euro min €40 per persoon",
-                &[("80 euro", Eq, 80.0), ("min €40", Gte, 40.0)],
-                "kamer goedkoper per persoon",
+                &[("goedkoper dan 80 euro", Lt, 80.0), ("min €40", Gte, 40.0)],
+                "kamer per persoon",
             ),
-            ("wijn tot 20 euro min €5 per fles", &[("20 euro", Eq, 20.0), ("min €5", Gte, 5.0)], "wijn per fles"),
+            ("wijn tot 20 euro min €5 per fles", &[("tot 20 euro", Lte, 20.0), ("min €5", Gte, 5.0)], "wijn per fles"),
             (
                 "huur tot 1500 euro min 800 euro per maand",
-                &[("1500 euro", Eq, 1500.0), ("min 800 euro per maand", Gte, 800.0)],
+                &[("tot 1500 euro", Lte, 1500.0), ("min 800 euro per maand", Gte, 800.0)],
                 "huur",
             ),
             // Controls: `max` already reads so, and no bound word
@@ -568,7 +568,7 @@ fn dutch_min_after_a_paragraph_break_is_the_minimum_not_a_subtraction() {
             ("10 euro\n\nmin 5 euro per maand", &[("10 euro", Eq, 10.0), ("min 5 euro per maand", Gte, 5.0)], ""),
             (
                 "huur tot 1500 euro\n\nmin €800 per maand",
-                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                &[("tot 1500 euro", Lte, 1500.0), ("min €800 per maand", Gte, 800.0)],
                 "huur",
             ),
             ("10 euro\r\n\r\nmin €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Gte, 5.0)], ""),
@@ -576,7 +576,7 @@ fn dutch_min_after_a_paragraph_break_is_the_minimum_not_a_subtraction() {
             // Controls: the same-line and single-newline twins.
             (
                 "huur tot 1500 euro min €800 per maand",
-                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                &[("tot 1500 euro", Lte, 1500.0), ("min €800 per maand", Gte, 800.0)],
                 "huur",
             ),
             ("10 euro min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], ""),

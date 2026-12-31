@@ -24,6 +24,12 @@ impl PooledSession for OwnSession {
     }
 }
 
+/// `seq`, which the first of `frames` that holds it runs, then each frame
+/// after that one.
+pub(super) fn widths(frames: &[u32], seq: u32) -> Vec<u32> {
+    std::iter::once(seq).chain(frames.iter().copied().filter(|&f| f >= seq).skip(1)).collect()
+}
+
 impl Encoder {
     #[cfg(test)]
     pub(crate) fn run_counts(&self) -> (usize, usize) {
@@ -69,6 +75,17 @@ impl Encoder {
         }
     }
 
+    /// The widths ([`Rows::widen`]) at which rows of `seq` tokens run once
+    /// in every frame of the session that holds them, shortest first: `seq`
+    /// alone unless the model was compiled at several lengths. A pass that
+    /// warms the session makes a run of each.
+    pub fn warm_widths(&self, seq: u32) -> Result<Vec<u32>, Error> {
+        let frames = if self.session.is_null() { Vec::new() } else { unsafe { turbo::session_frames(self.session)? } };
+        #[cfg(feature = "_test-frames")]
+        let frames = test_frames::given().unwrap_or(frames);
+        Ok(widths(&frames, seq))
+    }
+
     /// Late pooling: `rows` encoded once and, into `out`, the mean of the
     /// encoder's states over each range's tokens (`[ranges.len(), dim]`
     /// when `EncoderOptions::layers` is 0 or 1, or `[layers, ranges.len(),
@@ -85,6 +102,8 @@ impl Encoder {
                 unsafe { turbo_embed_write_ranges(session.as_ptr(), &rows.batch(), ranges.as_ptr(), n, &o, &mut err) };
             check(rc, &err).map_err(|x| needs_range_write(x, &this.info.execution.backend))?;
             forwarded(rows);
+            #[cfg(feature = "_test-frames")]
+            test_frames::ran(rows.seq());
             #[cfg(test)]
             {
                 this.runs.0 += 1;
