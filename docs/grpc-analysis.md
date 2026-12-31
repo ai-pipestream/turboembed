@@ -99,6 +99,20 @@ field 19 before anything runs, and so is a budget on a pipeline whose
 steps do not include `turbo:chunker`. `POST /v1/chunks` of
 [http-json.md](http-json.md) is this call with a fixed step list.
 
+`turbo:chunker` does not cut inside a sentence by itself: a sentence
+longer than `max_tokens` is one chunk with `over_budget` set, which the
+embedding model's window does not hold. Listing the step
+`turbo:clause-boundaries` beside `turbo:chunker` changes that. It reads
+the sentences and tokens and writes the cut points inside each sentence
+(`turbo:clause-cuts`), and the chunker then splits a sentence over the
+budget at its clause punctuation first and between tokens where a
+clause is still too long. The pieces are ordinary chunks with
+`cut_reason` `clause`, none over the budget, and a cut does not fall
+inside a token. A table row is not a sentence and is not cut: a row
+over the budget is still one chunk with `over_budget` set
+([tables.md](tables.md)). No profile runs the step, so the chunks of a
+profile are what they were; a request names it in `steps`.
+
 A request may specify either an explicit `steps` list or a named, versioned
 `profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
@@ -1342,7 +1356,7 @@ ways:
 - `pipestream_document`: binary `ai.pipestream.document.v1.Document`
   protobuf bytes from gRParse or a compatible parser, decoded directly on
   the server into `turbo:structure`, `turbo:tables`, `turbo:layout-boxes`,
-  `turbo:key-value-pairs`, and `turbo:boilerplate`.
+  `turbo:source-items`, `turbo:key-value-pairs`, and `turbo:boilerplate`.
 
 A block names its `kind` (`StructureBlockKind`), its `start` and `end`
 in the request's `offsets` unit (UTF-8 bytes, UTF-16 units as Java
@@ -1430,6 +1444,17 @@ exclusive with `AnalyzePipelineRequest.text`,
 `pipestream_document` fails before streaming with `INVALID_ARGUMENT`
 (`TURBO_E_INVALID_ARGUMENT`, field 21) naming the conflicting fields.
 
+Two limits bound a Document. Its bytes are bounded by the request limit,
+`--max-message-bytes` ([grpc.md](grpc.md#message-and-stream-limits)), and
+by no other: page and picture images are most of a large Document, and
+seeding steps over them. The text laid out from it is bounded by
+`max_graph_bytes` like every other input, and a Document with more text
+fails before streaming with `OUT_OF_RANGE` (`TURBO_E_CAPACITY`) naming
+`pipestream_document text`. A server that is sent Documents with their
+images sets the request limit to fit them, for example
+`--max-message-bytes 1073741824`; with the default of 64 MiB a larger
+request is `RESOURCE_EXHAUSTED` before it is read.
+
 The server walks `#/body` and `#/furniture` in reading order, validates
 every `$ref` pointer, hierarchy edge, table grid, bounding box, page
 number, and media timestamp, and seeds five layers on the source view
@@ -1447,7 +1472,22 @@ under annotator `turbo:pipestream-seed`:
 - `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
   bounding boxes (converting bottom-left coordinates against the declared
   positive page height, unioning same-page multi-entry boxes, and projecting
-  disjoint `charspan` sub-ranges) in non-overlapping text order.
+  disjoint `charspan` sub-ranges) in non-overlapping text order. A
+  `charspan` counts code points in the item's `text`. Only when `orig` is
+  `text` with a prefix in front (a list marker) does it count in `orig`,
+  and it is moved onto `text`. When the producer changed the text inside
+  the item (a word hyphenated across a line or page break joined in `text`
+  and kept as read in `orig`), the `charspan` is taken as counting in
+  `text`, and one that reaches past the end of `text` is refused.
+- `turbo:source-items`: one item per source item with text, in
+  non-overlapping text order: its span, the `self_ref` the document gave
+  it, the `container_ref` of the enclosing item when the reference names a
+  finer child (a table cell with content of its own, a key or a value), its
+  label (`title`, `section_header`, `table`) and whether it is furniture. A
+  `SourceItemAnnotation` in the typed result, in the result's view and
+  offsets, so the items a chunk covers are the ones whose spans overlap the
+  chunk's. A reference can recur: each cell of a table without cell
+  references has the table's.
 - `turbo:key-value-pairs`: key/value spans extracted from key-value and
   form graphs, form fields, and paired field headings and values.
 - `turbo:boilerplate`: header, footer, navigation, and template flags

@@ -1,6 +1,6 @@
 """Write GLiNER BIO entity labels for gold-tokenized sentences.
 
-Usage: ner_predict.py GOLD.tsv OUT.tsv
+Usage: ner_predict.py GOLD.tsv OUT.tsv [LABELSET]
 
 The gold file is `token<TAB>label` lines with blank lines between
 sentences (the bench's entity gold form); the gold labels are
@@ -9,10 +9,14 @@ the zoo pins) is a zero-shot span model with no pretokenized input,
 so each sentence is joined with single spaces and run as text, and
 the entity char spans are mapped back onto the gold tokens:
 
-- The prompt labels are the WNUT-17 kinds as words: person,
-  location, corporation, creative work, group, product. `creative
-  work` is written back as creative-work; every other prompt label
-  is its kind unchanged. The threshold is GLiNER's default 0.5.
+- The prompt labels are the gold kinds as words, chosen by LABELSET
+  (default wnut). wnut: the WNUT-17 kinds person, location,
+  corporation, creative work, group, product; `creative work` is
+  written back as creative-work and every other prompt label is its
+  kind unchanged. multiconer: the six MultiCoNER v2 coarse groups
+  person, location, group, product, creative work, medical, written
+  back as PER, LOC, GRP, PROD, CW, MED. The threshold is GLiNER's
+  default 0.5.
 - A gold token is covered by an entity when their char spans in
   the joined text overlap. Entities claim tokens highest score
   first; a claimed token keeps its first claim. The first token
@@ -28,8 +32,23 @@ import sys
 
 from gliner import GLiNER
 
-LABELS = ["person", "location", "corporation", "creative work", "group", "product"]
-MAP = {"creative work": "creative-work"}
+LABEL_SETS = {
+    "wnut": (
+        ["person", "location", "corporation", "creative work", "group", "product"],
+        {"creative work": "creative-work"},
+    ),
+    "multiconer": (
+        ["person", "location", "group", "product", "creative work", "medical"],
+        {
+            "person": "PER",
+            "location": "LOC",
+            "group": "GRP",
+            "product": "PROD",
+            "creative work": "CW",
+            "medical": "MED",
+        },
+    ),
+}
 THRESHOLD = 0.5
 MODEL_DIR = "/gliner-model"
 
@@ -52,7 +71,7 @@ def gold_sentences(path):
     return sentences
 
 
-def label_tokens(model, tokens):
+def label_tokens(model, tokens, labels, label_map):
     spans, at = [], 0
     for token in tokens:
         spans.append((at, at + len(token)))
@@ -60,11 +79,11 @@ def label_tokens(model, tokens):
     text = " ".join(tokens)
     claimed = [None] * len(tokens)
     entities = sorted(
-        model.predict_entities(text, LABELS, threshold=THRESHOLD),
+        model.predict_entities(text, labels, threshold=THRESHOLD),
         key=lambda e: -e["score"],
     )
     for entity in entities:
-        kind = MAP.get(entity["label"], entity["label"])
+        kind = label_map.get(entity["label"], entity["label"])
         mine = [
             i
             for i, (start, end) in enumerate(spans)
@@ -77,12 +96,15 @@ def label_tokens(model, tokens):
 
 def main():
     gold, out = sys.argv[1], sys.argv[2]
+    label_set = sys.argv[3] if len(sys.argv) > 3 else "wnut"
+    labels, label_map = LABEL_SETS[label_set]
     model = GLiNER.from_pretrained(MODEL_DIR)
     print(json.dumps({
         "gliner": "0.2.21",
         "checkpoint": "urchade/gliner_small-v2.1@4e091416cf7c3481db542c2a3d26156916f3a47f",
-        "labels": LABELS,
-        "label_map": MAP,
+        "label_set": label_set,
+        "labels": labels,
+        "label_map": label_map,
         "threshold": THRESHOLD,
     }), file=sys.stderr)
     sentences = gold_sentences(gold)
@@ -90,7 +112,7 @@ def main():
         for i, tokens in enumerate(sentences):
             if i:
                 f.write("\n")
-            f.write("\n".join(label_tokens(model, tokens)) + "\n")
+            f.write("\n".join(label_tokens(model, tokens, labels, label_map)) + "\n")
             if (i + 1) % 250 == 0:
                 print(f"sentences {i + 1}/{len(sentences)}", file=sys.stderr, flush=True)
 

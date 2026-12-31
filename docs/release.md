@@ -420,6 +420,27 @@ access for the Intel NPU is not a path the image documents. A container
 that needs the npu backend builds from the tree with `--features npu`
 and provides the loader and device on the host.
 
+No release publishes an image with the levelzero backend.
+`server/Dockerfile.levelzero` builds one from the tree for Intel Xe2
+GPUs, with the cpu and levelzero backends:
+
+```
+docker build -f server/Dockerfile.levelzero -t turbo-kserve:levelzero .
+docker run --rm --device /dev/dri --group-add "$(stat -c %g /dev/dri/renderD128)" \
+    -p 8081:8081 -v /srv/bundles:/bundles:ro turbo-kserve:levelzero
+```
+
+Both stages use an Ubuntu 26.04 base pinned by digest, because Debian
+bookworm packages neither the clang 20 or newer that compiles the
+kernels at build time nor a Level Zero loader and compute runtime that
+know Xe2 ([levelzero.md](levelzero.md), Requirements). The kernel driver
+is the host's: the container gets the GPU's device nodes and the group
+that owns the render node. The image sets
+`TURBO_KSERVE_BUNDLE_DEVICE=levelzero:0`, so a container that cannot open
+a Level Zero GPU fails the bundle load and exits non-zero; it does not
+serve on the cpu instead. The rest (user, port, `/bundles`, health check)
+is as in the release images below.
+
 The image holds no model. It runs as user 10001, listens on
 `0.0.0.0:8081`, and serves every bundle directory under `/bundles`, a
 volume, on device 0 with one session. Everything else is the server's

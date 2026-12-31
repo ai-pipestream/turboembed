@@ -6,6 +6,8 @@
 #![cfg(feature = "full")]
 
 mod common;
+#[path = "pipestream_progressive/document_limit.rs"]
+mod document_limit;
 #[path = "pipestream_progressive/fixtures.rs"]
 mod fixtures;
 #[path = "pipestream_progressive/round2.rs"]
@@ -18,6 +20,8 @@ mod round4;
 mod round5;
 #[path = "pipestream_progressive/round6.rs"]
 mod round6;
+#[path = "pipestream_progressive/source_items.rs"]
+mod source_items;
 #[path = "pipestream_progressive/table_sentences.rs"]
 mod table_sentences;
 
@@ -171,6 +175,7 @@ async fn full_pipeline_round_trips_all_seeded_layers_and_offset_modes() {
             "turbo:structure",
             "turbo:tables",
             "turbo:layout-boxes",
+            "turbo:source-items",
             "turbo:key-value-pairs",
             "turbo:boilerplate<turbo:structure>",
             "turbo:chunk-table-headers",

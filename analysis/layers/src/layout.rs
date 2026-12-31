@@ -156,13 +156,7 @@ impl LayoutBoxes {
     /// spans overlap `span`. Returns an empty range when `span` is empty or no
     /// layout box overlaps `span`.
     pub fn overlapping_range(&self, span: Span) -> IxRange<LayoutBoxes> {
-        let (start, end) = self.spans.columns();
-        let lo = end.partition_point(|&e| e <= span.start);
-        if span.is_empty() {
-            return IxRange::new(lo as u32, lo as u32);
-        }
-        let hi = lo + start[lo..].partition_point(|&s| s < span.end);
-        IxRange::new(lo as u32, hi as u32)
+        crate::overlapping_in_order(&self.spans, span)
     }
 
     /// Iterates over all [`LayoutBox`] items whose spans overlap `span`.
