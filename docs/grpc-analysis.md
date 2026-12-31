@@ -1444,6 +1444,17 @@ exclusive with `AnalyzePipelineRequest.text`,
 `pipestream_document` fails before streaming with `INVALID_ARGUMENT`
 (`TURBO_E_INVALID_ARGUMENT`, field 21) naming the conflicting fields.
 
+Two limits bound a Document. Its bytes are bounded by the request limit,
+`--max-message-bytes` ([grpc.md](grpc.md#message-and-stream-limits)), and
+by no other: page and picture images are most of a large Document, and
+seeding steps over them. The text laid out from it is bounded by
+`max_graph_bytes` like every other input, and a Document with more text
+fails before streaming with `OUT_OF_RANGE` (`TURBO_E_CAPACITY`) naming
+`pipestream_document text`. A server that is sent Documents with their
+images sets the request limit to fit them, for example
+`--max-message-bytes 1073741824`; with the default of 64 MiB a larger
+request is `RESOURCE_EXHAUSTED` before it is read.
+
 The server walks `#/body` and `#/furniture` in reading order, validates
 every `$ref` pointer, hierarchy edge, table grid, bounding box, page
 number, and media timestamp, and seeds five layers on the source view

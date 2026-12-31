@@ -6,6 +6,8 @@
 #![cfg(feature = "full")]
 
 mod common;
+#[path = "pipestream_progressive/document_limit.rs"]
+mod document_limit;
 #[path = "pipestream_progressive/fixtures.rs"]
 mod fixtures;
 #[path = "pipestream_progressive/round2.rs"]
