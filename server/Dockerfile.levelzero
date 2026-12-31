@@ -1,0 +1,107 @@
+# syntax=docker/dockerfile:1
+#
+# The turbo-kserve image for Intel GPUs (docs/release.md, Images): the gRPC
+# server with the cpu and levelzero backends, built from the tree. The build
+# context is the repository root, as for server/Dockerfile:
+#
+#   docker build -f server/Dockerfile.levelzero -t turbo-kserve:levelzero .
+#
+# It is a file of its own because the levelzero backend needs what Debian
+# bookworm does not package: clang 20 or newer to compile the kernels to
+# SPIR-V at build time, and at run time the Level Zero loader with Intel's
+# compute runtime for Xe2 parts (docs/levelzero.md, Requirements). Ubuntu
+# 26.04 carries all of them (clang 21, loader 1.28, compute runtime 26.05),
+# so both stages use it. The kernel driver is the host's: the container gets
+# the GPU's nodes and the host's render group,
+#
+#   docker run --rm --device /dev/dri --group-add "$(stat -c %g /dev/dri/renderD128)" \
+#       -p 8081:8081 -v /srv/bundles:/bundles:ro turbo-kserve:levelzero
+#
+# The image holds no model. Bundles are mounted under /bundles, one
+# directory each, and every one found there is served with one session on
+# TURBO_KSERVE_BUNDLE_DEVICE, which this image sets to levelzero:0. A host
+# with no Level Zero GPU the container can open therefore fails the load and
+# the server exits non-zero, naming the device; it never serves on the CPU
+# because the GPU was missing. TURBO_KSERVE_MODELS or --model sets anything
+# else (docs/grpc.md, Flags). The server listens on 0.0.0.0:8081.
+#
+# The base is pinned by the digest of its multi-arch index, so a rebuild of
+# a tag is the same build; a new digest is a reviewed change.
+
+ARG BASE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+FROM ${BASE} AS build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# The toolchain server/Dockerfile's build base carries.
+ARG RUST_VERSION=1.98.0
+# Bound build parallelism; callers may raise it on dedicated builders.
+ARG CARGO_BUILD_JOBS=2
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH} \
+    TURBO_CLANG=clang-21
+
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl g++ clang-21; \
+    rm -rf /var/lib/apt/lists/*; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" --no-modify-path; \
+    rustc --version; \
+    "${TURBO_CLANG}" --version
+
+ARG TURBO_KSERVE_BUILD_COMMIT=unknown
+
+WORKDIR /src
+COPY . .
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    set -eux; \
+    cargo build --locked --release -p turbo-kserve --features levelzero; \
+    bin=target/release/turbo-kserve; \
+    ldd "$bin"; \
+    if ldd "$bin" | grep -q 'not found'; then \
+        echo "turbo-kserve links a missing library dynamically" >&2; exit 1; \
+    fi; \
+    mkdir -p /out/bin /out/licenses; \
+    cp "$bin" /out/bin/; \
+    cp LICENSE /out/licenses/LICENSE; \
+    cp NOTICE /out/licenses/NOTICE
+
+FROM ${BASE}
+# libstdc++ for the backends' C++ host side and ca-certificates for the
+# catalog's HTTPS fetches, as in server/Dockerfile. The Level Zero loader
+# (libze1) is what the backend opens when it lists its devices; the loader
+# opens Intel's driver (libze-intel-gpu1), and the driver opens the graphics
+# compiler (libigc2, libigdfcl2) to build the SPIR-V kernels for the GPU.
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates libstdc++6 libze1 libze-intel-gpu1 libigc2 libigdfcl2; \
+    rm -rf /var/lib/apt/lists/*; \
+    useradd --uid 10001 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin turbo; \
+    mkdir -p /bundles
+
+COPY --from=build /out /opt/turbo
+
+ENV PATH=/opt/turbo/bin:${PATH} \
+    TURBO_KSERVE_LISTEN=0.0.0.0:8081 \
+    TURBO_KSERVE_BUNDLE_DIR=/bundles \
+    TURBO_KSERVE_BUNDLE_DEVICE=levelzero:0
+
+LABEL org.opencontainers.image.title="turbo-kserve" \
+      org.opencontainers.image.description="turboembed's gRPC server for Intel GPUs: the Open Inference Protocol and the analysis services on the levelzero backend" \
+      org.opencontainers.image.source="https://github.com/ai-pipestream/turboembed" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+USER 10001:10001
+VOLUME ["/bundles"]
+EXPOSE 8081
+STOPSIGNAL SIGTERM
+# grpc.health.v1.Health/Check on TURBO_KSERVE_LISTEN, as in server/Dockerfile.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=3 CMD ["turbo-kserve", "health"]
+ENTRYPOINT ["turbo-kserve"]

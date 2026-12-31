@@ -80,6 +80,7 @@ pub use sentiment::{
     EmotionTarget, Incivility, IncivilityItem, IncivilityLabel, IncivilityScores, IncivilityTarget, Incongruity,
     Opinion, Opinions, Polarity, PolarityScores, Pragmatics, PragmaticsItem,
 };
+pub use source_items::{SourceItem, SourceItems};
 pub use sparse::SparseTerms;
 pub use syntax::{
     ChunkTags, Dependencies, DependencyGraph, Entities, Lemmas, PhraseChunks, Phrases, PosTags, Stems, TermSlot, Terms,
@@ -151,6 +152,22 @@ const _: () = {
     assert!(size_of::<Option<Ix<Tokens>>>() == 4);
 };
 
+/// The contiguous index range of the items of `spans` that overlap `span`, by
+/// binary search: for a layer in text order whose items do not overlap
+/// ([`Overlap::None`]). Empty when `span` is empty or no item overlaps it.
+pub(crate) fn overlapping_in_order<L>(
+    spans: &turbo_analysis::Spans<L>,
+    span: turbo_analysis::Span,
+) -> turbo_analysis::IxRange<L> {
+    let (start, end) = spans.columns();
+    let lo = end.partition_point(|&e| e <= span.start);
+    if span.is_empty() {
+        return turbo_analysis::IxRange::new(lo as u32, lo as u32);
+    }
+    let hi = lo + start[lo..].partition_point(|&s| s < span.end);
+    turbo_analysis::IxRange::new(lo as u32, hi as u32)
+}
+
 macro_rules! positional {
     ($t:ident) => {
         fn len(&self) -> usize {
@@ -210,6 +227,7 @@ mod regions;
 pub mod rhetoric;
 mod segmentation;
 mod sentiment;
+mod source_items;
 mod sparse;
 mod splice;
 mod syntax;

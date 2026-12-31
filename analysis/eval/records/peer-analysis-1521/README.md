@@ -81,8 +81,9 @@ their own sections below.
   selected against 1761 target boundaries). This is the one-layer
   small SaT variant; the wtpsplit peer above used the three-layer
   weights, so the two sentence rows are not the same model in two
-  runtimes. The record's throughput field is one in-process timing,
-  not a 20-run receipt.
+  runtimes. The record's throughput field is one in-process timing;
+  the 20-run receipt is `throughput/turbo-sat-en-ewt.json` (see
+  Throughput receipts below).
 
 ## Conditioning
 
@@ -202,7 +203,9 @@ whitespace baseline beats UAX #29 and matches Stanza's bench score;
 it-markit goes the same way. The fi-ftb and it-markit test files are
 single documents for this scorer, so their bootstrap intervals
 degenerate to the point score. The token-split head's row lands
-here when a trained bundle exists.
+here when a trained bundle exists. The en-ewt command's 20-run
+receipt is `throughput/turbo-tokenize-en-ewt.json` (see Throughput
+receipts below).
 
 The en-masc row (`turbo-tokenize-en-masc-test.json`, via
 `--gold-masc`) scores the same tiers against MASC 3.0.0's Penn
@@ -265,8 +268,8 @@ bar on a hard split, not tuned WNUT systems. GLiNER's row is
 zero-shot with the gold kind names as its prompts, which is its
 as-shipped use, not training on WNUT-17 either. There is no turbo
 entity row yet: that waits on an entity bundle and label policy.
-The GLiNER row is WNUT-17 only; a MultiCoNER row at 249980
-sentences is a booked run, not a subset.
+GLiNER also has a MultiCoNER v2 row over the full 249980-sentence
+test set, not a subset (see that section below).
 
 ## UDPipe 2: published scores (cited, not run here)
 
@@ -307,11 +310,15 @@ converted by `analysis/eval/reference/peers/multiconer/convert_gold.py`
 (fine-to-coarse taxonomy map, refusal on an unmapped kind) to
 `multiconer-en-test.tsv`, SHA-256
 `200c831eebb31201c19894149a3b4a1bb0a1f3a2651af67811970c485822a498`,
-which is the pinned bench input. Peer runners take
+which is the pinned bench input. The spaCy and Stanza runners take
 `multiconer` as their label set: PERSON to PER, ORG and NORP to GRP,
 GPE, LOC and FAC to LOC, PRODUCT to PROD, WORK_OF_ART to CW, the
-rest dropped (so MED is unreachable for both peers and scores 0 by
-construction). Gold tokens are given, as on WNUT-17.
+rest dropped (so MED is unreachable for those two and scores 0 by
+construction). The GLiNER runner's `multiconer` label set prompts
+with one word or phrase per coarse group instead (person, location,
+group, product, creative work, medical, mapped to PER, LOC, GRP,
+PROD, CW, MED), so MED is reachable for it. Gold tokens are given,
+as on WNUT-17.
 
 - `spacy-multiconer-en-test.json`: spaCy 3.8.7, `en_core_web_sm`
   3.8.0, predictions SHA-256
@@ -330,6 +337,37 @@ construction). Gold tokens are given, as on WNUT-17.
   the first shard's first 20480 sentences are byte-identical to
   an earlier unsharded partial run, so the sharding changed no
   output.
+- `gliner-multiconer-en-test.json`: GLiNER 0.2.21 with
+  `urchade/gliner_small-v2.1` at
+  `4e091416cf7c3481db542c2a3d26156916f3a47f`, local-only as on
+  WNUT-17, zero-shot with the runner's `multiconer` prompts above at
+  the default threshold 0.5. As on WNUT-17 it tokenizes the joined
+  text itself and its spans are mapped back onto the gold tokens by
+  char overlap, highest score first. Same container (local image id
+  at record time
+  `sha256:eb4221e312e5d4a84893a91ca50e2e55ef1e3a59529b63b8ae4f07302aee604b`);
+  rebuilt from the runner that carries both label sets, it writes
+  WNUT-17 predictions byte-identical to the recorded ones above, so
+  the default `wnut` set is unchanged. Predictions SHA-256
+  `8db9d64a9f8bc6bc889ab17dc6edb2431424be8f13191439076e39dd75e8dcf8`.
+  Entities 45.99 F1 (181727 correct of 412410 selected); PER 63.36
+  and LOC 46.68 carry it, MED 35.51 (6543 correct of 14359
+  selected) is a group the other two peers cannot reach, and CW
+  8.09 (7518 selected against 53164 gold) is its weakest group.
+  The gold for this run was converted from a local copy of
+  `en_test.conll` whose bytes differ from the source digest above
+  (SHA-256
+  `67ff1545244c757c2d56edb50eb5afd0d9bd8bdd877ea719a3a1e5932f5d7d77`);
+  its converted file is byte-identical to the pinned
+  `multiconer-en-test.tsv` (`200c831e...`), which is what the
+  record scores against. Recorded 2026-12-31 (accuracy record; no
+  timing claimed).
+
+Because MED is reachable only for GLiNER, the like-for-like figure
+leaves MED out of correct, selected and target alike. Over the
+other five groups the entity F1 is 46.51 for GLiNER (175184
+correct of 398051 selected against 355314 gold), 26.32 for spaCy
+and 19.29 for Stanza, so GLiNER's lead does not come from MED.
 
 Reading note: these are off-the-shelf peers on a lowercased,
 fine-grained benchmark whose tuned systems train on MultiCoNER
@@ -513,6 +551,35 @@ capture the same evening is not used: it began at host load
 13.74 under other lanes' CI and its seconds followed that load
 down from 10.15 s to 7.35 s.
 
+Two receipts for our own tiers followed on 2026-12-31, over the
+same 2077 English EWT sentences, from a clean tree at commit
+`7cd24cd6d8fd` with `turbo-eval` built in release from that commit.
+`turbo-eval analysis` will not overwrite an existing record, so each
+timed command is `sh -c "exec turbo-eval analysis ..."` writing a
+record named by the shell's process id; on this host a
+`sh -c "exec true"` run timed the same as `true` alone, so the
+wrapper adds no measurable time. One run before each receipt
+reproduced the committed record's scores exactly (for SaT only the
+record's conditioning text differs, in the scorer's newer wording),
+and the 20 records of each receipt are identical apart from the
+in-process `throughput_sentences_per_second` field. That field
+changes on every run, so these receipts hash no output file.
+
+- `throughput/turbo-tokenize-en-ewt.json`, the `uax29` and
+  `whitespace` tiers in one command: min 40.4 ms, mean 42.0 ms, p50
+  41.5 ms (50034 sentences/s), p99 and max 44.1 ms, at host load
+  4.10 for every run (each run is shorter than the kernel's
+  5-second load sampling).
+- `throughput/turbo-sat-en-ewt.json`, the SaT sentence tier with
+  the `sat-1l-sm` bundle on CPU: min 2.17 s, mean 2.20 s, p50 2.20 s
+  (943.55 sentences/s), p99 and max 2.23 s, beginning at host load
+  5.42 and peaking at 7.53 from other work on the host, with no
+  run leaving that 2.17 to 2.23 s band. The record's in-process
+  figure (2553 sentences/s) times segmentation alone; the receipt
+  times the whole command, bundle load, gold parse and scoring
+  included. The wtpsplit receipt above runs the three-layer
+  `sat-3l` weights, a different model in a different runtime.
+
 Receipts for the other analysis systems land as their booked runs
 complete; the records above still carry at most the single
 in-process timing their own sections state.
@@ -586,6 +653,18 @@ turbo-eval analysis --ner-gold <out-dir>/wnut17-test.tsv \
   --ner-pred gliner-0.2.21-small-v2.1=<out-dir>/gliner-wnut17.txt \
   --out <new-record>.json
 
+# Entities on MultiCoNER v2 with GLiNER (same image; the third
+# argument picks the runner's multiconer label set)
+python3 analysis/eval/reference/peers/multiconer/convert_gold.py \
+  <multiconer-dir>/en_test.conll <out-dir>/multiconer-en-test.tsv
+docker run --rm --network none -v <out-dir>:/out \
+  turbo-peer-gliner:0.2.21-small-v2.1 /out/multiconer-en-test.tsv \
+  /out/gliner-multiconer.txt multiconer
+turbo-eval analysis --ner-gold <out-dir>/multiconer-en-test.tsv \
+  --sha256 200c831eebb31201c19894149a3b4a1bb0a1f3a2651af67811970c485822a498 \
+  --ner-pred gliner-0.2.21-small-v2.1=<out-dir>/gliner-multiconer.txt \
+  --out <new-record>.json
+
 # Language on FLORES+ devtest (after the dataset terms are accepted;
 # <flores-dir> holds the devtest .jsonl files at the pinned revision)
 python3 analysis/eval/reference/peers/flores/convert_gold.py \
@@ -612,12 +691,28 @@ python3 analysis/eval/reference/throughput_receipt.py \
   --output <out-dir>/gliner-wnut17.txt \
   -- docker run --rm --network none -v <out-dir>:/out \
   turbo-peer-gliner:0.2.21-small-v2.1 /out/wnut17-test.tsv /out/gliner-wnut17.txt
+
+# Throughput receipt for one of our tiers (SaT shown; turbo-eval on
+# PATH; each run writes its own record because turbo-eval does not
+# overwrite one, and the bundle path ends in / so that the receipt
+# records it as a placeholder inside the one sh -c argument)
+python3 analysis/eval/reference/throughput_receipt.py \
+  analysis/eval/records/peer-analysis-1521/throughput/turbo-sat-en-ewt.json 2077 \
+  --path gold-dir=<gold-dir> --path out-dir=<out-dir> \
+  --path sat-1l-sm-bundle-dir=<sat-1l-sm-bundle-dir> \
+  -- sh -c "exec turbo-eval analysis --gold <gold-dir>/en_ewt-ud-test.conllu \
+  --sha256 fa024f43dc5da3c5ac02563bc9bd0e974f46cbb1560823976a8f342a37dc494a \
+  --system turbo-sat-1l-sm-cpu --sentences sat \
+  --sat-bundle <sat-1l-sm-bundle-dir>/ --out <out-dir>/turbo-sat-en-ewt-\$\$.json"
 ```
 
 Recorded 2026-10-28 under load average about 31 to 36, except
 the Stanza MultiCoNER predictions, which ran 2026-10-28 under
 load average about 65 to 120 (accuracy record; no timing
-claimed).
+claimed), and the GLiNER MultiCoNER predictions, which ran
+2026-12-31 over about four hours from load average 9 at the start
+to about 49 to 59 at the end while other jobs shared the machine
+(accuracy record; no timing claimed).
 
 Scoring correction: sentence boundaries are within-document on
 every bench path (a document's final sentence end is never a

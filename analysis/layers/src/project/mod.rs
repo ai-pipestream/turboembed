@@ -13,7 +13,7 @@ use self::verify::{
 };
 use crate::{
     Chunks, Concepts, Entities, LayoutBoxes, Levels, Money, Numbers, Ordinals, PhraseChunks, Phrases, Pii, Quantities,
-    Quotations, Sentences, Structure, Subwords, Temporals, Times, Tokens,
+    Quotations, Sentences, SourceItems, Structure, Subwords, Temporals, Times, Tokens,
 };
 
 fn map_opt_spans(doc: &Document, from: ViewId, to: ViewId, spans: &[Option<Span>]) -> Result<Vec<Option<Span>>, Error> {
@@ -42,6 +42,20 @@ impl ProjectableLayer for LayoutBoxes {
             y0: self.y0.clone(),
             x1: self.x1.clone(),
             y1: self.y1.clone(),
+        };
+        check_invariants(&out)?;
+        Ok(out)
+    }
+}
+
+impl ProjectableLayer for SourceItems {
+    fn project_view(&self, doc: &Document, to: ViewId) -> Result<Self, Error> {
+        let out = SourceItems {
+            spans: doc.project_spans_monotonic(&self.spans, to)?,
+            self_ref: self.self_ref.clone(),
+            container_ref: self.container_ref.clone(),
+            label: self.label.clone(),
+            furniture: self.furniture.clone(),
         };
         check_invariants(&out)?;
         Ok(out)
