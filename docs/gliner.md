@@ -605,6 +605,10 @@ What to expect:
 - The first load in a process compiles each length by itself, 2 to 4
   seconds each. Later loads of the same package in that process take the
   compiled graphs from memory.
+- The first run of each length takes 60 to 90 ms longer than the next
+  ones. A config reload makes those runs before the new model serves. A
+  model loaded at the start or with `LoadBundle` makes them in its first
+  calls.
 
 #### Serving examples
 
