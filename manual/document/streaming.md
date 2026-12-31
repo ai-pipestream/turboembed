@@ -62,9 +62,10 @@ one above the other for a short text.
 
 The step `turbo-geo:names` looks words up in a list of 7,342 cities, and
 `Alice` is on it, a city in Texas. That's why 402 of its 416 names are
-`Alice`. A list can't tell the girl from the city. Look at the
-**score** on a location. It tells how often a name used in the same
-way was a place in texts where people had marked the places.
+`Alice`. A list can't tell the girl from the city. So each name also
+carries a **score**, which this page doesn't show. It tells how often a
+name used in the same way was a place in texts where people had marked
+the places.
 
 Nearly every `Alice` in the book scores 0.15, because it's also a
 first name and nothing next to it points to a place. In the texts
@@ -175,14 +176,11 @@ will already be in the copy you see.
 Most of it is two layers: the 29,948 words add about 480 KB and the
 40,921 subwords about 820 KB.
 
-You pay for this in bandwidth. Take two ways the steps could finish.
-If the boundary costs come before the words and the names before the
-subwords, the nine copies add up to about 11 MB. Put the words before
-the costs and leave the names until last and it can take over 12 MB,
-for a book of 170.6 KB. The sum depends on the order the steps
-report in, because every copy after a large layer carries that layer
-too. The line above the table gives the sum for your run. A program that
-only wants the finished document still receives all of them.
+You pay for this in bandwidth. The nine copies add up to 11 to 12 MB for a
+book of 170.6 KB, because every copy after a large layer carries that
+layer too. Which sum you get depends on the order the steps finish in.
+The line above the table gives the sum for your run. A program that only
+wants the finished document still receives all of them.
 
 So use this call when somebody is watching, or when you may want to stop
 early: for a progress bar that names the step, for a page that fills in
@@ -241,8 +239,9 @@ ended as a solid one. The solid one usually comes later, often with a few
 more rows filled in between. A page does one thing at a time: while it
 is busy reading an event of several megabytes, its timer has to wait.
 
-If you get all twelve events and the call finishes normally, you may
-want to try a shorter time. When the deadline ends the call, the
+You may see events after the dashed line and no error at all. They were
+already on their way when the time ran out. Choose **50 ms** and run it
+again. When the deadline ends the call, the
 status is `deadline_exceeded`. Three programs watch the clock:
 
 - **This page.** Its client library starts a timer of its own. If that
