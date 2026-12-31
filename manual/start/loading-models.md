@@ -56,11 +56,11 @@ publish it. It has to be converted before a server can load it, so it
 has no card on this page.
 [Native GLiNER span extraction](../../docs/gliner.md) has the steps.
 
-In "Your first call" you packaged a model by hand. The server can
-also fetch one from a catalog, a list of models with their sizes
-and licences. If you see a notice about buttons you can't use,
-[start a server with a catalog](#start-a-server-with-a-catalog)
-and click **Run** again.
+You can package a model by hand. The server can also fetch one from a
+**catalog**, a list of models with their sizes and licences. If you see a
+notice about buttons you can't use,
+[start a server with a catalog](#start-a-server-with-a-catalog) and click
+**Run** again.
 
 Under that card are four more, one for each model:
 
@@ -77,7 +77,11 @@ MiB.
 
 ## Install the first model
 
-Click **Install** on the **Embeddings** card. It is the smallest, and
+If you started the server with `--learn`, the **Embeddings** card
+already reads **Loaded**. Read on to see what it did, and do your first
+install with **Part of speech**.
+
+Otherwise click **Install** on the **Embeddings** card. It is the smallest, and
 it asks nothing of you. The card draws one bar for each of the model's
 four files. A bar fills when its file has arrived, and all four get a
 tick once the server has checked them. The server then loads the model,
@@ -315,7 +319,9 @@ call most lessons use, with the model's name and the one step that the
 card shows.
 
 Installed and loaded are two different things. The files stay in the
-catalog folder for good. What is loaded lasts until the server stops.
+catalog folder. What is loaded lasts until the server stops. (With
+`--learn` that folder is a new temporary one at each start. Add
+`--catalog-dir zoo` to the command to keep what you install.)
 After a restart a card reads **Installed** and its button reads
 **Load**: one click, and nothing is fetched again. The table then shows
 one more call, `ListInstalledModels`, which asks the server where the
@@ -323,7 +329,8 @@ model's folder is.
 
 ## Start a server with a catalog
 
-Skip this section if you can already install and load models. Seeing
+A server started with `--learn` can do all this already. Use the command
+below if you want a server of your own that keeps its models. Seeing
 the cards alone is not enough. A server can show its catalog with the
 **Install** button switched off.
 
@@ -343,9 +350,9 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 ```
 
 Wait for `turbo-kserve: ready`, open `http://127.0.0.1:8080`, choose
-**Learn**, then **Loading models**. The command is longer than the one
-in "Your first call" because a page that can put files on your disk is
-switched off until you say so:
+**Learn**, then **Loading models**. The command is long because
+a page that can put files on your disk is switched off until you say
+so:
 
 | Part | What it does |
 |---|---|
