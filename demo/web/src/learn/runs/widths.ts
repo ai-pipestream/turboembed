@@ -4,14 +4,14 @@ import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import { cosine } from "../../vectors.js";
+import { SETTINGS, widthReads, widthRows, widthStory, type WidthDoc } from "../../viz/widthstory.js";
 import { floatsOf, infer, textsInput } from "../book.js";
 import { recipe } from "../contract.js";
-import { rowWalk } from "../rowwalk.js";
-import { readIn } from "../readbar.js";
+import { rankFigure } from "../ranklist.js";
+import { widthStrip } from "../widthstrip.js";
 import { where } from "../devices.js";
 
 const MODEL = "snowflake-arctic-embed-m-v1.5";
-const labels = ["Plain 768", "Prompt 768", "Prompt 256", "Mean 768"];
 const plans = new WeakMap<ModelInferRequest, { query: string; docs: string[] }>();
 const results = new WeakMap<ModelInferResponse, { prefix: string; columns: number[][] }>();
 
@@ -86,38 +86,21 @@ export const widths = recipe<ModelInferRequest, ModelInferResponse>({
   draw(box, answer, request, ctx) {
     const result = results.get(answer);
     if (!result) throw new Error("This comparison needs all six live replies.");
-    const { query, docs } = plans.get(request)!;
-    const { columns, prefix } = result;
-    const read = el("p", { role: "status", class: "widths-read" });
-    const buttons = labels.map((text, i) => {
-      const b = el("button", { type: "button", text });
-      b.addEventListener("click", () => choose(i));
-      return b;
-    });
-    function choose(i: number): void {
-      buttons.forEach((b, k) => b.setAttribute("aria-pressed", String(i === k)));
-      const top = Math.max(...columns[i]);
-      const winners = docs.filter((_, k) => columns[i][k] === top);
-      read.textContent = `${labels[i]}. ${winners.length > 1 ? "Tied for first" : "First"} at ${top.toFixed(4)}: ${winners.join(" / ")}`;
-    }
-    const body = docs.map((text, i) => el("tr", {}, el("th", { scope: "row", text }), columns.map((col, k) => {
-      const rank = 1 + col.filter((s) => s > col[i]).length;
-      return el("td", { "data-setting": labels[k], class: rank === 1 ? "cell best" : "cell", text: `${col[i].toFixed(4)} (#${rank})` });
-    })));
-    const head = el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Passage" }), buttons.map((b) => el("th", { scope: "col" }, b))));
-    const matrix = el("table", { class: "turbo-matrix", "aria-label": "Cosines and places for each setting" }, head, el("tbody", {}, body));
-    choose(1);
-    const idle = "Point at a passage or use the arrow keys to read its four places.";
-    const pointed = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-    const scroll = el("div", { class: "widths-scroll", tabindex: "0", role: "region", "aria-label": "Choose a column to read its first passage" }, matrix);
-    rowWalk(scroll, body, (i) => {
-      body.forEach((r, k) => r.classList.toggle("lit", k === i));
-      const places = i === null ? idle : labels.map((label, k) => label + " #" + (1 + columns[k].filter((v) => v > columns[k][i]).length)).join(", ");
-      readIn(pointed, i === null ? idle : "Passage " + (i + 1) + ". " + places + ".", idle);
-    });
-    box.replaceChildren(el("div", { class: "widths-result" },
-      el("p", { class: "turbo-note", text: [request.modelName, where(ctx.served, request.modelName)].filter(Boolean).join(" on ") }),
-      el("p", {}, "With the prompt: ", el("strong", { text: prefix }), query),
-      read, pointed, scroll));
+    const doc: WidthDoc = { ...plans.get(request)!, ...result };
+    box.replaceChildren(
+      el("p", { class: "turbo-note turbo-where", text: [request.modelName, where(ctx.served, request.modelName)].filter(Boolean).join(" on ") }),
+      rankFigure({
+        frames: widthStory(doc),
+        heads: ["#", "passage", "cosine"],
+        label: "The passages, in the order of their cosine to the question",
+        plays: "Four rankings of the same passages",
+        idle: "Point at a passage to read its four cosines and places.",
+        reads: (i) => widthReads(doc, i),
+        above: widthStrip(doc),
+        caption: "The cosine of each passage to the question, and its place, by setting",
+        columns: ["passage", ...SETTINGS],
+        rows: widthRows(doc),
+      }),
+    );
   },
 });
