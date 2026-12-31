@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { CatalogEntrySchema, InstalledModelSchema } from "../src/gen/turbo_training_pb.js";
 import { settingsOf, type Context } from "../src/learn/contract.js";
-import { catalog, installed } from "../src/learn/runs/catalog.js";
+import { carrying, catalog, installed } from "../src/learn/runs/catalog.js";
 
 test("an installed older version is not the version the reader selected", () => {
   const e = create(CatalogEntrySchema, { id: "a", version: "2" });
@@ -32,4 +32,16 @@ test("an explicit revision can differ from the latest entry while a plain versio
   await run("a@1-no-revision");
   entry.licence = "CC-BY-4.0";
   await assert.rejects(run("a@1-no-revision"), /catalog changed/);
+});
+
+test("a loaded model is found under the name it is served by, whoever publishes it", () => {
+  const served = { bundles: [
+    { name: "potion", model: { id: "minishlab/potion-base-8M" } },
+    { name: "potion-fast", model: { id: "minishlab/potion-base-8M" } },
+    { name: "minilm", model: { id: "sentence-transformers/all-MiniLM-L6-v2" } },
+    { name: "unnamed" },
+  ] } as unknown as Context["served"];
+  assert.deepEqual(carrying("minishlab-potion-base-8m", served), ["potion", "potion-fast"]);
+  assert.deepEqual(carrying("urchade-gliner-small-v2.1", served), []);
+  assert.deepEqual(carrying("minishlab-potion-base-8m", undefined as unknown as Context["served"]), []);
 });

@@ -3,6 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { DescribeModelRequestSchema, TurboCatalogService, type CatalogEntry, type DescribeModelRequest, type DescribeModelResponse, type InstalledModel } from "../../gen/turbo_training_pb.js";
+import { catalogView } from "../catalogview.js";
 import { recipe, type Context } from "../contract.js";
 
 const access = new WeakMap<Context["clients"], string>();
@@ -10,6 +11,13 @@ const alongside = new WeakMap<DescribeModelResponse, { entries: CatalogEntry[]; 
 
 export const installed = (entry: CatalogEntry, files: InstalledModel[]): boolean =>
   files.some((m) => m.id === entry.id && m.version === entry.version);
+
+/** A name as the catalog writes it: `urchade/gliner_small` is `urchade-gliner-small` there. */
+const plainName = (name: string): string => name.toLowerCase().replaceAll("/", "-").replaceAll("_", "-");
+
+/** The names of the served models whose own name is the entry's. They may have come from another folder than the catalog's. */
+export const carrying = (id: string, served: Context["served"]): string[] =>
+  (served?.bundles ?? []).filter((b) => plainName(b.model?.id ?? "") === plainName(id)).map((b) => b.name);
 
 export const catalog = recipe<DescribeModelRequest, DescribeModelResponse>({
   method: TurboCatalogService.method.describeModel,
@@ -53,14 +61,20 @@ export const catalog = recipe<DescribeModelRequest, DescribeModelResponse>({
     alongside.set(reply, { entries: cat.entries, files: local.models });
     return reply;
   },
-  draw(box, reply) {
+  draw(box, reply, _, ctx) {
     const e = reply.entry;
     if (!e) throw new Error("The server returned no description.");
     const other = alongside.get(reply);
-    const state = other ? installed(e, other.files) ? "installed" : "absent from installed list" : "recorded description";
-    const summary = el("p", {}, el("strong", { text: e.id }), ` version ${e.version}. ${e.files.length} files, ${e.totalBytes} bytes, ${state}.`);
-    const licence = el("p", { text: `Licence: ${e.licence}. Class: ${e.licenceClass}.` });
-    const result = el("div", { class: "catalog-read" }, summary, licence);
+    const result = el("div", { class: "catalog-read" });
+    if (other) {
+      result.append(catalogView({
+        entries: other.entries.map(({ id, licenceClass }) => ({ id, licenceClass })),
+        id: e.id, version: e.version, licence: e.licence, licenceClass: e.licenceClass,
+        sources: e.trainedOn.map(({ name, licence }) => ({ name, licence })),
+        terms: e.terms.map((t) => t.licence), files: e.files.length, bytes: Number(e.totalBytes),
+        installed: installed(e, other.files), loaded: carrying(e.id, ctx.served),
+      }));
+    } else result.append(el("p", { text: `${e.id}, version ${e.version}. Licence: ${e.licence}. Class: ${e.licenceClass}.` }));
     if (other) {
       const head = el("thead", {}, el("tr", {}, ["Catalog id", "Licence", "Class"].map((text) => el("th", { scope: "col", text }))));
       const rows = other.entries.map((entry) => el("tr", {}, el("th", { text: entry.id, scope: "row" }), el("td", { text: entry.licence }), el("td", { text: entry.licenceClass })));

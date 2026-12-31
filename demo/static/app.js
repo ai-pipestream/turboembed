@@ -34695,9 +34695,90 @@ init_esm2();
 init_esm();
 init_dom();
 init_turbo_training_pb();
+
+// demo/web/src/learn/catalogview.ts
+init_dom();
+
+// demo/web/src/viz/catalogstory.ts
+var SHELVES = [
+  { cls: "CLASS_PERMISSIVE", name: "permissive", means: "nothing to accept, and it may be passed on with the credit its licence asks for" },
+  { cls: "CLASS_LGPL", name: "LGPL", means: "you accept the licence before you fetch it, and this project ships no copy" },
+  { cls: "CLASS_SHARE_ALIKE", name: "share-alike", means: "you accept the licence before you fetch it, and this project ships no copy" },
+  { cls: "CLASS_GPL", name: "GPL", means: "you accept the licence before you fetch it, and this project ships no copy" },
+  { cls: "CLASS_LOCAL_ONLY", name: "local only", means: "you accept the terms before you fetch it, and it stays on your own machine" }
+];
+function shelves(doc2) {
+  const known3 = new Set(SHELVES.map((s2) => s2.cls));
+  const others2 = [...new Set(doc2.entries.map((e) => e.licenceClass))].filter((cls) => !known3.has(cls)).map((cls) => ({ cls, name: cls, means: "look it up in the class table" }));
+  return [...SHELVES, ...others2].map((s2) => ({ ...s2, ids: doc2.entries.filter((e) => e.licenceClass === s2.cls).map((e) => e.id) })).filter((s2) => s2.ids.length);
+}
+var thousands = (n3) => n3.toLocaleString("en-US");
+var shelfOf = (doc2) => SHELVES.find((s2) => s2.cls === doc2.licenceClass)?.name ?? doc2.licenceClass;
+function catalogStory(doc2) {
+  const kinds3 = shelves(doc2);
+  const sources2 = doc2.sources.length ? ` Trained on ${listed2(doc2.sources.map((s2) => `${s2.name} (${s2.licence})`))}.` : " It names no training data.";
+  return [
+    { says: say2`The catalog lists ${count2(doc2.entries.length, "thing")} on ${count2(kinds3.length, "shelf", "shelves")}. Reading the list downloads none of them.`, stage: "shelves" },
+    { says: say2`This is ${quoted2(doc2.id)}, version ${doc2.version}: ${count2(doc2.files, "file")}, ${thousands(doc2.bytes)} bytes.`, stage: "entry" },
+    { says: say2`Its own licence is ${doc2.licence}.${sources2} The strictest of these picks the shelf: ${shelfOf(doc2)}.`, stage: "licence" },
+    {
+      says: say2`${doc2.terms.length ? `To install it, you'd first accept ${listed2(doc2.terms)}. You haven't done that by reading this.` : "There are no terms to accept before you install it."} Listed, installed and loaded are three different things.`,
+      stage: "states"
+    }
+  ];
+}
+var states = (doc2) => [
+  { name: "Listed", yes: true, what: "the catalog knows where to get it" },
+  { name: "Installed", yes: doc2.installed, what: doc2.installed ? "its files are in the catalog's folder" : "its files aren't in the catalog's folder" },
+  { name: "Loaded", yes: doc2.loaded.length > 0, what: doc2.loaded.length ? `the server answers with ${listed2(doc2.loaded)}` : "the server has no model of that name in memory" }
+];
+var shelfReads = (doc2, i) => {
+  const s2 = shelves(doc2)[i];
+  return say2`${count2(s2.ids.length, "entry", "entries")} of the class ${s2.cls}: ${s2.means}.`;
+};
+
+// demo/web/src/learn/catalogview.ts
+function catalogView(doc2) {
+  const frames = catalogStory(doc2);
+  const kinds3 = shelves(doc2);
+  const rows6 = kinds3.map(
+    (s2) => el("div", { class: "ct-shelf" }, el("span", { class: "ct-name" }, el("b", { text: s2.name }), ` ${s2.ids.length}`), el("span", { class: "ct-tiles", "aria-hidden": "true" }, s2.ids.map((id) => el("i", { class: id === doc2.id ? "ct-tile ct-mine" : "ct-tile", title: id }))))
+  );
+  const papers = [{ name: "the artifact itself", licence: doc2.licence }, ...doc2.sources];
+  const licences = el("ul", { class: "ct-papers" }, papers.map((p) => el("li", {}, el("b", { text: p.licence }), ` ${p.name}`)));
+  const steps3 = el("ol", { class: "ct-states" }, states(doc2).map((s2) => el("li", { class: s2.yes ? "ct-yes" : "ct-no" }, el("b", { text: `${s2.name}: ${s2.yes ? "yes" : "no"}` }), el("small", { text: s2.what }))));
+  const box6 = el("div", { class: "ct-shelves", tabindex: "0", role: "group", "aria-label": "The shelves of the catalog, the friendliest first" }, rows6);
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: 5200,
+      moveMs: 600,
+      label: "One entry of the catalog, step by step",
+      idle: "Point at a shelf to read what its class asks of you.",
+      readings: kinds3.map((_, i) => shelfReads(doc2, i)),
+      reads: (i) => shelfReads(doc2, i),
+      show(k) {
+        const { stage: stage2 } = frames[k];
+        box6.classList.toggle("ct-found", stage2 !== "shelves");
+        licences.classList.toggle("ct-later", stage2 === "shelves" || stage2 === "entry");
+        steps3.classList.toggle("ct-later", stage2 !== "states");
+      },
+      light(i) {
+        rows6.forEach((r, k) => r.classList.toggle("lit", k === i));
+      }
+    },
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  rowWalk(box6, rows6, (i, by) => told2.point(i, howOf(by)));
+  return el("div", { class: "rc-figure ct-figure" }, el("div", { class: "turbo-stage rk-stage" }, told2.says, box6, licences, steps3, told2.clock, told2.line));
+}
+
+// demo/web/src/learn/runs/catalog.ts
 var access = /* @__PURE__ */ new WeakMap();
 var alongside3 = /* @__PURE__ */ new WeakMap();
 var installed = (entry, files) => files.some((m) => m.id === entry.id && m.version === entry.version);
+var plainName = (name2) => name2.toLowerCase().replaceAll("/", "-").replaceAll("_", "-");
+var carrying = (id, served2) => (served2?.bundles ?? []).filter((b) => plainName(b.model?.id ?? "") === plainName(id)).map((b) => b.name);
 var catalog3 = recipe({
   method: TurboCatalogService.method.describeModel,
   calls: () => 3,
@@ -34738,14 +34819,26 @@ var catalog3 = recipe({
     alongside3.set(reply, { entries: cat2.entries, files: local.models });
     return reply;
   },
-  draw(box6, reply) {
+  draw(box6, reply, _, ctx) {
     const e = reply.entry;
     if (!e) throw new Error("The server returned no description.");
     const other = alongside3.get(reply);
-    const state = other ? installed(e, other.files) ? "installed" : "absent from installed list" : "recorded description";
-    const summary2 = el("p", {}, el("strong", { text: e.id }), ` version ${e.version}. ${e.files.length} files, ${e.totalBytes} bytes, ${state}.`);
-    const licence = el("p", { text: `Licence: ${e.licence}. Class: ${e.licenceClass}.` });
-    const result2 = el("div", { class: "catalog-read" }, summary2, licence);
+    const result2 = el("div", { class: "catalog-read" });
+    if (other) {
+      result2.append(catalogView({
+        entries: other.entries.map(({ id, licenceClass }) => ({ id, licenceClass })),
+        id: e.id,
+        version: e.version,
+        licence: e.licence,
+        licenceClass: e.licenceClass,
+        sources: e.trainedOn.map(({ name: name2, licence }) => ({ name: name2, licence })),
+        terms: e.terms.map((t) => t.licence),
+        files: e.files.length,
+        bytes: Number(e.totalBytes),
+        installed: installed(e, other.files),
+        loaded: carrying(e.id, ctx.served)
+      }));
+    } else result2.append(el("p", { text: `${e.id}, version ${e.version}. Licence: ${e.licence}. Class: ${e.licenceClass}.` }));
     if (other) {
       const head2 = el("thead", {}, el("tr", {}, ["Catalog id", "Licence", "Class"].map((text) => el("th", { scope: "col", text }))));
       const rows6 = other.entries.map((entry) => el("tr", {}, el("th", { text: entry.id, scope: "row" }), el("td", { text: entry.licence }), el("td", { text: entry.licenceClass })));

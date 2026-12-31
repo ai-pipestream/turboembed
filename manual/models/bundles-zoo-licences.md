@@ -1,60 +1,52 @@
 ---
 title: Bundles, the zoo and licences
-summary: Make a bundle yourself, then find out what the catalog can install for you.
+summary: One model has the friendliest licence there is and stands on the strictest shelf. Find out who put it there.
 time: 15 min, plus the downloads
 needs: write RecordLicenceAcceptance, write InstallModel, write LoadBundle
 ---
 
 # Bundles, the zoo and licences
 
-Can you see a model before you have it? **Run** reads the
-[catalog](#start-a-local-catalog). It downloads no model and
-agrees to nothing.
+Where do models come from, and what are you allowed to do with one once
+you have it? Click **Run**. It only reads the
+[catalog](#start-a-local-catalog). It fetches no model and agrees to
+nothing.
 
 ```turbo run catalog
 artifact: minishlab-potion-base-8m
-caption: The catalog describes Potion even on a server with nothing installed.
+caption: Potion stands on the permissive shelf. The catalog lists it whether or not you have it.
 image: figures/catalog-read.webp
 ```
 
-Try `minishlab-potion-base-8m@1`. The `@1` asks for version 1.
-The [catalog](../../docs/zoo.md#reference-forms-and-resolution) lists
-the latest revision. If you ask for an older revision, the answer
-above the list tells you whether that particular one is installed.
+## Three shelves
 
-## Make one yourself
+The **zoo** is TurboEmbed's list of models, word lists and data it knows
+how to fetch. Each tile is one of them. The shelves are **licence
+classes**: what you have to do before you fetch something, and whether it
+may be passed on afterwards. Point at a shelf to read what it asks.
 
-A **recipe** says where to get the files, which versions to
-take and how to turn them into a **bundle** the server can
-load. From the repository root, with Rust and Cargo installed
-and two fresh folder names, try
+Potion is the model from [your first call](../start/first-call.md). Its
+own licence is MIT and its training text came under ODC-By, which asks for
+credit. Both are fine with being passed on, so it's on the top shelf.
 
-```sh
-cargo run -p turbo-bundle -- make minishlab/potion-base-8M upstream-potion my-potion
-cargo run -p turbo-bundle -- verify my-potion
+Now one that isn't so simple. `urchade-gliner-small-v2.1` is the model
+that finds [names with your labels](../entities/three-ways.md). It's
+published under Apache-2.0, about as friendly as a licence gets. Which
+shelf would you put it on?
+
+```turbo run catalog
+artifact: urchade-gliner-small-v2.1
+caption: The model's own licence is Apache-2.0. One of its training sources puts it on the strictest shelf.
+image: figures/catalog-gliner.webp
 ```
 
-Look inside the two folders. The first has the files we fetched.
-In `my-potion`, look for `manifest.json`. It names the tokenizer,
-the weights and a reference for checking the model. This is a
-[static model](../../docs/static.md#the-potion-models). The
-builder can make its reference itself.
+It's on the last one. Look at the licences in the picture. Among the
+training data is The Pile, which isn't under any open licence as a whole.
+The people who made the model picked Apache-2.0 for their work, and the
+catalog still tells you what went in.
 
-Read the catalog again. Did making those files put the model
-on the installed list? The catalog checks its own store. It
-doesn't go looking for directories you made elsewhere.
-
-## What is the licence class?
-
-Expand **All** under the result. Pick a row. The licence
-belongs to the artifact itself. The class tells you how the
-zoo handles it. Why have both?
-
-Try `deepset-roberta-base-squad2`. Copy that id into the box
-and run it. The model has a CC BY licence. The training data
-includes SQuAD 2.0 with share-alike terms. The zoo takes
-the most restrictive class it finds among the artifact and
-its training sources.
+The rule fits in one line. Take the class of the artifact and the class of
+everything it was trained on, and keep the strictest.
 
 ```rust source=analysis/zoo/src/licence/kind.rs item=class_of
 pub fn class_of(licences: impl IntoIterator<Item = Licence>) -> LicenceClass {
@@ -62,12 +54,27 @@ pub fn class_of(licences: impl IntoIterator<Item = Licence>) -> LicenceClass {
 }
 ```
 
-Compare `CLASS_SHARE_ALIKE` there with `CLASS_PERMISSIVE`
-for Potion. For `CLASS_LOCAL_ONLY`, keep the model local and
-check its terms before you use it. The
-[class table](../../docs/zoo.md#licence-classes) gives the
-project rules for all the classes. Read the terms themselves
-to see what they allow you to do.
+A class isn't legal advice, and it isn't the licence. It says how the zoo
+treats an entry. The [class table](../../docs/zoo.md#licence-classes) has
+the rule for each, and the terms themselves are linked on the model's card
+in the **Models** tab.
+
+## Listed, installed, loaded
+
+The last frame has three boxes, and they're easy to mix up.
+
+- **Listed** means that the catalog knows where to get it.
+- **Installed** means that its files are in the catalog's own folder.
+- **Loaded** means that the server has it in memory and answers with it.
+
+You can have any mix of the last two. If you started the workbench with
+`--learn`, Potion is loaded and yet not installed: the server took it from
+another folder, and the catalog doesn't go looking for it. And a model you
+install stays on the disk after you stop using it.
+
+Try `minishlab-potion-base-8m@1` in the first block. The part after the
+`@` asks for a version. Without it you get the
+[latest one](../../docs/zoo.md#reference-forms-and-resolution).
 
 ## Start a local catalog
 
@@ -94,32 +101,54 @@ and click **Run** to read the catalog.
 
 ## Install a copy from the zoo
 
-1. Follow **Open in the Models tab**. Click **Read the catalog**
-   and filter by `minishlab-potion-base-8m`. This is the
-   catalog id. The recipe above uses the publisher's name.
-2. Choose **Install** on that card. Watch the progress as
-   `InstallModel` streams updates. The catalog has a ready-made
-   bundle for this entry. You don't need the recipe to install it.
-3. Look under **Installed** and copy the directory. In the
-   **Server** tab, give the name `potion-base-8M` and paste
-   that directory into **Bundle path on the server**. Choose
-   **Load**. The server opens the bundle with `LoadBundle`.
-4. Check that name under **Bundles**. Now you can make
-   [your first call](../start/first-call.md).
+This one downloads about 31 MB.
 
-The other cards may have terms to read. Leave them alone
-for this exercise. If you later decide to accept a set of
-terms, the control on the card sends `RecordLicenceAcceptance`
-for the workbench user. Installing is a separate action.
+1. Follow **Open in the Models tab** under the first block. Click **Read
+   the catalog** and filter by `minishlab-potion-base-8m`.
+2. Choose **Install** on that card and watch the files arrive.
+3. Come back here and run the first block again. *Installed* now says yes.
+   What does *loaded* say?
+4. To load it, look under **Installed** in the Models tab and copy the
+   directory. In the **Server** tab, give the name `potion-base-8M`, paste
+   the directory into **Bundle path on the server** and choose **Load**.
+
+Now all three say yes, and you can make
+[your first call](../start/first-call.md) with it.
+
+Other cards may have terms to read, and an **Accept** button of their own.
+Leave those alone for now. Accepting is a decision, and it's yours.
+Installing something is a separate step after it.
+
+## Make a bundle yourself
+
+What did you just download? A **bundle**: a folder with the weights, the
+tokenizer, and a file called `manifest.json` that says what they are and
+how to load them. You can make the same thing from the publisher's
+original files. That's what a **recipe** is for. From the repository root,
+with Rust and Cargo and two folder names that don't exist yet, run
+
+```sh
+cargo run -p turbo-bundle -- make minishlab/potion-base-8M upstream-potion my-potion
+cargo run -p turbo-bundle -- verify my-potion
+```
+
+`upstream-potion` has the files as the publisher made them. In `my-potion`
+open `manifest.json` and look for the tokenizer, the weights and the
+**reference**. The reference holds a few answers that the model has to
+reproduce, and `verify` checks that it does.
+
+Did this put the model on the installed list? Run the first block and see.
+The catalog only counts what's in its own folder.
 
 ## Show the call
 
-`ListModelCatalog` gives the rows. **Show the call** shows
-`DescribeModel` for the id in the box. We check its id and
-version against `ListInstalledModels`. A copy can stay
-installed even after you stop serving it.
+Each run is three reads. `ListModelCatalog` gives the tiles,
+`DescribeModel` the entry you named, and `ListInstalledModels` what's in
+the folder. Installing uses `InstallModel`, accepting uses
+`RecordLicenceAcceptance`, and loading uses `LoadBundle`. This page calls
+none of those three.
 
-## Optional: run it from a terminal
+From a terminal:
 
 ```sh
 cargo run -p turbo-manual-examples --example catalog -- --artifact minishlab-potion-base-8m
@@ -127,10 +156,12 @@ cargo run -p turbo-manual-examples --example catalog -- --artifact minishlab-pot
 
 ## Where to go next
 
-1. Read the catalog after the install. Which part changed?
-2. Load the bundle you made in `my-potion` under a different
-   name. How many entries for it do you see under **Installed**?
-   How many names do you see under **Bundles**?
+1. Open **All 54 entries** and pick one with a permissive licence and a
+   class that isn't. Run it. Which source is to blame?
+2. Think of a model you use at work. Do you know what it was trained on?
+   Where would you look?
+3. Load `my-potion` under a second name. How many entries do you see under
+   **Installed**, and how many names under **Bundles**?
 
 See [the bundle format](../../docs/bundle.md),
 [licences](../../docs/licences.md) and
