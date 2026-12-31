@@ -12,7 +12,7 @@
 # WORK_DIR, when set, is a directory on the docker host where this
 # runner's own size-capped filesystem is mounted (a loop-mounted ext4
 # image, see /etc/fstab). It becomes the runner's _work directory, so the
-# checkout, target/ and TMPDIR live there and a full disk stops at this
+# checkout, target/, TMPDIR and /tmp live there and a full disk stops at this
 # runner instead of filling the host's root filesystem. Each wipe checks the mount against
 # WORK_IMAGE (the expected loop backing file) and requires its root marker.
 set -u
@@ -245,7 +245,9 @@ wipe() {
 
 work_args=
 if [ -n "$work_dir" ]; then
-  work_args="-v $work_dir:$work -e TMPDIR=$work/_tmp"
+  # The volume holds /tmp too: some steps make their scratch directories
+  # there by name, away from TMPDIR's home directory. wipe makes _tmp.
+  work_args="-v $work_dir:$work -v $work_dir/_tmp:/tmp -e TMPDIR=$work/_tmp"
 fi
 
 trap stop TERM INT

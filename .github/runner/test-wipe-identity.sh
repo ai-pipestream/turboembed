@@ -48,7 +48,7 @@ check_startup '' /images/lane.img 'WORK_IMAGE requires WORK_DIR' || { echo 'FAIL
 check_startup /volumes/lane '' 'WORK_DIR requires WORK_IMAGE' || { echo 'FAIL: directory only' >&2; failed=1; }
 check_startup '' '' '' || { echo 'FAIL: uncapped startup' >&2; failed=1; }
 work=/home/runner/actions-runner/_work
-check_startup /volumes/lane /images/lane.img '' " -v /volumes/lane:$work -e TMPDIR=$work/_tmp" ||
+check_startup /volumes/lane /images/lane.img '' " -v /volumes/lane:$work -v /volumes/lane/_tmp:/tmp -e TMPDIR=$work/_tmp" ||
   { echo 'FAIL: capped startup' >&2; failed=1; }
 [ "$failed" -eq 0 ] || exit 1
 echo 'verified supervisor startup for all four work volume settings'
