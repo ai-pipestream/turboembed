@@ -40,6 +40,14 @@ impl Rows {
         self.seq
     }
 
+    /// Counts at least `seq` columns of each row into the batch, those past
+    /// its tokens being padding under mask 0. Panics when `seq` exceeds
+    /// `stride`.
+    pub fn widen(&mut self, seq: u32) {
+        assert!(seq <= self.stride, "{seq} columns are over the stride {}", self.stride);
+        self.seq = self.seq.max(seq);
+    }
+
     /// Adds a row made of `parts` one after another, and returns its
     /// index. Panics when they hold more than `stride` tokens.
     pub fn push(&mut self, parts: &[&[i32]]) -> u32 {

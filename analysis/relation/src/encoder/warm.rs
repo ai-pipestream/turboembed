@@ -22,9 +22,9 @@ impl Table {
 impl DebertaEncoder {
     /// The states of `ids` at `at` into `out`, as [`EncoderStates::states`]
     /// gives them, from a run on every session of a core bundle, each
-    /// session once, a failed run keeping the core's status: what a
-    /// session sets up on its first run happens here, before any call
-    /// takes it. The CPU encoder holds no session and computes them once.
+    /// session once in every frame it has, a failed run keeping the core's
+    /// status: what a session sets up on its first run happens here, before
+    /// any call takes it. The CPU encoder holds no session and computes them once.
     pub fn warm(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), Error> {
         let t = match self {
             DebertaEncoder::Cpu(e) => {
@@ -40,7 +40,10 @@ impl DebertaEncoder {
         }
         t.runs.with_every_run(|run| {
             run.fill(ids, at);
-            t.encode(run, out)?;
+            for width in run.encoder.warm_widths(run.rows.seq())? {
+                run.rows.widen(width);
+                t.encode(run, out)?;
+            }
             if out.len() != at.len() * t.config.hidden {
                 return Err(Error::new(INTERNAL, "DeBERTa encoder warm: the run returned the wrong number of states"));
             }

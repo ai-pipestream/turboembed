@@ -62,6 +62,34 @@ fn zero_stride_rows_are_refused() {
     assert!(std::panic::catch_unwind(|| Rows::new(0, 0)).is_err());
 }
 
+/// A warming pass runs once in each frame that holds its row, and the
+/// width a row is counted over changes nothing it gives.
+#[test]
+fn a_warming_pass_has_a_width_for_every_frame() {
+    let frames = [64, 128, 192, 256];
+    for (seq, want) in [(3, &[3, 128, 192, 256][..]), (64, &[64, 128, 192, 256]), (65, &[65, 192, 256]), (256, &[256])]
+    {
+        assert_eq!(super::run::widths(&frames, seq), want, "{seq} tokens");
+    }
+    assert_eq!(super::run::widths(&[256], 3), [3]);
+    assert_eq!(super::run::widths(&[], 3), [3]);
+
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+    let mut e = Encoder::open(&bundle, &EncoderOptions { cpu_threads: 1, ..Default::default() }).unwrap();
+    let max_seq = e.info().max_seq;
+    assert_eq!(e.warm_widths(4).unwrap(), [4], "one length");
+    let mut rows = Rows::new(max_seq, 0);
+    rows.push(&[&[101, 2023, 2003, 102]]);
+    let at = [turbo_token_range { row: 0, start: 0, end: 1 }, turbo_token_range { row: 0, start: 2, end: 3 }];
+    let (mut own, mut wide) = (Vec::new(), Vec::new());
+    e.run_ranges(&rows, &at, &mut own).unwrap();
+    rows.widen(max_seq);
+    assert_eq!(rows.seq(), max_seq);
+    e.run_ranges(&rows, &at, &mut wide).unwrap();
+    assert!(own.len() == wide.len() && own.iter().zip(&wide).all(|(a, b)| (a - b).abs() < 1e-5));
+    assert!(std::panic::catch_unwind(move || rows.widen(max_seq + 1)).is_err());
+}
+
 #[test]
 fn pooled_placement_keeps_runtime_index_distinct_from_backend_ordinal() {
     struct UnusedPool;
