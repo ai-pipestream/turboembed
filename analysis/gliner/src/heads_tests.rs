@@ -150,7 +150,7 @@ fn a_span_adds_its_two_words_rows_to_out_projects_product() {
         let scorer = head.scorer(&prompts).unwrap();
         head.run(&spans, (&firsts, &lasts), &scorer, &mut mid, &mut y).unwrap();
         assert_eq!(y.len(), spans.len() * 4);
-        for (&(i, j), got) in spans.iter().zip(y.chunks_exact(4)) {
+        for (&(i, j), got) in spans.iter().zip(y.as_chunks::<4>().0) {
             let x: Vec<f64> =
                 starts[i * d..(i + 1) * d].iter().chain(&ends[j * d..(j + 1) * d]).map(|&v| f64::from(v)).collect();
             let mut want = product(&w, &b, &x);
