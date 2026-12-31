@@ -2,14 +2,15 @@
 //! device, against the CPU encoder of the same core bundle (#920): the
 //! texts and schemas of tests/fixtures/real.json, DEVICE_REPS times over:
 //! every instance count equal, every span and label logit within
-//! REAL_BOUND of the CPU's, every decision the CPU's margin holds the same
+//! `real_bound` of the CPU's, every decision the CPU's margin holds the same
 //! (picking at least two choices) and the extraction decoded alike; then a
 //! release timing interleaved against the CPU path, on the device the
 //! relation crate's device_support names.
 //!
 //! GLINER2_PACKAGE names the encoder as production loads it (the DeBERTa
 //! package), GLINER2_BUNDLE its FAMILY_DEBERTA_V2 core bundle, bound to
-//! that package, and GLINER2_CHECKPOINT the checkpoint's directory; DEVICE_REPS passes of
+//! that package, and GLINER2_CHECKPOINT the checkpoint's directory: `encoder`,
+//! `encoder-bundle` and the root of a converted package. DEVICE_REPS passes of
 //! each text are timed, default 20. Run with
 //! `cargo test --release -p turbo-schema-extract --test device_real -- --ignored --nocapture`.
 
@@ -25,12 +26,6 @@ use serde_json::Value;
 use turbo_relation::encoder::DebertaEncoder;
 use turbo_schema_extract::model::{Gliner2Extractor, Scores};
 
-/// The largest logit difference from the CPU encoder, absolute up to a
-/// logit of 1 and relative above (device_support::worst_scaled): the F32
-/// device bound the encoder itself is held to (#883). The real heads'
-/// logits reach the thousands, where F32 has no absolute 1e-4.
-const REAL_BOUND: f32 = 1e-4;
-
 fn env(name: &str) -> PathBuf {
     turbo_pins::require(std::env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("set {name}")))
 }
@@ -40,7 +35,11 @@ fn env(name: &str) -> PathBuf {
 fn schema_extraction_on_the_real_checkpoint() {
     let (bundle, package, checkpoint) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"), env("GLINER2_CHECKPOINT"));
     let load = |e: DebertaEncoder| Gliner2Extractor::load_with(e, &checkpoint, "real", "1").unwrap();
-    let (cpu, on) = (load(package_cpu(&package)), load(bound(&package, &bundle)));
+    let device = bound(&package, &bundle);
+    // The real heads' logits reach the thousands, where F32 has no absolute
+    // 1e-4: real_bound is relative there.
+    let rb = real_bound(&device);
+    let (cpu, on) = (load(package_cpu(&package)), load(device));
     let path = format!("{}/tests/fixtures/real.json", env!("CARGO_MANIFEST_DIR"));
     let reference: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let cases: Vec<(String, _)> = reference["cases"]
@@ -65,13 +64,13 @@ fn schema_extraction_on_the_real_checkpoint() {
                     assert_eq!((c, i), (d, j), "case {k} task {t}: counts");
                 }
                 let d = worst_scaled(&logits(x), &logits(y), text);
-                assert!(d <= REAL_BOUND, "case {k} task {t}: logits {d}");
+                assert!(d <= rb, "case {k} task {t}: logits {d}");
                 worst_seen = worst_seen.max(d);
             }
             let (x, y) = (common::rows(&a), common::rows(&b));
             let (x, y): (Vec<&[f32]>, Vec<&[f32]>) =
                 (x.iter().map(Vec::as_slice).collect(), y.iter().map(Vec::as_slice).collect());
-            held.extend(same_decisions(&x, &y, REAL_BOUND, text));
+            held.extend(same_decisions(&x, &y, rb, text));
             // Decoded as the reference test decodes, at 0.5.
             let d = |p| turbo_schema_extract::decode(p, schema, 0.5, &turbo_schema_extract::decode::Nothing).unwrap();
             let (ea, eb) = (d(&a), d(&b));

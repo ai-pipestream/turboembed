@@ -2,7 +2,7 @@
 //! a device, against the CPU encoder of the same core bundle (#920): the
 //! texts and labels of tests/fixtures/*/real.json, DEVICE_REPS times over:
 //! every instance count and extracted relation equal, every logit within
-//! REAL_BOUND of the CPU's, and every decision the CPU's margin holds (each
+//! `real_bound` of the CPU's, and every decision the CPU's margin holds (each
 //! query's best span, each label's best pair) the same, those picking at
 //! least two choices; then a release timing interleaved against the CPU
 //! path. The device is the one device_support names.
@@ -27,13 +27,6 @@ use serde_json::Value;
 use turbo_relation::encoder::{DebertaEncoder, EncoderStates};
 use turbo_relation::gliner2::heads::sigmoid;
 use turbo_relation::{gliner2, glirel};
-
-/// The largest logit difference from the CPU encoder, absolute up to a
-/// logit of 1 and relative above (device_support::worst_scaled): the F32
-/// device bound at MODEL/EXACT (#883), and 1e-2 at FASTEST (F16).
-fn real_bound() -> f32 {
-    if options().precision == turbo_relation::encoder::Precision::Fastest { 1e-2 } else { BOUND }
-}
 
 fn row_metrics(cpu_enc: &DebertaEncoder, dev_enc: &DebertaEncoder, ids: &[u32]) -> (f32, f64) {
     let at: Vec<usize> = (0..ids.len()).collect();
@@ -154,8 +147,12 @@ fn gliner2_relations_on_the_real_checkpoint() {
         row_worst = row_worst.max(rd);
         min_cos = min_cos.min(rc);
     }
+    // The limits an NPU encoder is taken with (docs/npu.md).
+    if dev_enc.execution().is_some_and(|x| x.backend == "npu") {
+        assert!(row_worst < 0.025 && min_cos >= 0.99999, "encoder rows {row_worst:e}, cosine {min_cos:.9}");
+    }
     let (mut held, mut found) = (Vec::new(), 0);
-    let rb = real_bound();
+    let rb = real_bound(&dev_enc);
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));
@@ -257,7 +254,7 @@ fn glirel_on_the_real_checkpoint() {
         e.iter().map(|e| (e[0].as_u64().unwrap() as usize, e[1].as_u64().unwrap() as usize)).collect()
     };
     let (mut worst_seen, mut held) = (0f32, Vec::new());
-    let rb = real_bound();
+    let rb = real_bound(&dev_enc);
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));

@@ -68,6 +68,16 @@ fn open_cuda_encoder() -> Option<DebertaEncoder> {
 }
 
 #[test]
+fn the_heads_read_no_encoder_on_the_npu() {
+    for backend in ["cpu", "cuda", "levelzero", "metal", "hailo"] {
+        assert!(super::reads_from(backend).is_ok(), "{backend}");
+    }
+    let e = super::reads_from("npu").unwrap_err();
+    assert_eq!(e.code, turbo::status::UNSUPPORTED_OPTION);
+    assert!(e.message.contains("misses the accuracy limits on the npu backend"), "{}", e.message);
+}
+
+#[test]
 fn cpu_refusals_and_atomic_place_on_hold() {
     let bytes = reduced_heads_file();
     assert!(load_heads(&bytes, (Device::Cpu, Precision::Fastest), Device::Cpu).is_err());

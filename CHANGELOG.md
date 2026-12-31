@@ -292,6 +292,12 @@ commit before them must be regenerated where a line says
   Potion on the CPU and keeps the catalog, vocabularies and training
   runs in a private temporary folder (#5164).
 
+- `turbo-kserve` serves GLiNER and GLiNER2 packages with the encoder on
+  an Intel NPU (`device=npu`). `turbo-bundle npu-encoder` adds the
+  encoder's OpenVINO IR to a package, after checking the export's measured
+  error and that it holds the package's own weights. A GLiREL package is
+  refused there (#5237, docs/gliner.md).
+
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
   `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no

@@ -189,8 +189,8 @@ if [[ -n "$WORKBENCH" ]]; then
 fi
 
 for _ in $(seq 120); do
-  if grep -q "ready" "$WORK/server.log" && grep -q "open http" "$PAGE_LOG" \
-    && grep -q "ready" "$WORK/install-server.log" && grep -q "open http" "$INSTALL_PAGE_LOG"; then break; fi
+  if grep -qx "turbo-kserve: ready" "$WORK/server.log" && grep -q "open http" "$PAGE_LOG" \
+    && grep -qx "turbo-kserve: ready" "$WORK/install-server.log" && grep -q "open http" "$INSTALL_PAGE_LOG"; then break; fi
   for pid in "${PIDS[@]}"; do
     if ! kill -0 "$pid" 2>/dev/null; then
       cat "$WORK/server.log" "$WORK/demo.log" "$WORK/install-server.log" "$WORK/install-demo.log" >&2
@@ -201,7 +201,7 @@ for _ in $(seq 120); do
   sleep 0.5
 done
 for log in server install-server; do
-  if ! grep -q "ready" "$WORK/$log.log"; then
+  if ! grep -qx "turbo-kserve: ready" "$WORK/$log.log"; then
     cat "$WORK/$log.log" >&2
     echo "error: the $log was not ready in 60 s" >&2
     exit 1

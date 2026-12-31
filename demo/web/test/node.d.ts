@@ -52,7 +52,7 @@ declare module "node:child_process" {
     stderr: { on(event: "data", l: (d: Uint8Array) => void): void } | null;
     exitCode: number | null;
     signalCode: string | null;
-    once(event: "exit", l: (code: number | null) => void): void;
+    once(event: "exit" | "close", l: (code: number | null) => void): void;
     kill(signal?: "SIGTERM" | "SIGKILL"): boolean;
   }
   export function spawn(command: string, args: string[], options: { stdio: string[] }): ChildProcess;
