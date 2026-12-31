@@ -39,6 +39,8 @@ const ENGLISH: &[&str] = &[
     "at tea", "over tea", "at the end of the workday", "at the end of my shift", "at the start of the night shift",
     "during the workday", "during my shift", "on the night shift", "on the late shift", "on my break",
     "during the break", "during recess", "on the school run", "at school pickup", "at school drop-off",
+    "during my shift at the plant", "on my break for lunch", "after the break", "towards the end of my shift",
+    "this eve", "this midday", "the following day", "the previous day", "yesterday's",
 ];
 
 #[rustfmt::skip]
@@ -57,6 +59,8 @@ const SPANISH: &[&str] = &[
     "entrada la tarde", "con las primeras luces", "a las primeras luces", "a la luz del día", "a plena luz del día",
     "a la vuelta del trabajo", "a la vuelta de la oficina", "durante mi turno", "en el turno de noche",
     "en el aperitivo", "en el entretiempo", "en el medio tiempo",
+    "en el turno de la noche", "en el turno de la mañana", "al final del turno", "al final de mi turno",
+    "al principio de la jornada", "al día siguiente", "anteanoche", "antenoche",
 ];
 
 #[rustfmt::skip]
@@ -67,6 +71,7 @@ const DUTCH: &[&str] = &[
     "tijdens het eten", "onder het eten", "bij de koffie",
     "bij het krieken van de dag", "tijdens de siësta", "tijdens mijn dienst", "na mijn dienst", "in de nachtdienst",
     "tijdens de late dienst", "tijdens de rust", "in de rust",
+    "aan het einde van mijn dienst", "eergisteravond", "eergisternacht", "morgenvroeg",
 ];
 
 #[test]
@@ -129,6 +134,18 @@ fn a_noun_of_the_search_leaves_the_period() {
         ("en", "during the shift to remote work a year ago", "a year ago", "2025-01-01", Year),
         ("en", "a year ago during the break with tradition", "a year ago", "2025-01-01", Year),
         ("en", "at the crack of dawn 2 years ago", "2 years ago", "2024-01-01", Year),
+        ("en", "a year ago after the shift of power", "a year ago", "2025-01-01", Year),
+        ("en", "during the recess of parliament a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "since the break of the dam a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "at the break of the season a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "news on the shift workers strike a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a year ago on the shift key", "a year ago", "2025-01-01", Year),
+        ("en", "tips on break dancing a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "photos after the break up a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "on recess appointments a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "sales by shift a year ago", "a year ago", "2025-01-01", Year),
+        ("nl", "vakantie in de rust van de natuur een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "een jaar geleden in de rust van het bos", "een jaar geleden", "2025-01-01", Year),
         ("es", "empleo a medio tiempo hace un año", "hace un año", "2025-01-01", Year),
         ("es", "en el turno de preguntas hace un año", "hace un año", "2025-01-01", Year),
         ("es", "entrada al museo hace un año", "hace un año", "2025-01-01", Year),
