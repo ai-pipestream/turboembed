@@ -61,3 +61,8 @@ export const shareOf = (value: number, full: number): number => (full > 0 ? Math
 
 /** `v` with `digits` places after the point, and no minus sign before a zero. */
 export const fixed = (v: number, digits: number): string => (Number(v.toFixed(digits)) === 0 ? 0 : v).toFixed(digits);
+
+/** Every row key that can be pointed at, in the animated list or in the table under it. */
+export const readingKeys = (frames: readonly RankFrame[], rows: readonly { key: number }[]): number[] => [
+  ...new Set([...frames.flatMap((f) => f.rows.map((r) => r.key)), ...rows.map((r) => r.key)]),
+];

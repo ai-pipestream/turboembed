@@ -4,7 +4,7 @@
 // data (viz/rankrow.ts), and how they travel is learn/listmoves.ts.
 
 import { el } from "../dom.js";
-import type { RankFrame, RankRow } from "../viz/rankrow.js";
+import { readingKeys, type RankFrame, type RankRow } from "../viz/rankrow.js";
 import { howOf, narrated } from "./narrated.js";
 import { EASING, listMoves } from "./listmoves.js";
 import { rowWalk, type By } from "./rowwalk.js";
@@ -128,7 +128,7 @@ export function rankFigure(story: RankStory): HTMLElement {
   const rows = story.rows.map((r) => el("tr", {}, r.cells.map((text, i) => (i === 0 ? el("th", { scope: "row", text }) : el("td", { class: i >= from ? "num" : undefined, "data-head": story.columns[i], text })))));
   const table = el("table", { class: `turbo-matrix vt-table rk-table${story.rows.some((r) => r.cells.some((c) => c.length > 24)) ? " rk-cards" : ""}`, "aria-labelledby": id }, el("thead", {}, el("tr", {}, story.columns.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, rows));
   const box = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": story.caption }, table);
-  const keys = [...new Set(frames.flatMap((f) => f.rows.map((r) => r.key)))];
+  const keys = readingKeys(frames, story.rows);
   const told = narrated<number>(
     {
       frames,

@@ -33692,6 +33692,9 @@ function lead(scores) {
 }
 var shareOf = (value, full) => full > 0 ? Math.min(1, Math.max(0, value / full)) : 0;
 var fixed2 = (v, digits) => (Number(v.toFixed(digits)) === 0 ? 0 : v).toFixed(digits);
+var readingKeys = (frames, rows6) => [
+  .../* @__PURE__ */ new Set([...frames.flatMap((f) => f.rows.map((r) => r.key)), ...rows6.map((r) => r.key)])
+];
 
 // demo/web/src/viz/saliencestory.ts
 var TERMS = 10;
@@ -33832,7 +33835,7 @@ function rankFigure(story20) {
   const rows6 = story20.rows.map((r) => el("tr", {}, r.cells.map((text, i) => i === 0 ? el("th", { scope: "row", text }) : el("td", { class: i >= from2 ? "num" : void 0, "data-head": story20.columns[i], text }))));
   const table2 = el("table", { class: `turbo-matrix vt-table rk-table${story20.rows.some((r) => r.cells.some((c) => c.length > 24)) ? " rk-cards" : ""}`, "aria-labelledby": id }, el("thead", {}, el("tr", {}, story20.columns.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, rows6));
   const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": story20.caption }, table2);
-  const keys = [...new Set(frames.flatMap((f) => f.rows.map((r) => r.key)))];
+  const keys = readingKeys(frames, story20.rows);
   const told2 = narrated(
     {
       frames,
