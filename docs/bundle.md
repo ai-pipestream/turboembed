@@ -653,6 +653,13 @@ Status codes are the header's `TURBO_E_*`.
    only, whatever it says. Manifest order is the preference. None:
    `BUNDLE_NO_ARTIFACT`, with the message saying why each was skipped,
    before any artifact's file is read.
+   A model may have the same OpenVINO IR at several frames. When the
+   chosen artifact is one, the others that differ from it only in
+   `fixed_seq`, and are shorter, are loaded with it: the same `backends`,
+   `target`, graph input and output, `compute_dtype`, `fixed_batch` and
+   `host_weights`. A write then runs in the shortest frame that holds its
+   longest row. So the longest frame comes first in the manifest: it is
+   the chosen artifact, and it sets the model's `max_seq`.
    A session's `precision` never picks another artifact; it says how the
    chosen one computes. A load that names a graph input
    (`turbo_model_desc.graph_input`, or on an npu device the
@@ -690,6 +697,12 @@ backend in `turbo_backend_model.fixed_batch`; the backend runs as many
 frames as a batch needs, so `max_batch` stays `embed.max_batch`. `TURBO_TRUNCATE_MODEL` still cuts at
 `embed.max_seq` (`truncate_limit` in the server's `Capabilities`), so a row that fits the model but not the artifact fails
 with `CAPACITY` rather than being cut differently on one device.
+
+A result names the artifact that ran it: for a model with shorter
+frames, `artifact_sha256` is that of the frame the write went to, so two
+results of one session can name two artifacts. Every frame holds the
+whole encoder, so each costs its file's size on disk, that much host
+memory while the model is loaded, and its compiled graph on the device.
 
 The artifact hash reported for a multi-file artifact is the SHA-256 of
 the files' hashes, as the 64 hex digits `files` gives each, concatenated

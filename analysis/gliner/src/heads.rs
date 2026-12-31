@@ -3,9 +3,10 @@
 //! the rows it applies to. The BiLSTM is turbo::device::lstm (#859, #2610):
 //! on a GPU session it runs on that accelerator, and on the CPU through the
 //! packed CPU kernels. out_project's first layer runs once a word, not once
-//! a span (PairLayer). Spans then go through the rest of out_project and
-//! label scoring in blocks of SPANS rows. All buffers come from one
-//! workspace retained across windows and documents.
+//! a span (PairLayer), and its last once a label (LastLayer). A span is then
+//! one sum of two rows and its product with the labels, in blocks of SPANS
+//! rows. All buffers come from one workspace retained across windows and
+//! documents.
 use std::sync::{Mutex, PoisonError};
 
 use crate::{Candidate, Config};
@@ -18,12 +19,14 @@ use turbo::{
     safetensors::{Dtype, File},
 };
 
-/// Spans per out_project and scoring block.
+/// Spans per scoring block.
 pub(crate) const SPANS: usize = 128;
 
 pub(crate) use turbo::head::sigmoid;
 pub(crate) fn finite(y: &[f32], what: &str) -> Result<(), String> {
-    if y.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(format!("gliner non-finite {what}")) }
+    // Blocks without a branch inside, which the compiler can vectorize.
+    let block = |c: &[f32]| c.iter().fold(true, |ok, v| ok & v.is_finite());
+    if y.chunks(64).all(block) { Ok(()) } else { Err(format!("gliner non-finite {what}")) }
 }
 pub(crate) fn memory(bytes: usize) -> String {
     format!("gliner head allocation failed ({bytes} bytes)")
@@ -123,40 +126,95 @@ impl PairLayer {
         finite(firsts, "head activation")?;
         finite(lasts, "head activation")
     }
-    fn add(&self, spans: &[(usize, usize)], firsts: &[f32], lasts: &[f32], y: &mut Vec<f32>) -> Result<(), String> {
+    /// Each span's row in `y`, its values under `floor` raised to it.
+    fn add(
+        &self,
+        spans: &[(usize, usize)],
+        (firsts, lasts): (&[f32], &[f32]),
+        floor: f32,
+        y: &mut Vec<f32>,
+    ) -> Result<(), String> {
         let n = self.n;
-        let y = size(y, spans.len(), n);
-        for (&(i, j), row) in spans.iter().zip(y.chunks_exact_mut(n)) {
+        // Two finite rows can still add up to an infinity, which `floor` would hide.
+        let mut sound = true;
+        for (&(i, j), row) in spans.iter().zip(size(y, spans.len(), n).chunks_exact_mut(n)) {
             let (first, last) = (&firsts[i * n..(i + 1) * n], &lasts[j * n..(j + 1) * n]);
-            row.iter_mut().zip(first).zip(last).for_each(|((y, a), b)| *y = a + b);
+            for ((y, a), b) in row.iter_mut().zip(first).zip(last) {
+                let sum = a + b;
+                sound &= sum.is_finite();
+                *y = if sum > floor { sum } else { floor };
+            }
         }
-        // Two finite rows can still add up to an infinity.
-        finite(y, "head activation")
+        if sound { Ok(()) } else { Err("gliner non-finite head activation".into()) }
+    }
+}
+
+/// out_project's last layer, y = W x + b, W [n, k], for the labels to go
+/// through. A label p scores a span p . y = (p W) . x + p . b, and there are
+/// thousands of spans in a window and few labels, so no y is ever computed.
+pub(crate) struct LastLayer {
+    /// W packed by its columns: rows p to rows p W.
+    back: Matrix,
+    pub(crate) raw: Vec<f32>,
+    pub(crate) b: Vec<f32>,
+    pub(crate) n: usize,
+    pub(crate) k: usize,
+}
+impl LastLayer {
+    pub(crate) fn new(raw: Vec<f32>, b: Vec<f32>, n: usize, k: usize) -> Result<Self, String> {
+        if n == 0 || k == 0 || raw.len() != n * k || b.len() != n {
+            return Err("gliner head shape mismatch".into());
+        }
+        let mut back = Matrix::from_rows(&[], n).map_err(memory)?;
+        back.pack_cols(&raw, k, k, n).map_err(memory)?;
+        Ok(Self { back, raw, b, n, k })
     }
 }
 
 /// out_project: one layer, or an MLP.
 pub(crate) struct OutputHead {
     pub(crate) first: PairLayer,
-    pub(crate) last: Option<Dense>,
+    pub(crate) last: Option<LastLayer>,
+}
+/// What scores a span's row of `OutputHead::first` with every label.
+pub(crate) struct Scorer {
+    rows: Matrix,
+    bias: Vec<f32>,
 }
 impl OutputHead {
-    /// The rows y of `spans`, each its first and last word, from the rows
-    /// `first.run` made of the words.
+    /// The scorer of `prompts`, one row a label, for the spans of a window.
+    pub(crate) fn scorer(&self, prompts: &[f32]) -> Result<Scorer, String> {
+        // A prompt row is as wide as out_project's output; a remainder would be dropped.
+        if !prompts.len().is_multiple_of(self.last.as_ref().map_or(self.first.n, |last| last.n)) {
+            return Err("gliner head shape mismatch".into());
+        }
+        let Some(last) = &self.last else {
+            let rows = Matrix::from_rows(&[prompts], self.first.n).map_err(memory)?;
+            return Ok(Scorer { rows, bias: vec![0.0; prompts.len() / self.first.n] });
+        };
+        let labels = prompts.len() / last.n;
+        let mut rows = vec![0.0; labels * last.k];
+        last.back.apply(prompts, last.n, labels, None, &mut rows, last.k, Mode::Plain);
+        let bias = prompts.chunks_exact(last.n).map(|p| p.iter().zip(&last.b).map(|(p, b)| p * b).sum()).collect();
+        Ok(Scorer { rows: Matrix::from_rows(&[&rows], last.k).map_err(memory)?, bias })
+    }
+    /// The scores of `spans`, each its first and last word, with every label
+    /// of `scorer`, from the rows `first.run` made of the words.
     pub(crate) fn run(
         &self,
         spans: &[(usize, usize)],
-        (firsts, lasts): (&[f32], &[f32]),
+        words: (&[f32], &[f32]),
+        scorer: &Scorer,
         mid: &mut Vec<f32>,
-        y: &mut Vec<f32>,
-        workers: &mut MatrixWorkers,
+        logits: &mut Vec<f32>,
     ) -> Result<(), String> {
-        let Some(last) = &self.last else {
-            return self.first.add(spans, firsts, lasts, y);
-        };
-        self.first.add(spans, firsts, lasts, mid)?;
-        mid.iter_mut().for_each(|v| *v = v.max(0.0));
-        last.run(mid, spans.len(), y, workers)
+        // An MLP has a ReLU between its layers, one layer has none.
+        let floor = if self.last.is_some() { 0.0 } else { f32::NEG_INFINITY };
+        self.first.add(spans, words, floor, mid)?;
+        let labels = scorer.bias.len();
+        let logits = size(logits, spans.len(), labels);
+        scorer.rows.apply(mid, self.first.n, spans.len(), Some(&scorer.bias), logits, labels, Mode::Plain);
+        finite(logits, "span score")
     }
 }
 
@@ -183,6 +241,28 @@ impl PromptHead {
             }
         }
     }
+}
+
+/// Every span of `pairs` with every label of w.prompts, in blocks of SPANS,
+/// from the words' rows in w.firsts and w.lasts.
+pub(crate) fn span_scores(
+    span: &OutputHead,
+    pairs: &[(usize, usize)],
+    labels: usize,
+    w: &mut Work,
+) -> Result<Vec<Candidate>, String> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(pairs.len() * labels).map_err(|_| memory(pairs.len() * labels * size_of::<Candidate>()))?;
+    let scorer = span.scorer(&w.prompts)?;
+    for block in pairs.chunks(SPANS) {
+        span.run(block, (&w.firsts, &w.lasts), &scorer, &mut w.mid, &mut w.logits)?;
+        for (&(i, j), row) in block.iter().zip(w.logits.chunks_exact(labels)) {
+            for (label, &logit) in row.iter().enumerate() {
+                out.push(Candidate { start: i, end: j + 1, label, logit, score: sigmoid(logit) });
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) enum SpanHead {
@@ -253,6 +333,10 @@ impl Heads {
             let ((w, shape), (b, _)) = (tensor(&format!("{s}.weight"))?, tensor(&format!("{s}.bias"))?);
             Dense::new(&w, b, shape[0], shape[1])
         };
+        let last = |s: &str| -> Result<LastLayer, String> {
+            let ((w, shape), (b, _)) = (tensor(&format!("{s}.weight"))?, tensor(&format!("{s}.bias"))?);
+            LastLayer::new(w, b, shape[0], shape[1])
+        };
         let mlp = |s: &str| -> Result<Mlp, String> {
             Ok(Mlp { first: linear(&format!("{s}.0"))?, last: linear(&format!("{s}.3"))? })
         };
@@ -286,7 +370,7 @@ impl Heads {
                 start: Box::new(mlp("span_rep_layer.span_rep_layer.project_start")?),
                 end: Box::new(mlp("span_rep_layer.span_rep_layer.project_end")?),
                 span: if c.out_project_mlp {
-                    OutputHead { first: pair(&format!("{out}.0"))?, last: Some(linear(&format!("{out}.3"))?) }
+                    OutputHead { first: pair(&format!("{out}.0"))?, last: Some(last(&format!("{out}.3"))?) }
                 } else {
                     OutputHead { first: pair(out)?, last: None }
                 },
@@ -386,7 +470,6 @@ impl Heads {
         }
         self.projection.run(&w.x, labels + n, &mut w.projected, &mut w.workers)?;
         self.prompt.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts, &mut w.workers)?;
-        let scorer = Matrix::from_rows(&[&w.prompts], d).map_err(memory)?;
         let projected = std::mem::take(&mut w.projected);
         let result = self.words(&projected[labels * d..], n, w);
         w.projected = projected;
@@ -402,22 +485,8 @@ impl Heads {
         // out_project reads relu([start, end]).
         w.starts.iter_mut().chain(w.ends.iter_mut()).for_each(|v| *v = v.max(0.0));
         let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n.min(i + max_width)).map(move |j| (i, j))).collect();
-        let mut out = Vec::new();
-        out.try_reserve_exact(pairs.len() * labels)
-            .map_err(|_| memory(pairs.len() * labels * size_of::<Candidate>()))?;
         span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
-        for block in pairs.chunks(SPANS) {
-            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
-            let logits = size(&mut w.logits, block.len(), labels);
-            scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
-            finite(logits, "span score")?;
-            for (&(i, j), row) in block.iter().zip(logits.chunks_exact(labels)) {
-                for (label, &logit) in row.iter().enumerate() {
-                    out.push(Candidate { start: i, end: j + 1, label, logit, score: sigmoid(logit) });
-                }
-            }
-        }
-        Ok(out)
+        span_scores(span, &pairs, labels, w)
     }
     pub(crate) fn score_token(
         &self,
@@ -499,7 +568,7 @@ mod lstm_tests;
 
 #[cfg(test)]
 impl Work {
-    pub(crate) fn allocations(&self) -> [(usize, usize); 11] {
+    pub(crate) fn allocations(&self) -> [(usize, usize); 10] {
         [
             &self.x,
             &self.projected,
@@ -510,7 +579,6 @@ impl Work {
             &self.ends,
             &self.firsts,
             &self.lasts,
-            &self.spans,
             &self.logits,
         ]
         .map(|v| (v.as_ptr() as usize, v.capacity()))

@@ -89,6 +89,6 @@ class RelativeShiftTest(unittest.TestCase):
                 with self.subTest(model=model, seq=seq):
                     self.assertEqual(encoder({"model": model, "fixed_seq": seq}), (seq, hidden, heads, layers))
                     self.assertEqual(hidden, 64 * heads)
-        for model, seq in (("urchade/gliner_small-v2.1", 128), ("urchade/gliner_large-v2.1", 256)):
+        for model, seq in (("urchade/gliner_small-v2.1", 96), ("urchade/gliner_large-v2.1", 256)):
             with self.subTest(model=model, seq=seq), self.assertRaisesRegex(ValueError, f"{model} at {seq}"):
                 encoder({"model": model, "fixed_seq": seq})
