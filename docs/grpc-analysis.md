@@ -1356,7 +1356,7 @@ ways:
 - `pipestream_document`: binary `ai.pipestream.document.v1.Document`
   protobuf bytes from gRParse or a compatible parser, decoded directly on
   the server into `turbo:structure`, `turbo:tables`, `turbo:layout-boxes`,
-  `turbo:key-value-pairs`, and `turbo:boilerplate`.
+  `turbo:source-items`, `turbo:key-value-pairs`, and `turbo:boilerplate`.
 
 A block names its `kind` (`StructureBlockKind`), its `start` and `end`
 in the request's `offsets` unit (UTF-8 bytes, UTF-16 units as Java
@@ -1479,6 +1479,15 @@ under annotator `turbo:pipestream-seed`:
   the item (a word hyphenated across a line or page break joined in `text`
   and kept as read in `orig`), the `charspan` is taken as counting in
   `text`, and one that reaches past the end of `text` is refused.
+- `turbo:source-items`: one item per source item with text, in
+  non-overlapping text order: its span, the `self_ref` the document gave
+  it, the `container_ref` of the enclosing item when the reference names a
+  finer child (a table cell with content of its own, a key or a value), its
+  label (`title`, `section_header`, `table`) and whether it is furniture. A
+  `SourceItemAnnotation` in the typed result, in the result's view and
+  offsets, so the items a chunk covers are the ones whose spans overlap the
+  chunk's. A reference can recur: each cell of a table without cell
+  references has the table's.
 - `turbo:key-value-pairs`: key/value spans extracted from key-value and
   form graphs, form fields, and paired field headings and values.
 - `turbo:boilerplate`: header, footer, navigation, and template flags

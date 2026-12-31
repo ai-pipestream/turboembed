@@ -4,7 +4,7 @@ use std::any::TypeId;
 
 use turbo_analysis::{Document, Ix, Key, KeyId, Layer};
 use turbo_analysis_layers::{
-    ChunkTableHeaders, Chunks, DocumentEntities, EntitySalience, LayoutBoxes, PageBoundingBox,
+    ChunkTableHeaders, Chunks, DocumentEntities, EntitySalience, LayoutBoxes, PageBoundingBox, SourceItems,
 };
 use turbo_chunker::ChunkCitations;
 
@@ -13,7 +13,7 @@ use super::{ProjectionCx, build_layer};
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
     ChunkCitationAnnotation, ChunkTableHeaderAnnotation, EntitySalienceAnnotation, LayoutBoxAnnotation,
-    PageBoundingBoxProto, TypedAnnotation, TypedLayer,
+    PageBoundingBoxProto, SourceItemAnnotation, TypedAnnotation, TypedLayer,
 };
 
 fn to_proto_boxes(boxes: &[PageBoundingBox]) -> Vec<PageBoundingBoxProto> {
@@ -125,6 +125,26 @@ pub(crate) fn project_context_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Op
                         y0: layer.y0[i],
                         x1: layer.x1[i],
                         y1: layer.y1[i],
+                    })),
+                })
+                .collect()
+        }));
+    }
+    if key.ty == TypeId::of::<SourceItems>() {
+        return Some(build_layer::<SourceItems>(cx, key, |cx, layer, model| {
+            let model = model.map(ToOwned::to_owned);
+            layer
+                .iter()
+                .enumerate()
+                .map(|(i, item)| TypedAnnotation {
+                    spans: cx.project_spans(&layer.spans, Ix::new(i as u32)),
+                    probability: None,
+                    model_ref: model.clone(),
+                    value: Some(Value::SourceItem(SourceItemAnnotation {
+                        self_ref: item.self_ref.to_owned(),
+                        container_ref: item.container_ref.map(ToOwned::to_owned),
+                        label: item.label.to_owned(),
+                        furniture: item.furniture,
                     })),
                 })
                 .collect()

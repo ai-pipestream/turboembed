@@ -36,6 +36,7 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
         Value::EntitySalience(salience) => shared::salience(ctx, i, salience)?,
         Value::ChunkTableHeader(header) => shared::table_header(ctx, i, header)?,
         Value::LayoutBox(lb) => shared::layout_box(ctx, i, lb)?,
+        Value::SourceItem(item) => shared::source_item(ctx, i, item)?,
         Value::ChunkCitation(cc) => shared::chunk_citation(ctx, i, cc)?,
         Value::KeyValuePair(pair) => shared::key_value(ctx, i, pair)?,
         Value::Token(t) => {

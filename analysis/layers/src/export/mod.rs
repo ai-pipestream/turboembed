@@ -65,6 +65,7 @@ mod quality;
 mod relations;
 mod rhetoric;
 mod sentiment;
+mod source_items;
 mod sparse;
 mod structure;
 mod tables;
@@ -114,6 +115,7 @@ pub fn register_codecs(codecs: &mut Codecs) {
         .register::<Boundaries>()
         .register::<Structure>()
         .register::<LayoutBoxes>()
+        .register::<crate::SourceItems>()
         .register::<crate::Tables>()
         .register::<crate::KeyValuePairs>()
         .register::<crate::ChunkTableHeaders>()

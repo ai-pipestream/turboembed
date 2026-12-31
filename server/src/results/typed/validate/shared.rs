@@ -5,7 +5,7 @@ use super::*;
 use crate::proto::result::{
     ChunkCitationAnnotation, ChunkTableHeaderAnnotation, DocumentEntityAnnotation, EntitySalienceAnnotation,
     EventAnnotation, KeyValuePairAnnotation, LayoutBoxAnnotation, NBestAnnotation, PageBoundingBoxProto,
-    SparseTermsAnnotation,
+    SourceItemAnnotation, SparseTermsAnnotation,
 };
 
 pub(super) fn bound(ctx: &LayerCtx<'_>, layer: &str) -> Result<usize, Failure> {
@@ -106,6 +106,19 @@ pub(super) fn layout_box(ctx: &LayerCtx<'_>, i: usize, b: &LayoutBoxAnnotation) 
     }
     if ![b.x0, b.y0, b.x1, b.y1].into_iter().all(f32::is_finite) || b.x0 > b.x1 || b.y0 > b.y1 {
         return Err(bad(format!("{}[{i}] layout_box has non-finite or inverted bounds", ctx.lid)));
+    }
+    Ok(())
+}
+
+pub(super) fn source_item(ctx: &LayerCtx<'_>, i: usize, item: &SourceItemAnnotation) -> Result<(), Failure> {
+    if item.self_ref.is_empty() {
+        return Err(bad(format!("{}[{i}] source_item has no self_ref", ctx.lid)));
+    }
+    if item.label.is_empty() {
+        return Err(bad(format!("{}[{i}] source_item has no label", ctx.lid)));
+    }
+    if item.container_ref.as_deref() == Some("") {
+        return Err(bad(format!("{}[{i}] source_item has an empty container_ref; leave it unset", ctx.lid)));
     }
     Ok(())
 }

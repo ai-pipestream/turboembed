@@ -1,7 +1,7 @@
 //! Binary protobuf ingestion for `ai.pipestream.document.v1.Document` into
 //! [`turbo_analysis::Document`] and typed `turbo-analysis-layers`
-//! ([`Structure`], [`Tables`], [`LayoutBoxes`], [`KeyValuePairs`], and
-//! [`Boilerplate<Structure>`]), with bidirectional [`ViewId::SOURCE`] item
+//! ([`Structure`], [`Tables`], [`LayoutBoxes`], [`SourceItems`],
+//! [`KeyValuePairs`], and [`Boilerplate<Structure>`]), with bidirectional [`ViewId::SOURCE`] item
 //! provenance location backed by [`OffsetTable`].
 
 mod cell_page;
@@ -26,7 +26,7 @@ mod wire;
 use std::fmt;
 
 use turbo_analysis::{Document, Error, Key, Layer, OffsetTable, Provenance, Span, ViewId, ViewTextDigest};
-use turbo_analysis_layers::{Boilerplate, KeyValuePairs, LayoutBoxes, Structure, Tables};
+use turbo_analysis_layers::{Boilerplate, KeyValuePairs, LayoutBoxes, SourceItem, SourceItems, Structure, Tables};
 
 pub use locate::{CellCoord, LocatedItem, MediaTimeRange, SeededItem};
 pub use types::{
@@ -239,7 +239,7 @@ impl PipestreamSeed {
         locate::items_for_ref(&self.items, self_ref)
     }
 
-    /// Moves all five seeded layers onto a fresh [`Document`] over `self.text`
+    /// Moves the seeded layers and [`SourceItems`] of `self.items` onto a fresh [`Document`] over `self.text`
     /// under [`SEED_ANNOTATOR`] provenance, returning `(doc, locator)`.
     pub fn into_document(self) -> Result<(Document, PipestreamLocator), PipestreamError> {
         let mut doc = Document::new(self.text.as_str());
@@ -250,6 +250,8 @@ impl PipestreamSeed {
             .map_err(|e| add_err(Tables::ID, e))?;
         doc.add(&Key::<LayoutBoxes>::DEFAULT, self.layout_boxes, Provenance::by(SEED_ANNOTATOR))
             .map_err(|e| add_err(LayoutBoxes::ID, e))?;
+        doc.add(&Key::<SourceItems>::DEFAULT, source_items(&self.items), Provenance::by(SEED_ANNOTATOR))
+            .map_err(|e| add_err(SourceItems::ID, e))?;
         doc.add(&Key::<KeyValuePairs>::DEFAULT, self.key_value_pairs, Provenance::by(SEED_ANNOTATOR))
             .map_err(|e| add_err(KeyValuePairs::ID, e))?;
         doc.add(&Key::<Boilerplate<Structure>>::DEFAULT, self.boilerplate, Provenance::by(SEED_ANNOTATOR))
@@ -269,6 +271,22 @@ impl PipestreamSeed {
     }
 }
 
+/// `items` as the `turbo:source-items` layer: each item that holds text, under
+/// the reference, container, label and furniture flag the source gave it.
+fn source_items(items: &[SeededItem]) -> SourceItems {
+    let mut out = SourceItems::new(ViewId::SOURCE);
+    for item in items.iter().filter(|item| !item.span.is_empty()) {
+        out.push(SourceItem {
+            span: item.span,
+            self_ref: &item.self_ref,
+            container_ref: item.container_ref.as_deref(),
+            label: item.label,
+            furniture: item.furniture,
+        });
+    }
+    out
+}
+
 /// Decodes raw `ai.pipestream.document.v1.Document` protobuf wire bytes without
 /// running layout conversion.
 pub fn decode_document(bytes: &[u8]) -> Result<RawDocument, PipestreamError> {
@@ -283,7 +301,7 @@ pub fn ingest(bytes: &[u8]) -> Result<PipestreamSeed, PipestreamError> {
 }
 
 /// Decodes, validates, and seeds a [`Document`] with [`Structure`], [`Tables`],
-/// [`LayoutBoxes`], [`KeyValuePairs`], and [`Boilerplate<Structure>`], returning
+/// [`LayoutBoxes`], [`SourceItems`], [`KeyValuePairs`], and [`Boilerplate<Structure>`], returning
 /// the seeded document alongside its [`PipestreamLocator`].
 pub fn seed_document(bytes: &[u8]) -> Result<(Document, PipestreamLocator), PipestreamError> {
     ingest(bytes)?.into_document()

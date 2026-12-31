@@ -274,6 +274,11 @@ commit before them must be regenerated where a line says
   the chunker cuts a sentence longer than the chunk budget at clause
   boundaries, then between tokens, instead of returning it as one
   `over_budget` chunk. No profile runs it (#5241).
+- `turbo:source-items`: the seed of a `pipestream_document` writes one
+  entry per source item with text (its span, `self_ref`, `container_ref`,
+  label and furniture flag). The layer is in the `DocumentGraph` and in the
+  typed result as `SourceItemAnnotation` (typed annotation 105), so a
+  client finds the items a chunk covers by span overlap (#5239).
 
 - Open `index.html` in the unzipped manual to read the lessons and
   replay recorded answers offline. Build the same folder with
