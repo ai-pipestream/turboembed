@@ -252,4 +252,15 @@ fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
             assert_eq!(made, Err("gliner non-finite head activation".to_string()), "{first} + {last}, MLP {mlp}");
         }
     }
+    // A label's product can overflow where every span row is finite: in p W
+    // (1e10 x 1e30), or only once it meets the span (2e35 x 2e4).
+    for (weight, prompt, word) in [(1e30, 1e10, 1.0), (1e15, 1e20, 1e4)] {
+        let head = OutputHead {
+            first: PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap(),
+            last: Some(LastLayer::new(vec![weight; 2], vec![0.0; 2], 2, 1).unwrap()),
+        };
+        let scorer = head.scorer(&[prompt; 2]).unwrap();
+        let made = head.run(&[(0, 0)], (&[word], &[word]), &scorer, &mut mid, &mut y);
+        assert_eq!(made, Err("gliner non-finite span score".to_string()), "weights {weight}, prompt {prompt}");
+    }
 }
