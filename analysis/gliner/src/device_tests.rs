@@ -8,6 +8,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use turbo_analysis::{Annotator, Document, Error, Key, ModelRef, Span, Spans, View};
+use turbo_analysis_embed::encoder::test_frames::with_frames;
 use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_scratch::Scratch;
 
@@ -394,6 +395,50 @@ fn the_warm_pass_runs_the_encoder_once_a_session_and_never_after() {
     // one the heads' errors would flatten to INTERNAL, would fail it.
     for sessions in [1, 2] {
         failing(sessions, sessions as usize, turbo::status::DEVICE_UNAVAILABLE).warm().unwrap();
+    }
+}
+
+/// An encoder compiled at several lengths runs at each of them, on every
+/// session, so that no call is the first at its length.
+#[test]
+fn the_warm_pass_runs_every_length_on_every_session() {
+    let model = model(1, 2);
+    let ran = with_frames(&[16, 64, 128], || model.warm().unwrap());
+    assert_eq!(ran.len(), 6, "{ran:?}");
+    assert!(ran.chunks(3).all(|session| session[0] <= 16 && session[1..] == [64, 128]), "{ran:?}");
+}
+
+/// What a call hands back beside a failure is whole runs, those before the
+/// one that failed: the runner takes the next one for the failed run. So a
+/// window the heads fail on takes its run's earlier windows with it, and
+/// one that does not fit is refused at its own run, not before the first.
+#[test]
+fn a_failed_call_gives_the_whole_runs_before_the_failure() {
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    for backend in ["cpu", "npu"] {
+        let mut model = model(2, 1);
+        let crate::Backend::Table(table, _) = &mut model.encoder else { panic!("a core bundle") };
+        table.execution.backend = backend.into();
+        let score = |packed: &[PackedInput]| {
+            let (packed, mut scored) = (packed.iter().collect::<Vec<_>>(), Vec::new());
+            let ran = model.score_runs(&packed, &schema, None, &mut Default::default(), &mut scored);
+            (scored, ran.err().map(|failure| failure.detail))
+        };
+        let good: Vec<_> = (1..=5).map(|n| model.pack(&vec!["Ann"; n], &schema).unwrap()).collect();
+        let (all, None) = score(&good) else { panic!("five good windows") };
+        assert_eq!(all.len(), 5);
+        for at in 0..5 {
+            let whole = &all[..at / 2 * 2];
+            let mut packed = good.clone();
+            packed[at].words.clear();
+            assert_eq!(score(&packed), (whole.to_vec(), Some("max_tokens limit: 1..=384".into())), "{backend}: {at}");
+            // Beside an encode the heads are on a thread this count is not on.
+            if backend == "cpu" {
+                crate::HEADS_LEFT.set(at);
+                assert_eq!(score(&good), (whole.to_vec(), Some("an injected heads failure".into())), "window {at}");
+                crate::HEADS_LEFT.set(usize::MAX);
+            }
+        }
     }
 }
 

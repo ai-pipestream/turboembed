@@ -440,9 +440,9 @@ impl Model {
     }
 
     /// Whether the heads may read one run while the encoder computes the
-    /// next. With LoRA adapters every window is encoded and read by itself.
+    /// next. Never with LoRA adapters, which only the CPU encoder takes.
     fn overlaps(&self) -> bool {
-        self.lora.is_none() && overlap::apart(self.execution().map(|e| e.backend.as_str()), self.heads_device())
+        overlap::apart(self.execution().map(|e| e.backend.as_str()), self.heads_device())
     }
 
     /// Windows worth handing to one [`score_batch_for`](Self::score_batch_for).
@@ -460,7 +460,12 @@ impl Model {
         work: &mut heads::Work,
     ) -> Result<Vec<Candidate>, String> {
         #[cfg(test)]
-        HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
+        {
+            HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
+            if HEADS_LEFT.replace(HEADS_LEFT.get().saturating_sub(1)) == 0 {
+                return Err("an injected heads failure".into());
+            }
+        }
         let (np, nw) = (p.prompts.len(), p.words.len());
         let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
         let width = self.encoder.config().hidden;
@@ -509,6 +514,9 @@ thread_local! {
     /// Test only: the threshold this thread's last core-bundle heads call
     /// was given.
     pub(crate) static HEADS_THRESHOLD: std::cell::Cell<Option<Option<f32>>> = const { std::cell::Cell::new(None) };
+    /// Test only: how many windows the heads read on this thread before
+    /// they fail.
+    pub(crate) static HEADS_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
 /// Stable logit-priority decoding. Nested mode allows containment but rejects

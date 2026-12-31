@@ -29,6 +29,8 @@ turbo-normalize = { path = "../normalize" }
 [features]
 default = []
 turboquant = ["turbo-vector-index/turboquant"]
+# The lengths a test gives an encoder (src/encoder/test_frames.rs).
+_test-frames = []
 
 [dev-dependencies]
 turbo-scratch = { path = "../scratch" }
