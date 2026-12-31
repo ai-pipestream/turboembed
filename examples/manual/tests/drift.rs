@@ -14,6 +14,10 @@ use turbo_scratch::Scratch;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/drift.rs"]
 mod drift;
+mod page;
+use page::{Page, changed};
+
+const LESSON: Page = Page(include_str!("../../../manual/retrieval/vocabulary-and-drift.md"));
 
 #[test]
 fn an_incomplete_vocabulary_cannot_supply_the_baseline() {
@@ -70,5 +74,68 @@ async fn reports_compare_each_upload_to_the_same_baseline_and_leave_the_readers_
     assert_eq!(left, [reader]);
     assert!(search.list_indexes(ListIndexesRequest {}).await.unwrap().into_inner().indexes.is_empty());
     assert!(search.list_collections(ListCollectionsRequest {}).await.unwrap().into_inner().collections.is_empty());
+    server.stop().await;
+}
+
+/// The exercises of the lesson. A report counts words and asks no model, so the small test model gives them all.
+#[tokio::test]
+async fn the_exercises_give_what_the_lesson_says() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/tiny-bert-bundle");
+    let model = ModelConfig::parse(&format!("bundle={path},device=cpu,sessions=1")).unwrap();
+    let store = Scratch::at(std::env::temp_dir().join(drift::names().0));
+    std::fs::create_dir(&store).unwrap();
+    let serve = Serve { admin: true, vocabulary: Some(store.to_path_buf()), ..Serve::default() };
+    let server =
+        Server::start("127.0.0.1:0".parse().unwrap(), vec![model], DEFAULT_MAX_MESSAGE_BYTES, serve).await.unwrap();
+    server.load().await.unwrap();
+    let at = format!("http://{}", server.local_addr());
+    let block = LESSON.block("drift", 0);
+    // The reading, the terms and the text of each report.
+    let ask = |block: &[(&str, &str)], changes: &[(&str, &str)]| {
+        let settings = changed(&at, block, changes);
+        async move {
+            let got = drift::run(&settings).await.unwrap();
+            let reports = got.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_digit()));
+            let rows: Vec<Vec<String>> =
+                reports.map(|l| l.split("  ").skip(1).map(str::to_owned).collect::<Vec<_>>()).collect();
+            (got.lines().next().unwrap().split(", ").count(), rows)
+        }
+    };
+    let reads = |rows: &[Vec<String>], text: &str| rows.iter().find(|r| r[2] == text).expect(text).clone();
+
+    let (words, first) = ask(&block, &[]).await;
+    assert_eq!(words, 11, "{}", LESSON.says("That makes 11."));
+    for (line, text, reading) in [
+        ("*The red kite had a long tail.* All seven are on the list: 0.0%.", "the red kite had a long tail", "0.0%"),
+        (
+            "*The train left the station at noon.* Five of seven aren't: 71.4%.",
+            "the train left the station at noon",
+            "71.4%",
+        ),
+        (
+            "*The red kite flew over the train.* Down to one in seven, 14.3%.",
+            "the red kite flew over the train",
+            "14.3%",
+        ),
+        ("*a kite fell on the train* gets 50.0% partly for *fell* and *on*.", "a kite fell on the train", "50.0%"),
+    ] {
+        assert_eq!(reads(&first, text)[0], reading, "{}", LESSON.says(line));
+    }
+    assert_eq!(reads(&first, "a kite fell on the train")[1], "fell, on, train");
+
+    // The club takes up trains: one line more in the first box.
+    LESSON.says("```text the train left the station ```");
+    let (_, then) = ask(&block, &[("seed", "the train left the station")]).await;
+    let said = LESSON.says("It's 33.3% now. *Train* is on the list, *fell* and *on* still aren't.");
+    assert_eq!(reads(&then, "a kite fell on the train")[..2], ["33.3%", "fell, on"], "{said}");
+    let said = LESSON.says("The last document goes from 14.3% to 0.0%. The river stays outside.");
+    assert_eq!(reads(&then, "the red kite flew over the train")[0], "0.0%", "{said}");
+    assert!(reads(&then, "the train crossed the river")[1].contains("river"), "{said}");
+
+    LESSON.says("Put *train train kite* in the second box, alone, with the two lines you began with in the first.");
+    let seeds: Vec<_> = block.iter().copied().filter(|(key, _)| *key == "seed").collect();
+    let (_, twice) = ask(&seeds, &[("text", "train train kite")]).await;
+    let said = LESSON.says("so the reading is 66.7%. The pile gets *train* only once.");
+    assert_eq!(twice, [["66.7%", "train", "train train kite"]], "{said}");
     server.stop().await;
 }
