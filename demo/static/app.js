@@ -9165,8 +9165,8 @@ function gather(mentions) {
     const first3 = mentions[members2[0]];
     const counts3 = /* @__PURE__ */ new Map();
     for (const i of members2) counts3.set(mentions[i].text, (counts3.get(mentions[i].text) ?? 0) + 1);
-    const common = [...counts3].sort((a2, b) => b[1] - a2[1])[0][0];
-    return { name: first3.canonical || common, kind: first3.kind, mentions: members2 };
+    const common2 = [...counts3].sort((a2, b) => b[1] - a2[1])[0][0];
+    return { name: first3.canonical || common2, kind: first3.kind, mentions: members2 };
   });
   return { entities: entities2, of: of2 };
 }
@@ -15812,9 +15812,9 @@ var oneLine = (text) => text.replace(/\s+/gu, " ").trim();
 function start(text, most2 = 72) {
   const all2 = [...oneLine(text)];
   if (all2.length <= most2) return all2.join("");
-  const cut5 = all2.slice(0, most2 - 1).join("");
-  const at8 = cut5.lastIndexOf(" ");
-  return `${at8 > most2 / 2 ? cut5.slice(0, at8) : cut5}\u2026`;
+  const cut6 = all2.slice(0, most2 - 1).join("");
+  const at8 = cut6.lastIndexOf(" ");
+  return `${at8 > most2 / 2 ? cut6.slice(0, at8) : cut6}\u2026`;
 }
 function readsAt(doc2, s2, i) {
   const place6 = (n3) => `place ${grouped(n3)}`;
@@ -16303,18 +16303,18 @@ function layersOf(page2) {
     for (const ch of line2) {
       const size2 = ch === "	" ? TAB - col % TAB : columnsOf(ch);
       if (col + size2 > most2 && ch.trim()) {
-        let cut5 = cells8.length;
-        while (cut5 > from2 && cells8[cut5 - 1].ch.trim()) cut5 -= 1;
-        if (cut5 === from2) cut5 = cells8.length;
+        let cut6 = cells8.length;
+        while (cut6 > from2 && cells8[cut6 - 1].ch.trim()) cut6 -= 1;
+        if (cut6 === from2) cut6 = cells8.length;
         row3 += 1;
         tops.push(tops[row3] + LINE);
         col = 0;
-        for (const moved2 of cells8.slice(cut5)) {
+        for (const moved2 of cells8.slice(cut6)) {
           moved2.row = row3;
           moved2.col = col;
           col += moved2.wide;
         }
-        from2 = cut5;
+        from2 = cut6;
       }
       cells8.push({ ch: ch === "	" ? " " : ch, byte: byte2, row: row3, col, wide: size2, block: -1 });
       col += size2;
@@ -18953,8 +18953,8 @@ function tally(words4, at8, often3 = false) {
 }
 function example(doc2, groups4) {
   for (const group2 of groups4) {
-    const cut5 = group2.words.map((i) => doc2.words[i]).filter((w) => w.folded !== w.stem);
-    if (cut5.length) return cut5.reduce((a2, b) => lost(b.folded, b.stem) > lost(a2.folded, a2.stem) ? b : a2);
+    const cut6 = group2.words.map((i) => doc2.words[i]).filter((w) => w.folded !== w.stem);
+    if (cut6.length) return cut6.reduce((a2, b) => lost(b.folded, b.stem) > lost(a2.folded, a2.stem) ? b : a2);
   }
   return null;
 }
@@ -19098,14 +19098,14 @@ function wordMoves() {
     fall(word, delay2, ms2, seed, room) {
       for (const add2 of word.querySelectorAll(".st-add")) animate(add2, [{ transform: "translateY(-0.9em)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: ms2 * 0.35, delay: delay2 + ms2 * 0.3, easing: "ease-out" });
       let k = 0;
-      for (const cut5 of word.querySelectorAll(".st-cut")) {
-        const copy2 = pass(word, el("span", { class: "st-falling" }, [...cut5.textContent ?? ""].map((letter2) => el("span", { text: letter2 }))));
+      for (const cut6 of word.querySelectorAll(".st-cut")) {
+        const copy2 = pass(word, el("span", { class: "st-falling" }, [...cut6.textContent ?? ""].map((letter2) => el("span", { text: letter2 }))));
         copy2.style.left = copy2.style.top = "0";
-        const from2 = firstBox(cut5);
+        const from2 = firstBox(cut6);
         const at8 = firstBox(copy2);
         copy2.style.left = `${from2.left - at8.left}px`;
         copy2.style.top = `${from2.top - at8.top}px`;
-        animate(cut5, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: ms2, delay: delay2 });
+        animate(cut6, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: ms2, delay: delay2 });
         for (const letter2 of copy2.children) {
           const swing = (seed * 7 + k * 5) % 9 - 4;
           const down2 = Math.min(64 + (seed * 5 + k * 11) % 30, room);
@@ -22023,11 +22023,11 @@ function strip2(text, labels2) {
     if (!parts4 || !max) return;
     const end2 = L.gap[n3 - 1] ?? 0;
     const x = tokensToX(L, max);
-    const cut5 = x > end2;
-    const len = Math.min(x, end2) - (cut5 ? 7 : 0);
+    const cut6 = x > end2;
+    const len = Math.min(x, end2) - (cut6 ? 7 : 0);
     parts4.barRect.setAttribute("x", "0");
     parts4.barRect.setAttribute("width", n2(Math.max(len, 2)));
-    parts4.barHead.setAttribute("d", cut5 ? `M${n2(len - 1)} ${BAR_Y - 3}L${n2(end2)} ${BAR_Y + BAR_H / 2}L${n2(len - 1)} ${BAR_Y + BAR_H + 3}` : "");
+    parts4.barHead.setAttribute("d", cut6 ? `M${n2(len - 1)} ${BAR_Y - 3}L${n2(end2)} ${BAR_Y + BAR_H / 2}L${n2(len - 1)} ${BAR_Y + BAR_H + 3}` : "");
     parts4.barLabel.textContent = `budget ${max} tokens`;
     const tx = Math.min(tokensToX(L, target), end2);
     parts4.tick.setAttribute("x1", n2(tx));
@@ -24606,10 +24606,10 @@ function story7(doc2, lanes) {
   const [only, all2] = [rows6.length === 1 ? rows6[0] : null, count2(doc2.words.length, "word")];
   const listing = "listed in the order of the text";
   const left = stops3 ? `${all2}, of which ${count2(stops3, "is a stopword", "are stopwords")}. ${only ? "One is left." : `The other ${rows6.length} are ${listing}.`}` : only ? `${all2}, and it is no stopword.` : `${all2}, and none of them is a stopword. They are ${listing}.`;
-  const cut5 = !only ? `It looks at one word at a time and makes ${count2(stems2.length, "stem")} of the ${rows6.length} words.` : only.stem === only.written ? `It finds none on ${quoted2(only.written)}.` : `Here it makes ${quoted2(only.stem)} of ${quoted2(only.written)}.`;
+  const cut6 = !only ? `It looks at one word at a time and makes ${count2(stems2.length, "stem")} of the ${rows6.length} words.` : only.stem === only.written ? `It finds none on ${quoted2(only.written)}.` : `Here it makes ${quoted2(only.stem)} of ${quoted2(only.written)}.`;
   const frames = [
     { stage: "words", focus: null, says: say2`${left}` },
-    { stage: "stems", focus: null, says: say2`The stemmer cuts endings off. ${cut5}` },
+    { stage: "stems", focus: null, says: say2`The stemmer cuts endings off. ${cut6}` },
     { stage: "tags", focus: null, says: two ? say2`The model reads whole sentences. In one place ${quoted2(two[0].written)} is ${a(partOf2(two[0].tag))}, in another ${a(partOf2(two[1].tag))}.` : say2`The model reads whole sentences and says which part of speech each word is.` },
     { stage: "lemmas", focus: null, says: say2`It also gives each word its lemma, the form that a dictionary lists it under: ${only ? quoted2(only.lemma) : count2(lemmas2.length, "lemma")}.` }
   ];
@@ -27187,9 +27187,9 @@ function drawSample(found3) {
     if (piece2.sentence !== null) text.append(spot2(el("span", { class: "ms-no", "data-in": "sentence", text: String(piece2.sentence) }), null));
     let inner = [piece2.text];
     if (piece2.starts.length) {
-      const cut5 = (piece2.text + " ").indexOf(" ");
+      const cut6 = (piece2.text + " ").indexOf(" ");
       const kinds3 = [...new Set(piece2.starts.map((k) => found3.marks[k].kind))].join(" and ");
-      inner = [el("span", { class: "ms-first" }, piece2.text.slice(0, cut5), el("span", { class: "ms-kind", text: kinds3 })), piece2.text.slice(cut5)];
+      inner = [el("span", { class: "ms-first" }, piece2.text.slice(0, cut6), el("span", { class: "ms-kind", text: kinds3 })), piece2.text.slice(cut6)];
     }
     for (const k of [...piece2.marks].reverse()) inner = [spot2(el("span", { class: "ms-spot", "data-in": found3.marks[k].kind }, inner), k)];
     text.append(...inner);
@@ -31381,10 +31381,10 @@ function bothSaid(pairs3) {
 }
 function pairStory(doc2) {
   const n3 = doc2.pairs.length;
-  const twins = doc2.pairs.find((p) => p.equalAt !== 0 && p.a.texts[0].normalize("NFC") === p.b.texts[0].normalize("NFC"));
+  const twins2 = doc2.pairs.find((p) => p.equalAt !== 0 && p.a.texts[0].normalize("NFC") === p.b.texts[0].normalize("NFC"));
   const typed2 = equalIn(doc2, 0).length;
   const sizes2 = (p) => p.a.bytes[0] === p.b.bytes[0] ? `its ${p.a.bytes[0]} bytes are not the same on both sides` : `it is ${p.a.bytes[0]} bytes on the left and ${p.b.bytes[0]} on the right`;
-  const look = twins ? ` "${aside(twins.a.texts[0])}" looks the same twice, but ${sizes2(twins)}.` : "";
+  const look = twins2 ? ` "${aside(twins2.a.texts[0])}" looks the same twice, but ${sizes2(twins2)}.` : "";
   const first3 = n3 === 1 ? typed2 ? "This is the pair as you sent it. Both sides have the same bytes." : "This is the pair as you sent it. The two sides have different bytes." : `These are the ${n3} pairs as you sent them. ${typed2 ? `${typed2} of them ${typed2 === 1 ? "has" : "have"}` : "No pair has"} the same bytes on both sides.`;
   const frames = [{ view: 0, says: [`${first3}${look}`] }];
   for (let k = 1; k < doc2.names.length; k++) {
@@ -33025,8 +33025,8 @@ function begins(text, dot7, room = 26) {
   const lines2 = text.slice(dot7.start, dot7.end).split("\n").map((l) => l.trim()).filter(Boolean);
   const line2 = lines2.find((l) => !l.startsWith("#")) ?? lines2[0] ?? "";
   if (line2.length <= room) return line2;
-  const cut5 = line2.slice(0, room + 1);
-  return `${cut5.slice(0, Math.max(1, cut5.lastIndexOf(" ")))}\u2026`;
+  const cut6 = line2.slice(0, room + 1);
+  return `${cut6.slice(0, Math.max(1, cut6.lastIndexOf(" ")))}\u2026`;
 }
 function heading(doc2, s2) {
   const dot7 = doc2.sections.dots[s2];
@@ -33804,8 +33804,8 @@ async function second(text, want, doc2, ctx) {
   const names5 = /* @__PURE__ */ new Map();
   let numbers = [];
   if (want.guesses.length) {
-    const cut5 = typedOf(await analyzed(sparseRequest(want.guesses.join(" "), [...WORDS2, "turbo:subwords"]), ctx));
-    numbers = numbersOf(want.guesses, piecesOf3(cut5));
+    const cut6 = typedOf(await analyzed(sparseRequest(want.guesses.join(" "), [...WORDS2, "turbo:subwords"]), ctx));
+    numbers = numbersOf(want.guesses, piecesOf3(cut6));
     numbers.forEach((id, i) => id !== null && names5.set(id, want.guesses[i]));
   }
   const weights = /* @__PURE__ */ new Map();
@@ -34260,7 +34260,82 @@ var answers2 = recipe({
 init_esm();
 init_dom();
 init_turbo_training_pb();
+init_turbo_analysis_pb();
+init_turbo_typed_annotations_pb();
+
+// demo/web/src/viz/distillstory.ts
+var f38 = (v) => fixed2(v, 3);
+var bag = (pieces5) => [...pieces5].sort();
+var twins = (doc2) => doc2.pieces.flatMap((p, i) => i > 0 && bag(p).join("\n") === bag(doc2.pieces[0]).join("\n") && doc2.texts[i] !== doc2.texts[0] ? [i] : []);
+function common(doc2, i) {
+  const left = [...doc2.pieces[0]];
+  return bag(doc2.pieces[i]).map((p) => {
+    const at8 = left.indexOf(p);
+    if (at8 >= 0) left.splice(at8, 1);
+    return at8 >= 0;
+  });
+}
+function distillStory(doc2) {
+  const name2 = (i) => quoted2(doc2.texts[i + 1]);
+  const rows6 = (scores, hue2) => orderOf(scores).map((i) => ({ key: i + 1, place: String(placesOf2(scores)[i]), words: [{ text: doc2.texts[i + 1] }], note: "", bar: [{ share: shareOf(scores[i], 1), hue: hue2 }], score: f38(scores[i]), told: twins(doc2).includes(i + 1) }));
+  const [first3] = orderOf(doc2.teacher);
+  const same8 = twins(doc2);
+  const moved2 = doc2.table.map((v, i) => ({ i, by: v - doc2.teacher[i] })).filter(({ i }) => !same8.includes(i + 1)).sort((a2, b) => Math.abs(b.by) - Math.abs(a2.by))[0];
+  const twin = same8.length ? ` ${listed2(same8.map((i) => quoted2(doc2.texts[i])))} ${same8.length === 1 ? "has" : "have"} the same pieces as the first line, so the average is the same and the cosine is ${f38(doc2.table[same8[0] - 1])}. Who did what is gone.` : " No other line has the same pieces as the first.";
+  const change = moved2 ? ` ${name2(moved2.i)} ${moved2.by >= 0 ? "comes closer" : "moves away"}, from ${f38(doc2.teacher[moved2.i])} to ${f38(doc2.table[moved2.i])}.` : "";
+  return [
+    { says: say2`The teacher reads the pieces of a line in their order, and each piece can look at the others. For ${quoted2(doc2.texts[0])} it puts ${name2(first3)} closest, with ${f38(doc2.teacher[first3])}.`, rows: rows6(doc2.teacher, 0) },
+    { says: say2`The table looks up one vector for each piece and averages them. That's a bag: it has no first and no last.${twin}${change}`, rows: rows6(doc2.table, 1) }
+  ];
+}
+var distillReads = (doc2, i) => i === 0 ? say2`${quoted2(doc2.texts[0])} is the line the others are compared with.` : say2`${quoted2(doc2.texts[i])}: ${f38(doc2.teacher[i - 1])} for the teacher and ${f38(doc2.table[i - 1])} for the table. ${common(doc2, i).filter(Boolean).length} of its ${doc2.pieces[i].length} pieces are in the first line.`;
+var distillRows = (doc2) => doc2.teacher.map((v, i) => ({ key: i + 1, cells: [doc2.texts[i + 1], f38(v), f38(doc2.table[i])] }));
+
+// demo/web/src/learn/bagview.ts
+init_dom();
+function bagView(doc2) {
+  const title = el("p", { class: "bg-title" });
+  const rows6 = doc2.pieces.map((pieces5, i) => {
+    const shared2 = common(doc2, i);
+    const sorted3 = bag(pieces5);
+    const chips3 = pieces5.map((text) => ({ text, chip: el("span", { class: "bg-chip", text }) }));
+    const left = [...chips3];
+    const inBag = sorted3.map((text, k) => {
+      const [c] = left.splice(left.findIndex((x) => x.text === text), 1);
+      c.chip.classList.toggle("bg-shared", shared2[k]);
+      return c.chip;
+    });
+    return { row: el("p", { class: "bg-row" }), inOrder: chips3.map((c) => c.chip), inBag };
+  });
+  const root = el("div", { class: "bg-view" }, title, rows6.map((r) => r.row));
+  return {
+    root,
+    show(frame2, ms2) {
+      const chips3 = rows6.flatMap((r) => r.inOrder);
+      const was = new Map(chips3.map((c) => [c, c.getBoundingClientRect()]));
+      title.textContent = frame2 === 0 ? "In a row, for the teacher" : "In a bag, for the table";
+      root.classList.toggle("bg-bags", frame2 > 0);
+      for (const r of rows6) r.row.replaceChildren(...frame2 === 0 ? r.inOrder : r.inBag);
+      if (ms2 <= 0) return;
+      for (const c of chips3) {
+        const [from2, to2] = [was.get(c), c.getBoundingClientRect()];
+        if (from2.width && (from2.left !== to2.left || from2.top !== to2.top)) c.animate([{ translate: `${from2.left - to2.left}px ${from2.top - to2.top}px` }, { translate: "0 0" }], { duration: ms2, easing: "ease-in-out" });
+      }
+    },
+    light(key4) {
+      rows6.forEach((r, i) => r.row.classList.toggle("lit", key4 === i));
+    }
+  };
+}
+
+// demo/web/src/learn/runs/distill.ts
 var ready = /* @__PURE__ */ new WeakMap();
+var WIDTHS = ["16", "64", "256"];
+function widthOf2(s2) {
+  const dims2 = s2.one("dims") ?? WIDTHS[0];
+  if (!WIDTHS.includes(dims2)) throw new Error("Choose 16, 64 or 256 numbers per vector.");
+  return Number(dims2);
+}
 var nameOf5 = () => freshName().replace(/^lesson-/, "table-");
 function stage(p) {
   const count8 = `${p.completedItems} of ${p.totalItems}`;
@@ -34273,8 +34348,11 @@ function stage(p) {
       return ["Embedding", count8 + " rows"];
     case 4 /* REDUCED */:
       return ["Reduced", `${p.completedItems} dimensions, ${(p.explainedVariance * 100).toFixed(1)}% of variance`];
-    case 5 /* MEASURED */:
-      return ["Measured", "Compared on the quality texts"];
+    case 5 /* MEASURED */: {
+      const q2 = p.quality;
+      const share5 = (v) => `${(100 * v).toFixed(1)}%`;
+      return ["Measured", q2 ? `Nearest text is of the same group: teacher ${share5(q2.baseTop1)}, table ${share5(q2.staticTop1)}` : "Compared on the quality texts"];
+    }
     case 6 /* SEALED */:
       return ["Sealed", "Bundle verified"];
     case 7 /* LOADED */:
@@ -34315,6 +34393,17 @@ function timeline(panel) {
     if (rows6[i].classList.contains("lit")) readIn(line2, notes2[i], idle);
   };
 }
+async function cut5(ctx, model5, texts3) {
+  const text = texts3.join("\n");
+  const doc2 = typedOf(await analyzed(create(AnalyzePipelineRequestSchema, { docId: "lesson", text, model: model5, steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:subwords"], typedResult: { offsets: 1 /* UTF16 */ } }), ctx));
+  const starts = texts3.map((_, i) => texts3.slice(0, i).reduce((n3, line2) => n3 + line2.length + 1, 0));
+  const lines2 = texts3.map(() => []);
+  for (const a2 of annotationsOf(doc2, "turbo:subwords")) {
+    const { start: start4, end: end2 } = spanOf(a2);
+    lines2[starts.filter((at8) => at8 <= start4).length - 1].push(text.slice(start4, end2).toLowerCase());
+  }
+  return lines2;
+}
 async function compare3(ctx, modelName2, texts3) {
   const encoder = new TextEncoder();
   const reply = await ctx.clients.inference.modelInfer({
@@ -34328,7 +34417,7 @@ async function compare3(ctx, modelName2, texts3) {
   }, { signal: ctx.signal });
   const vectors = vectorsOf(reply, texts3.length);
   requireDirections(vectors);
-  return { width: vectors[0].length, scores: vectors.slice(1).map((v) => cosine(vectors[0], v).toFixed(3)) };
+  return { width: vectors[0].length, scores: vectors.slice(1).map((v) => cosine(vectors[0], v)) };
 }
 function owns(model5, name2, teacher) {
   return !!teacher.manifestSha256 && model5.name === name2 && model5.teacher?.manifestSha256 === teacher.manifestSha256;
@@ -34351,11 +34440,11 @@ var distill = recipe({
     if (info.reason) return info.reason;
     return info.teachers.some((t) => t.name === s2.one("teacher")) ? "" : "Load the MiniLM teacher as minilm. See Setting up.";
   },
-  picks: (s2) => [{ kind: "lines", key: "text", label: "Three sentences", values: s2.all("text") }],
+  picks: (s2) => [{ kind: "choice", key: "dims", label: "Numbers per vector", options: WIDTHS.map((w) => ({ value: w, label: w })) }, { kind: "lines", key: "text", label: "Compare the first line with the others", values: s2.all("text") }],
   request(s2, ctx) {
     const texts3 = s2.all("text");
-    if (texts3.length !== 3 || texts3.some((t) => !t.trim() || [...t].length > 48)) throw new Error("Give three lines of up to 48 characters.");
-    return create(TrainStaticModelRequestSchema, { name: ctx.resourceName ?? nameOf5(), teacher: s2.one("teacher"), pcaDims: 16, sessions: 1 });
+    if (texts3.length < 2 || texts3.length > 5 || texts3.some((t) => !t.trim() || [...t].length > 48)) throw new Error("Give two to five lines of up to 48 characters.");
+    return create(TrainStaticModelRequestSchema, { name: ctx.resourceName ?? nameOf5(), teacher: s2.one("teacher"), pcaDims: widthOf2(s2), sessions: 1 });
   },
   async watch(box6, request, s2, ctx) {
     const { signal, clients: { training: training2 } } = ctx;
@@ -34367,6 +34456,7 @@ var distill = recipe({
     const report = timeline(panel);
     const texts3 = s2.all("text");
     const base2 = await compare3(ctx, teacher, texts3);
+    const pieces5 = await cut5(ctx, teacher, texts3);
     signal.throwIfAborted();
     let trained;
     try {
@@ -34381,9 +34471,20 @@ var distill = recipe({
       if (!models15.some((m) => m.name === name2 && m.manifestSha256 === trained?.manifestSha256 && m.served && m.verified)) throw new Error("The model is not listed as served and verified.");
       const table2 = await compare3(ctx, name2, texts3);
       if (table2.width !== request.pcaDims) throw new Error("Unexpected vector width.");
-      const head2 = el("thead", {}, el("tr", {}, ["Lines", `Teacher (${base2.width})`, `Static (${table2.width})`].map((text) => el("th", { scope: "col", text }))));
-      const rows6 = table2.scores.map((text, i) => el("tr", {}, el("th", { scope: "row", text: `1 and ${i + 2}` }), el("td", { text: base2.scores[i] }), el("td", { text })));
-      panel.append(el("table", { class: "train-scores" }, el("caption", { text: "Cosines" }), head2, el("tbody", {}, rows6)));
+      const doc2 = { texts: texts3, pieces: pieces5, teacher: base2.scores, table: table2.scores, widths: [base2.width, table2.width] };
+      const bytes4 = trained.files.find((f) => f.path.endsWith(".safetensors") && f.path.startsWith("weights/"))?.size;
+      panel.append(el("p", { class: "turbo-note", text: `The table has ${trained.vocabSize.toLocaleString("en")} rows of ${trained.dims} numbers${bytes4 === void 0 ? "" : `, ${bytes4.toLocaleString("en")} bytes`}.` }), rankFigure({
+        frames: distillStory(doc2),
+        heads: ["#", "line", "cosine"],
+        label: `How near each line is to ${texts3[0]}`,
+        plays: "The ranking of the teacher, then the ranking of the table",
+        idle: "Point at a line to read both of its cosines.",
+        reads: (key4) => distillReads(doc2, key4),
+        above: bagView(doc2),
+        caption: `The cosine of each line to the first, ${texts3[0]}`,
+        columns: ["line", `teacher, ${base2.width} numbers`, `table, ${table2.width} numbers`],
+        rows: distillRows(doc2)
+      }));
     } finally {
       if (!trained) ctx.unconfirmed?.(`Training ended without a receipt. Check Models for ${name2}.`);
       else {
@@ -34923,12 +35024,12 @@ function followed3(doc2) {
   return { pair: by.indexOf(Math.max(...by)), twins: false };
 }
 function windowStory(doc2) {
-  const { pair: pair2, twins } = followed3(doc2);
+  const { pair: pair2, twins: twins2 } = followed3(doc2);
   const p = doc2.pairs[pair2];
   const far = doc2.pairs.reduce((low, x) => x.apart < low.apart ? x : low);
   const closer = doc2.pairs.filter((x) => x.together > x.apart).length;
-  const one3 = twins ? say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have the same words, so the model does the same work twice and gives the same vector twice. Their cosine is ${f43(p.apart)}.` : say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have a cosine of ${f43(p.apart)}.`;
-  const four = twins ? say2`${both(p)} still have the same words, but not the same neighbours or the same place in the window. Their cosine is ${f43(p.together)} now.` : say2`${both(p)} went from ${f43(p.apart)} to ${f43(p.together)}. No other pair changed more.`;
+  const one3 = twins2 ? say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have the same words, so the model does the same work twice and gives the same vector twice. Their cosine is ${f43(p.apart)}.` : say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have a cosine of ${f43(p.apart)}.`;
+  const four = twins2 ? say2`${both(p)} still have the same words, but not the same neighbours or the same place in the window. Their cosine is ${f43(p.together)} now.` : say2`${both(p)} went from ${f43(p.apart)} to ${f43(p.together)}. No other pair changed more.`;
   const five = say2`The window rubs off on everybody. ${closer === doc2.pairs.length ? "Every pair is" : `${closer} of the ${count2(doc2.pairs.length, "pair")} are`} closer than apart: chunks ${far.a + 1} and ${far.b + 1} go from ${f43(far.apart)} to ${f43(far.together)}. Compare a score only with others made the same way.`;
   return [
     { says: one3, stage: "apart", pair: pair2 },
@@ -35499,10 +35600,10 @@ function quantView(doc2, dims2, reads8) {
     const end2 = d.side === "above" ? high : low;
     const way = end2 < x ? 1 : -1;
     back.setAttribute("d", past ? `M${n(x)} ${LINE3 - 26}H${n(end2 + way * 3)}m${way * 5} -4l${way * -5} 4l${way * 5} 4` : "");
-    const cut5 = Math.min(width - 2, Math.max(2, m.zero ?? (d.value > 0 ? 2 : width - 2)));
+    const cut6 = Math.min(width - 2, Math.max(2, m.zero ?? (d.value > 0 ? 2 : width - 2)));
     const half2 = [
-      { x: 2, w: cut5 - 2 },
-      { x: cut5, w: width - 2 - cut5 }
+      { x: 2, w: cut6 - 2 },
+      { x: cut6, w: width - 2 - cut6 }
     ];
     sides.forEach((e, k) => {
       set3(e, { x: half2[k].x, width: Math.max(0, half2[k].w), y: PIN + 6, height: LINE3 - PIN - 6 });
@@ -37158,7 +37259,7 @@ var ROOM = 12;
 var MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 var SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 var ruler = null;
-function widthOf2(text, px, family) {
+function widthOf3(text, px, family) {
   ruler ??= document.createElement("canvas").getContext("2d");
   if (!ruler) return text.length * px * 0.62;
   ruler.font = `${px}px ${family}`;
@@ -37361,11 +37462,11 @@ function timeline3(run6, reduced) {
     const over = [];
     const taken = [];
     for (const lab of labels2) {
-      const sw = lab.side ? widthOf2(lab.side, 11, SANS) + (lab.text ? 5 : 0) : 0;
-      const lw = sw + (lab.text ? widthOf2(lab.text, 11, MONO) : 0);
+      const sw = lab.side ? widthOf3(lab.side, 11, SANS) + (lab.text ? 5 : 0) : 0;
+      const lw = sw + (lab.text ? widthOf3(lab.text, 11, MONO) : 0);
       if (!lw) continue;
       const r0 = 9.5;
-      const nameEnd = L.narrow ? L.nameX + widthOf2(lab.name, 12, MONO) + 10 : L.x0;
+      const nameEnd = L.narrow ? L.nameX + widthOf3(lab.name, 12, MONO) + 10 : L.x0;
       const clear = (left, top2, bottom, beside) => left >= L.x0 + 10 && left + lw <= L.w - 4 && walls.every((w) => w < left - 4 || w > left + lw + 4) && marks2.every((m) => {
         if (beside && m.r === lab.r) return true;
         const my = L.laneY(m.r);
@@ -37404,18 +37505,18 @@ function timeline3(run6, reduced) {
       if (dx <= L.x1 + 0.5) {
         out2.splice(under, 0, s("line", { class: "tl-deadline", x1: n(dx), x2: n(dx), y1: L.top - 6, y2: L.lanesEnd + 4 }));
         const text = `deadline ${ms(run6.sent.deadline)}`;
-        const tw2 = widthOf2(text, 11, SANS);
+        const tw2 = widthOf3(text, 11, SANS);
         const leftSide = dx + 5 + tw2 > L.w - 4;
         out2.push(s("text", { class: "tl-deadline-label", x: n(leftSide ? dx - 5 : dx + 5), y: L.lanesEnd + 14, "text-anchor": leftSide ? "end" : "start" }, text));
       }
     }
     const chip = (cx2, text, cls, note6 = "") => {
-      const tw2 = widthOf2(text, 11, SANS) + 14;
+      const tw2 = widthOf3(text, 11, SANS) + 14;
       const left = Math.min(Math.max(2, cx2 - tw2 / 2), L.w - tw2 - 2);
       out2.push(s("rect", { class: `tl-chip ${cls}`, x: n(left), y: 5, width: n(tw2), height: 19, rx: 9.5 }));
       out2.push(s("text", { class: `tl-chip-text ${cls}`, x: n(left + tw2 / 2), y: 18.5, "text-anchor": "middle" }, text));
       if (note6) {
-        const nw = widthOf2(note6, 11, SANS);
+        const nw = widthOf3(note6, 11, SANS);
         const toRight = left + tw2 + 6 + nw <= L.w - 2;
         out2.push(s("text", { class: "tl-end-label", x: n(toRight ? left + tw2 + 6 : left - 6), y: 18.5, "text-anchor": toRight ? "start" : "end" }, note6));
       }
@@ -37438,7 +37539,7 @@ function timeline3(run6, reduced) {
       out2.push(s("text", { class: "tl-tick", x: n(tx), y: L.axisY + 18, "text-anchor": "middle" }, ms(tick2).replace(" ms", "")));
     }
     const title = "arrived in this browser, ms after the call was sent";
-    const tw = widthOf2(title, 11.5, SANS);
+    const tw = widthOf3(title, 11.5, SANS);
     const cx = Math.min(Math.max((L.x0 + L.x1) / 2, tw / 2 + 4), L.w - tw / 2 - 4);
     out2.push(s("text", { class: "tl-title", x: n(cx), y: L.axisY + 36, "text-anchor": "middle" }, title));
     svg.replaceChildren(...out2, ...over);
@@ -38294,7 +38395,7 @@ function tokenRows(doc2, f, label) {
   let lit = null;
   let marked4 = [];
   let cutting = null;
-  let cut5 = null;
+  let cut6 = null;
   let tell = () => {
   };
   let relaid = () => {
@@ -38531,8 +38632,8 @@ function tokenRows(doc2, f, label) {
     paintRings();
   };
   const finishCut = () => {
-    cut5?.stop();
-    cut5 = null;
+    cut6?.stop();
+    cut6 = null;
     cutting = null;
     paintRows();
   };
@@ -38549,7 +38650,7 @@ function tokenRows(doc2, f, label) {
       cutting = { row: row3, at: 0 };
       setCount(k, 0);
       paintRows();
-      cut5 = move(
+      cut6 = move(
         ms2,
         (t) => {
           if (!cutting) return;
@@ -39560,7 +39661,7 @@ var figures23 = 0;
 function ledger(doc2, mentions) {
   const id = `vl-${++figures23}`;
   const bytes4 = enc7.encode(doc2.text);
-  const cut5 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
+  const cut6 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
   const numberEls = [];
   const text = el("div", { class: "vl-text" });
@@ -39579,7 +39680,7 @@ function ledger(doc2, mentions) {
       const m = mentions[k];
       if (m.end <= a2 || m.start >= b) continue;
       const [s2, e] = [Math.max(a2, m.start), Math.min(b, m.end)];
-      if (s2 > at8) p.append(cut5(at8, s2));
+      if (s2 > at8) p.append(cut6(at8, s2));
       const piece2 = el("span", { class: `vl-m vl-k-${m.kind}`, "data-m": String(k) });
       let inner2 = s2;
       if (m.kind !== "number") {
@@ -39587,19 +39688,19 @@ function ledger(doc2, mentions) {
           if (r.value.case !== "number" || r.end <= s2 || r.start >= e) continue;
           const [ns2, ne] = [Math.max(s2, r.start), Math.min(e, r.end)];
           if (ns2 < inner2) continue;
-          if (ns2 > inner2) piece2.append(cut5(inner2, ns2));
-          const num2 = el("span", { class: "vl-num" }, cut5(ns2, ne));
+          if (ns2 > inner2) piece2.append(cut6(inner2, ns2));
+          const num2 = el("span", { class: "vl-num" }, cut6(ns2, ne));
           numberEls.push({ el: num2, mention: k, order: numberEls.length });
           piece2.append(num2);
           inner2 = ne;
         }
       }
-      if (e > inner2) piece2.append(cut5(inner2, e));
+      if (e > inner2) piece2.append(cut6(inner2, e));
       pieces5.set(k, [...pieces5.get(k) ?? [], piece2]);
       p.append(piece2);
       at8 = e;
     }
-    if (b > at8) p.append(cut5(at8, b));
+    if (b > at8) p.append(cut6(at8, b));
     if (!p.childNodes.length) p.append("\u200B");
     text.append(p);
   }
@@ -40143,7 +40244,7 @@ function setFace(m, face) {
 function viewText(doc2, changes) {
   const [up, low] = [enc9.encode(doc2.source), enc9.encode(doc2.text)];
   const byAt = new Map(changes.map((c) => [c.at, c]));
-  const cut5 = pieces3(
+  const cut6 = pieces3(
     doc2.marks,
     doc2.words.map((w) => w.lower)
   );
@@ -40163,7 +40264,7 @@ function viewText(doc2, changes) {
     const body2 = el("div", { class: "vt-text", tabindex: "0", role: "group" });
     let word = null;
     let wordAt = null;
-    for (const p of cut5) {
+    for (const p of cut6) {
       let node;
       if (p.mark !== null) {
         const c = byAt.get(p.mark);
