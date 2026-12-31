@@ -6,11 +6,10 @@ time: 15 min
 
 # Find, score and mask PII
 
-Two numbers differ by one digit. Why does the server report just one?
-
-Use made-up data. **Run** sends the original text to the
-[workbench](../start/first-call.md#start-a-local-workbench), even
-when you ask for a mask. You don't need a model.
+A letter has two numbers that look like card numbers. They differ by one
+digit, and the server reports only one of them. Which one, and why? Click
+**Run**. You need a
+[workbench](../start/first-call.md#start-a-local-workbench) and no model.
 
 ```turbo run checks
 text: The card is 4111 1111 1111 1111. The booking number is 4111 1111 1111 1112.
@@ -23,7 +22,8 @@ the very last digit. It takes the first hand to 0 and the second one a
 step too far.
 
 The first number passes the check. That doesn't tell you whether
-anyone has such a card. This one is a test number.
+anyone has such a card. This one is a test number. If you try numbers of
+your own, make them up: **Run** sends the text to the server.
 
 Before a letter goes into a log, a search index or a prompt, you might
 want to cover a card number, a phone number or a name. Such details can
@@ -171,10 +171,9 @@ scores 1.61, which is low, but it belongs to somebody all the same.
 ## Mask it
 
 To **mask** a text is to cover the PII the server found and leave the
-rest. If the server reports that it cannot return the result,
-**Run** stays off here. On older servers you may only find out when
-you click it. You can still find and score the pieces above. On your own workbench, `--pii-output-allow rewritten-text`
-allows the server to return the rewritten text.
+rest. The server has to get your original text to do it, so mask before
+you pass a text on, not after. If **Run** is off here, restart your server
+with `--pii-output-allow rewritten-text`.
 
 Here is the same letter once more:
 
