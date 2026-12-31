@@ -702,8 +702,8 @@ function unescapeBytesDefaultValue(str2) {
                 return false;
               }
               const chunk = new Uint8Array(4);
-              const view = new DataView(chunk.buffer);
-              view.setInt32(0, n3, true);
+              const view2 = new DataView(chunk.buffer);
+              view2.setInt32(0, n3, true);
               b.push(chunk[0], chunk[1], chunk[2], chunk[3]);
               break;
             }
@@ -715,9 +715,9 @@ function unescapeBytesDefaultValue(str2) {
               }
               const tc = protoInt64.uEnc(s2 + t);
               const chunk = new Uint8Array(8);
-              const view = new DataView(chunk.buffer);
-              view.setInt32(0, tc.lo, true);
-              view.setInt32(4, tc.hi, true);
+              const view2 = new DataView(chunk.buffer);
+              view2.setInt32(0, tc.lo, true);
+              view2.setInt32(4, tc.hi, true);
               b.push(chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]);
               break;
             }
@@ -915,9 +915,9 @@ var init_binary_encoding = __esm({
        */
       view() {
         const bytes4 = this.buffer;
-        const view = this.viewCache;
-        if (view.byteLength === bytes4.byteLength)
-          return view;
+        const view2 = this.viewCache;
+        if (view2.byteLength === bytes4.byteLength)
+          return view2;
         const newView = new DataView(bytes4.buffer);
         this.viewCache = newView;
         return newView;
@@ -1119,9 +1119,9 @@ var init_binary_encoding = __esm({
       sfixed64(value) {
         const tc = protoInt64.enc(value);
         this.ensureCapacity(8);
-        const view = this.view();
-        view.setInt32(this.pos, tc.lo, true);
-        view.setInt32(this.pos + 4, tc.hi, true);
+        const view2 = this.view();
+        view2.setInt32(this.pos, tc.lo, true);
+        view2.setInt32(this.pos + 4, tc.hi, true);
         this.pos += 8;
         return this;
       }
@@ -1131,9 +1131,9 @@ var init_binary_encoding = __esm({
       fixed64(value) {
         const tc = protoInt64.uEnc(value);
         this.ensureCapacity(8);
-        const view = this.view();
-        view.setInt32(this.pos, tc.lo, true);
-        view.setInt32(this.pos + 4, tc.hi, true);
+        const view2 = this.view();
+        view2.setInt32(this.pos, tc.lo, true);
+        view2.setInt32(this.pos + 4, tc.hi, true);
         this.pos += 8;
         return this;
       }
@@ -9368,8 +9368,8 @@ function legend(segs, filter2) {
   return [...out2.values()];
 }
 function unmarked(segs, filter2) {
-  const shown5 = segs.flatMap((s2) => kept2(s2.annotations, filter2));
-  if (shown5.some((a2) => a2.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
+  const shown6 = segs.flatMap((s2) => kept2(s2.annotations, filter2));
+  if (shown6.some((a2) => a2.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
   if (filter2.size) return "Nothing is marked: the layers picked above have nothing on this page.";
   return "Nothing is marked: pick a layer above to mark it in the text.";
 }
@@ -9721,7 +9721,7 @@ async function run() {
   let source2 = "";
   const layers = /* @__PURE__ */ new Map();
   const t0 = performance.now();
-  let shown5 = false;
+  let shown6 = false;
   let failure3 = "";
   settle = null;
   say(note6, "Analyzing\u2026", "busy");
@@ -9785,8 +9785,8 @@ async function run() {
         );
         if (b.graph.length) graph2 = b.graph;
         layersBox.replaceChildren(layerRows(layers));
-        if (!shown5) settle = reveal(layersBox.closest(".results"));
-        shown5 = true;
+        if (!shown6) settle = reveal(layersBox.closest(".results"));
+        shown6 = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
         failure3 ||= f.failure?.message || f.stepId;
@@ -9914,11 +9914,11 @@ var allFormats = [];
 var formatsLoaded = false;
 function formatOptions() {
   if (!formatsLoaded) return;
-  const shown5 = analyzeFormats(allFormats, doc()?.layers ?? null);
+  const shown6 = analyzeFormats(allFormats, doc()?.layers ?? null);
   options(
     select("analyze-format"),
-    shown5.map((x) => x.formatId),
-    shown5.map((x) => `${x.displayName} (${x.mediaType})`),
+    shown6.map((x) => x.formatId),
+    shown6.map((x) => `${x.displayName} (${x.mediaType})`),
     allFormats.length ? "no format fits this document's layers" : "the server lists no format"
   );
 }
@@ -10140,8 +10140,8 @@ function enumName(e, n3) {
 }
 function list2(f, v, depth) {
   if (f.listKind === "message") {
-    const shown5 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
-    return `[${v.length}]${shown5.length ? ` ${shown5.join(" ")}${v.length > shown5.length ? " \u2026" : ""}` : ""}`;
+    const shown6 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
+    return `[${v.length}]${shown6.length ? ` ${shown6.join(" ")}${v.length > shown6.length ? " \u2026" : ""}` : ""}`;
   }
   const one3 = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
   return `[${v.slice(0, LISTED).map(one3).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
@@ -11260,8 +11260,8 @@ function refresh2() {
 }
 function place2(dedicated) {
   const dest = $(dedicated ? "relationships-slot" : "analyze-entities-slot");
-  const view = $("entity-views");
-  if (view.parentElement !== dest) dest.append(view);
+  const view2 = $("entity-views");
+  if (view2.parentElement !== dest) dest.append(view2);
   refresh2();
 }
 function init8() {
@@ -11645,19 +11645,19 @@ function catalogTable(entries, w) {
   });
   const none = el("p", { class: "muted", text: "No entry matches.", hidden: "" });
   function apply2() {
-    let shown5 = 0;
+    let shown6 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
       rows6[i].hidden = !on;
-      if (on) shown5++;
+      if (on) shown6++;
     });
     for (const [k, chip] of chips3) {
       chip.classList.toggle("on", k === filterKind);
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
-    count8.textContent = shown5 === entries.length ? `${entries.length} entries` : `${shown5} of ${entries.length} entries`;
-    list7.hidden = shown5 === 0;
-    none.hidden = shown5 !== 0;
+    count8.textContent = shown6 === entries.length ? `${entries.length} entries` : `${shown6} of ${entries.length} entries`;
+    list7.hidden = shown6 === 0;
+    none.hidden = shown6 !== 0;
   }
   box6.addEventListener("input", () => {
     filterText = box6.value;
@@ -15643,8 +15643,8 @@ function stepInLane(s2, r, key4) {
   const i = key4 === "first" ? 0 : key4 === "last" ? n3 - 1 : Math.min(n3 - 1, Math.max(0, r.i + (key4 === "next" ? 1 : -1)));
   return { lane: r.lane, i };
 }
-function stepLane(s2, r, dir, b, shown5 = s2.lanes.length) {
-  for (let k = r.lane + dir; k >= 0 && k < shown5; k += dir) {
+function stepLane(s2, r, dir, b, shown6 = s2.lanes.length) {
+  for (let k = r.lane + dir; k >= 0 && k < shown6; k += dir) {
     const lane2 = s2.lanes[k];
     if (!lane2.items.length) continue;
     const at8 = innermost(lane2, b) ?? lane2.items.filter((it) => it.start >= b).sort((x, y) => x.start - y.start)[0] ?? lane2.items[lane2.items.length - 1];
@@ -17124,13 +17124,13 @@ function spanToParent(edits2, s2) {
 function spanToChild(edits2, s2) {
   return ordered2(toChild(edits2, s2.start, "start"), toChild(edits2, s2.end, "end"));
 }
-function find(views2, view) {
-  const v = views2.find((x) => x.view === view);
-  if (!v) throw new Error(`the answer has no view ${view}`);
+function find(views2, view2) {
+  const v = views2.find((x) => x.view === view2);
+  if (!v) throw new Error(`the answer has no view ${view2}`);
   return v;
 }
-function line(views2, view) {
-  const out2 = [find(views2, view)];
+function line(views2, view2) {
+  const out2 = [find(views2, view2)];
   while (out2[out2.length - 1].parent !== void 0) {
     if (out2.length > views2.length) throw new Error("the views of the answer do not form a tree");
     out2.push(find(views2, out2[out2.length - 1].parent));
@@ -17166,7 +17166,7 @@ function marks(views2, upper3, lower) {
     if (last4 && (same8 || m.upper.start < last4.upper.end || m.lower.start < last4.lower.end)) {
       last4.upper = { start: Math.min(last4.upper.start, m.upper.start), end: Math.max(last4.upper.end, m.upper.end) };
       last4.lower = { start: Math.min(last4.lower.start, m.lower.start), end: Math.max(last4.lower.end, m.lower.end) };
-      for (const view of m.by) if (!last4.by.includes(view)) last4.by.push(view);
+      for (const view2 of m.by) if (!last4.by.includes(view2)) last4.by.push(view2);
     } else {
       merged.push({ ...m, by: [...m.by] });
     }
@@ -17241,9 +17241,9 @@ function viewDoc(event2) {
   const last4 = typed2.view;
   const [source2, text] = [finalOf(event2).sourceText, typed2.rawText];
   const [sourceBytes, textBytes] = [new TextEncoder().encode(source2), new TextEncoder().encode(text)];
-  const find2 = (view) => {
-    const v = views2.find((x) => x.view === view);
-    if (!v) throw new Error(`the answer's mapping has no view ${view}`);
+  const find2 = (view2) => {
+    const v = views2.find((x) => x.view === view2);
+    if (!v) throw new Error(`the answer's mapping has no view ${view2}`);
     return v;
   };
   if (find2(0).len !== sourceBytes.length || find2(last4).len !== textBytes.length) throw new Error("the answer's mapping does not fit its texts");
@@ -17302,7 +17302,7 @@ function figure2(page2) {
   const id = `pl-${++figures}`;
   const layers = layersOf(page2);
   const frames = blockStory(page2, layers);
-  const view = pageView(page2, layers, "The page and its blocks. The arrow keys walk them: Up goes to the block around the current one, Down into it.");
+  const view2 = pageView(page2, layers, "The page and its blocks. The arrow keys walk them: Up goes to the block around the current one, Down into it.");
   const rowEls = page2.blocks.map((b) => {
     const [n3, kind, inside4, depth, bytes4, text] = blockRow(page2, b);
     return el(
@@ -17327,20 +17327,20 @@ function figure2(page2) {
       idle: IDLE2,
       readings: page2.blocks.map((b) => blockReads(page2, b.i)),
       reads: (i) => blockReads(page2, i),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(i) {
-        view.light(i);
+        view2.light(i);
         rowEls.forEach((tr, k) => tr.classList.toggle("lit", k === i));
       }
     },
     reduced
   );
-  view.onPoint((i, by) => told2.point(i, howOf(by)));
+  view2.onPoint((i, by) => told2.point(i, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i, howOf(by)));
   return el(
     "div",
     { class: "rc-figure" },
-    el("div", { class: "turbo-stage pl-stage" }, told2.says, view.root, el("div", { class: "pl-under" }, hueKey(page2), view.turner), told2.clock, told2.line),
+    el("div", { class: "turbo-stage pl-stage" }, told2.says, view2.root, el("div", { class: "pl-under" }, hueKey(page2), view2.turner), told2.clock, told2.line),
     layers.whole ? "" : el("p", { class: "turbo-note", text: CUT }),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: tableSays(page2) }), tableBox)
   );
@@ -17668,15 +17668,15 @@ function rgbOf(text) {
   if (short3) return [0, 1, 2].map((i) => parseInt(short3[1][i] + short3[1][i], 16));
   return [128, 128, 128];
 }
-function projectPoint(view, p) {
-  const v = rotate(view, p);
+function projectPoint(view2, p) {
+  const v = rotate(view2, p);
   return { x: C2 + R2 * v[0], y: C2 - R2 * v[1], z: v[2] };
 }
-function territories(wash, view, w, c) {
+function territories(wash, view2, w, c) {
   const ctx = wash.getContext("2d");
   if (!ctx) return;
   const image = ctx.createImageData(WASH, WASH);
-  const sites = w.sites.map((site) => ({ at: rotate(view, site.at), rgb: site.hue < 0 ? c.none : c.hues[site.hue % HUES] }));
+  const sites = w.sites.map((site) => ({ at: rotate(view2, site.at), rgb: site.hue < 0 ? c.none : c.hues[site.hue % HUES] }));
   const cos = new Array(sites.length);
   const alpha = 255 * w.opacity;
   const [reach2, front] = [w.spread * 3.6, 0.42];
@@ -17756,7 +17756,7 @@ function globeSurface(root, canvas, redraw) {
     canvas.width = canvas.height = side;
     redraw();
   }).observe(root);
-  return (view, layer3) => {
+  return (view2, layer3) => {
     const ctx = canvas.getContext("2d");
     if (!ctx || !canvas.width) return;
     const c = colours();
@@ -17790,7 +17790,7 @@ function globeSurface(root, canvas, redraw) {
     ctx.fillStyle = rgba([0, 1, 2].map((i) => Math.round(c.panel[i] * (1 - sky) + c.hues[4][i] * sky)), 1);
     ctx.fillRect(C2 - R2, C2 - R2, 2 * R2, 2 * R2);
     if (layer3.opacity > 4e-3 && layer3.sites.length) {
-      territories(wash, view, layer3, c);
+      territories(wash, view2, layer3, c);
       ctx.globalAlpha = c.dark ? 0.62 : 0.5;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
@@ -17803,7 +17803,7 @@ function globeSurface(root, canvas, redraw) {
     const line2 = (at8) => {
       let down2 = false;
       for (let i = 0; i <= 72; i++) {
-        const p = projectPoint(view, at8(i / 72 * Math.PI * 2));
+        const p = projectPoint(view2, at8(i / 72 * Math.PI * 2));
         if (p.z < 0) down2 = false;
         else if (down2) ctx.lineTo(p.x, p.y);
         else {
@@ -17901,7 +17901,7 @@ function globe(label, reduced) {
   const svg = s("svg", { viewBox: `0 0 ${SIZE2} ${SIZE2}`, class: "turbo-globe-marks", role: "group", "aria-label": `${label}: its marks` }, rings, links, spokes, origin, pins, dots, names5);
   const root = el("div", { class: "turbo-globe", tabindex: "0", role: "group", "aria-label": `${label}. Drag it, or press the arrow keys, to turn it.` }, canvas, svg);
   let stage2 = EMPTY2;
-  let view = facing([0, 0, 1], [0, 1, 0]);
+  let view2 = facing([0, 0, 1], [0, 1, 0]);
   let under = null;
   let held2 = false;
   let pointed = null;
@@ -17912,7 +17912,7 @@ function globe(label, reduced) {
   const pinNodes = /* @__PURE__ */ new Map();
   const linkNodes = /* @__PURE__ */ new Map();
   const ringNodes = /* @__PURE__ */ new Map();
-  const project2 = (p) => projectPoint(view, p);
+  const project2 = (p) => projectPoint(view2, p);
   const point2 = (id) => {
     pointed = id;
     for (const [key4, node] of dotNodes) node.g.classList.toggle("lit", key4 === id);
@@ -17920,11 +17920,11 @@ function globe(label, reduced) {
     svg.classList.toggle("dim", id !== null);
   };
   const bring = (at8) => {
-    if (rotate(view, at8)[2] >= 0.15) return;
+    if (rotate(view2, at8)[2] >= 0.15) return;
     under?.stop();
-    const [from2, to2] = [view, facing(at8, rotate([-view[0], -view[1], -view[2], view[3]], [0, 1, 0]))];
+    const [from2, to2] = [view2, facing(at8, rotate([-view2[0], -view2[1], -view2[2], view2[3]], [0, 1, 0]))];
     under = move(reduced ? 0 : 450, (t) => {
-      view = qslerp(from2, to2, smooth(t));
+      view2 = qslerp(from2, to2, smooth(t));
       render7();
     }, () => root.isConnected);
   };
@@ -18000,7 +18000,7 @@ function globe(label, reduced) {
   };
   const circles = (crowd) => {
     const list7 = stage2.rings ?? [];
-    const reader = rotate([-view[0], -view[1], -view[2], view[3]], [0, 0, 1]);
+    const reader = rotate([-view2[0], -view2[1], -view2[2], view2[3]], [0, 0, 1]);
     const steps3 = 96;
     const turns2 = Array.from({ length: steps3 + 1 }, (_, i) => i / steps3 * Math.PI * 2);
     for (const r of list7) {
@@ -18051,7 +18051,7 @@ function globe(label, reduced) {
     const named12 = [];
     for (const d of stage2.dots) {
       const node = dotNode(d);
-      const v = rotate(view, d.at);
+      const v = rotate(view2, d.at);
       const k = 1 + d.lift;
       const near = v[2] >= 0;
       const size2 = d.size * (0.82 + 0.18 * Math.max(0, v[2]));
@@ -18082,7 +18082,7 @@ function globe(label, reduced) {
     }
     for (const p of stage2.pins) {
       const node = pinNode(p);
-      const v = rotate(view, p.at);
+      const v = rotate(view2, p.at);
       const near = v[2] >= 0;
       const [x, y] = [C2 + R2 * v[0] * p.reach, C2 - R2 * v[1] * p.reach];
       const colour2 = tint(p.hue, stage2.turning.get(p.id));
@@ -18171,12 +18171,12 @@ function globe(label, reduced) {
   };
   const paint = globeSurface(root, canvas, render7);
   function render7() {
-    paint(view, stage2.wash);
+    paint(view2, stage2.wash);
     marks2();
   }
   let drag = null;
   const spin = (dx, dy) => {
-    view = qmul(turn([0, 1, 0], dx), qmul(turn([1, 0, 0], dy), view));
+    view2 = qmul(turn([0, 1, 0], dx), qmul(turn([1, 0, 0], dy), view2));
     held2 = true;
     render7();
   };
@@ -18236,11 +18236,11 @@ function globe(label, reduced) {
     root,
     show(scene, ms2) {
       under?.stop();
-      const [from2, fromView, toView] = [stage2, view, facing(scene.face, scene.up)];
+      const [from2, fromView, toView] = [stage2, view2, facing(scene.face, scene.up)];
       held2 = false;
       under = move(reduced ? 0 : ms2, (t) => {
         stage2 = mix2(from2, scene, t);
-        if (!held2) view = qslerp(fromView, toView, smooth(t));
+        if (!held2) view2 = qslerp(fromView, toView, smooth(t));
         render7();
       }, () => root.isConnected);
     },
@@ -18965,7 +18965,7 @@ function story3(doc2) {
   const groups4 = groupsOf(words4);
   const found3 = foundIn(doc2);
   const changed2 = words4.filter((w) => !w.stop && w.folded !== w.stem).length;
-  const shown5 = example(doc2, groups4);
+  const shown6 = example(doc2, groups4);
   const frames = [
     { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} before stemming finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
     { stage: "stopwords", says: stopsSay(doc2, stops3) }
@@ -18973,7 +18973,7 @@ function story3(doc2) {
   if (rest2) {
     frames.push(
       { stage: "words", says: restSays(doc2) },
-      { stage: "cut", says: shown5 ? say2`The ${doc2.language} stemmer cuts endings off. ${changed2 === 1 ? `It changes only ${quoted2(shown5.written)}, to ${quoted2(shown5.stem)}.` : `It changes ${changed2} of the ${rest2}: ${quoted2(shown5.written)}, for one, becomes ${quoted2(shown5.stem)}.`}` : say2`The ${doc2.language} stemmer finds no ending to cut off.` },
+      { stage: "cut", says: shown6 ? say2`The ${doc2.language} stemmer cuts endings off. ${changed2 === 1 ? `It changes only ${quoted2(shown6.written)}, to ${quoted2(shown6.stem)}.` : `It changes ${changed2} of the ${rest2}: ${quoted2(shown6.written)}, for one, becomes ${quoted2(shown6.stem)}.`}` : say2`The ${doc2.language} stemmer finds no ending to cut off.` },
       { stage: "cards", says: say2`Words with the same stem go on the same card: ${count2(rest2, "word")}, ${count2(groups4.length, "card")}.` }
     );
   }
@@ -19387,7 +19387,7 @@ function figure4(text, all2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const id = `cd-${++figures2}`;
   const frames = story2(all2);
-  const view = checkDial(text, all2);
+  const view2 = checkDial(text, all2);
   const rowEls = all2.map((c) => {
     const [number, ...rest2] = row(c);
     return el("tr", {}, el("th", { scope: "row", text: number }), rest2.map((cell) => el("td", { text: cell })));
@@ -19403,20 +19403,20 @@ function figure4(text, all2) {
       idle: IDLE3,
       readings: all2.flatMap((c) => [checkReads(c), ...c.marks.map((_, i) => markReads(c, i))]),
       reads: ({ num: num2, mark: mark2 }) => mark2 === null ? checkReads(all2[num2]) : markReads(all2[num2], mark2),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         rowEls.forEach((tr, k) => tr.classList.toggle("lit", k === focus?.num));
       }
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i === null ? null : { num: i, mark: null }, howOf(by)));
   return el(
     "div",
     { class: "cd-figure" },
-    el("div", { class: "turbo-stage cd-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage cd-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each number, its calculation, and what the server says." }), tableBox)
   );
 }
@@ -19941,8 +19941,8 @@ function output2(answer3, name2, datatype, rows6, bytesEach) {
 }
 function floatsOf(answer3, rows6) {
   const { raw, width } = output2(answer3, FLOAT32, "FP32", rows6, 4);
-  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  return Array.from({ length: rows6 }, (_, r) => Float32Array.from({ length: width }, (_2, d) => view.getFloat32((r * width + d) * 4, true)));
+  const view2 = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  return Array.from({ length: rows6 }, (_, r) => Float32Array.from({ length: width }, (_2, d) => view2.getFloat32((r * width + d) * 4, true)));
 }
 function formsOf(answer3, rows6) {
   const codes = output2(answer3, INT8, "INT8", rows6, 1);
@@ -20006,16 +20006,16 @@ function leaving(table2, stays) {
   return copy2;
 }
 function listMoves(root, table2, body2) {
-  let shown5 = [];
+  let shown6 = [];
   let ghost = null;
   let settled3 = 0;
   return (rows6, ms2) => {
-    const tops = new Map(shown5.map((r) => [r.key, r.tr.offsetTop]));
+    const tops = new Map(shown6.map((r) => [r.key, r.tr.offsetTop]));
     const next = new Set(rows6.map((r) => r.key));
-    const stays = shown5.map((r) => next.has(r.key));
+    const stays = shown6.map((r) => next.has(r.key));
     ghost?.remove();
     ghost = ms2 > 0 && stays.includes(false) ? leaving(table2, stays) : null;
-    shown5 = rows6;
+    shown6 = rows6;
     body2.replaceChildren(...rows6.map((r) => r.tr));
     clearTimeout(settled3);
     root.classList.toggle("moving", ms2 > 0);
@@ -20042,10 +20042,10 @@ function contextList(passages, rows6, followed4, label) {
   const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows6}` }, table2);
   let tell = () => {
   };
-  let shown5 = [];
+  let shown6 = [];
   let before2 = false;
   const put3 = listMoves(root, table2, body2);
-  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.passage, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown6[i].row.passage, by));
   const rowOf5 = (row3, context2) => {
     if (row3 === "gap") return el("tr", { class: "cx-gap" }, el("td", { class: "cx-place", text: "\u22EE" }), el("td", {}), el("td", {}));
     const passage2 = passages[row3.passage];
@@ -20059,22 +20059,22 @@ function contextList(passages, rows6, followed4, label) {
       el("td", { class: "cx-text" }, around3, el("span", { class: "cx-own" }, own4)),
       el("td", { class: "cx-score" }, el("span", { text: f33(row3.cosine) }), el("span", { class: "cx-bar", "aria-hidden": "true" }, bar5))
     );
-    shown5.push({ row: row3, tr, bar: bar5 });
+    shown6.push({ row: row3, tr, bar: bar5 });
     return tr;
   };
   return {
     root,
     show(frame2, ms2) {
-      const widths2 = new Map(shown5.map((s2) => [s2.row.passage, s2.bar.style.width]));
+      const widths2 = new Map(shown6.map((s2) => [s2.row.passage, s2.bar.style.width]));
       const had = before2;
       before2 = frame2.context;
-      shown5 = [];
+      shown6 = [];
       root.classList.toggle("bare", !frame2.context);
       root.classList.toggle("old", frame2.context && !frame2.scored);
       put3(frame2.rows.map((row3) => ({ key: row3 === "gap" ? row3 : row3.passage, tr: rowOf5(row3, frame2.context) })), ms2);
-      walk3.moved(shown5.map((s2) => s2.tr));
+      walk3.moved(shown6.map((s2) => s2.tr));
       if (!(ms2 > 0)) return;
-      for (const { row: row3, tr, bar: bar5 } of shown5) {
+      for (const { row: row3, tr, bar: bar5 } of shown6) {
         const width = widths2.get(row3.passage);
         if (width !== void 0 && width !== bar5.style.width) bar5.animate([{ width }, { width: bar5.style.width }], { duration: ms2, easing: EASING });
         if (!frame2.context || had) continue;
@@ -20084,7 +20084,7 @@ function contextList(passages, rows6, followed4, label) {
       }
     },
     light(passage2) {
-      for (const { row: row3, tr } of shown5) tr.classList.toggle("lit", row3.passage === passage2);
+      for (const { row: row3, tr } of shown6) tr.classList.toggle("lit", row3.passage === passage2);
     },
     onPoint(f) {
       tell = f;
@@ -20598,7 +20598,7 @@ function strip(s2) {
   const box6 = el("div", { class: "turbo-scroll turbo-sum-box" });
   box6.append(root);
   const wrap2 = el("div", { class: "turbo-sum-wrap" }, box6);
-  let view = { sort: 0, upto: 0, band: { x: LEFT, w: 0, o: 0 }, grow: 0, products: 0, done: 0 };
+  let view2 = { sort: 0, upto: 0, band: { x: LEFT, w: 0, o: 0 }, grow: 0, products: 0, done: 0 };
   let sorted3 = false;
   let place6 = null;
   let moving = null;
@@ -20609,8 +20609,8 @@ function strip(s2) {
   const totalIn = (k, v) => lerp3(totals[0][k], totals[1][k], v.sort);
   const scaled2 = (row4, by) => `translate(0 ${r2(mid(row4))}) scale(1 ${Math.max(1e-3, by).toFixed(4)}) translate(0 ${r2(-mid(row4))})`;
   const draw2 = (v) => {
-    const moved2 = v.sort !== view.sort || !columns[0][0].hasAttribute("x");
-    view = v;
+    const moved2 = v.sort !== view2.sort || !columns[0][0].hasAttribute("x");
+    view2 = v;
     if (moved2) {
       columns.forEach((three2, i) => {
         const x = r2(xOf(i, v) - bar5 / 2);
@@ -20637,8 +20637,8 @@ function strip(s2) {
     }
     path3.setAttribute("d", line2);
     fill2.setAttribute("d", `${line2}L${r2(endX)} ${r2(yTotal(0))}Z`);
-    const shown5 = r2(Math.min(1, v.upto * 4));
-    for (const e of [path3, fill2, end2, endSays2]) e.style.opacity = shown5;
+    const shown6 = r2(Math.min(1, v.upto * 4));
+    for (const e of [path3, fill2, end2, endSays2]) e.style.opacity = shown6;
     end2.setAttribute("cx", r2(endX));
     end2.setAttribute("cy", r2(yTotal(last4)));
     endSays2.setAttribute("x", r2(endX + 8));
@@ -20655,13 +20655,13 @@ function strip(s2) {
       cursorDot.style.opacity = "0";
       root.removeAttribute("aria-valuenow");
     } else {
-      const x = xOf(place6, view);
+      const x = xOf(place6, view2);
       cursor.setAttribute("x1", r2(x));
       cursor.setAttribute("x2", r2(x));
-      const slot = Math.round(slotAt(place6, rank3[place6], view.sort));
-      cursorDot.style.opacity = slot < view.upto - 0.01 ? "1" : "0";
+      const slot = Math.round(slotAt(place6, rank3[place6], view2.sort));
+      cursorDot.style.opacity = slot < view2.upto - 0.01 ? "1" : "0";
       cursorDot.setAttribute("cx", r2(LEFT + (slot + 1) * col));
-      cursorDot.setAttribute("cy", r2(yTotal(totalIn(slot, view))));
+      cursorDot.setAttribute("cy", r2(yTotal(totalIn(slot, view2))));
       root.setAttribute("aria-valuenow", String((sorted3 ? rank3[place6] : place6) + 1));
     }
     root.setAttribute("aria-valuetext", reads(s2, place6, sorted3));
@@ -20672,7 +20672,7 @@ function strip(s2) {
       sort: f.sorted ? 1 : 0,
       upto: f.upto,
       // Between groups the band slides; with no group it fades where it stands.
-      band: g ? { x: LEFT + (g.from - 1) * col, w: (g.to - g.from + 1) * col, o: 1 } : { ...view.band, o: 0 },
+      band: g ? { x: LEFT + (g.from - 1) * col, w: (g.to - g.from + 1) * col, o: 1 } : { ...view2.band, o: 0 },
       grow: 1,
       products: f.products ? 1 : 0,
       done: f.done ? 1 : 0
@@ -20754,7 +20754,7 @@ function strip(s2) {
       aim = g ? LEFT + (g.from - 1 + g.to) / 2 * col : frame2.done && !frame2.sorted ? "end" : "start";
       held2 = false;
       follow2(ms2 > 0);
-      const [from2, to2] = [view, target(frame2)];
+      const [from2, to2] = [view2, target(frame2)];
       const turned = sorted3 !== frame2.sorted;
       sorted3 = frame2.sorted;
       moving = move(ms2, (t) => draw2(mixView(from2, to2, ease(t))), () => root.isConnected);
@@ -21937,7 +21937,7 @@ function strip2(text, labels2) {
   let width = 0;
   let L = lane(text.tokens, wide2, 100);
   let left = 0;
-  let shown5 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
+  let shown6 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
   let max = 0;
   let target = 0;
   const plansOf = { fill: null, best: null };
@@ -22136,18 +22136,18 @@ function strip2(text, labels2) {
   function apply2(still) {
     if (!parts4) return;
     root.classList.toggle("still", still);
-    parts4.bar.classList.toggle("off", !shown5.bar);
-    parts4.posts.classList.toggle("off", !shown5.posts);
-    const fillOn = shown5.fill && labels2.fill !== null;
-    const bestOn = labels2.fill === null ? shown5.server : shown5.best;
+    parts4.bar.classList.toggle("off", !shown6.bar);
+    parts4.posts.classList.toggle("off", !shown6.posts);
+    const fillOn = shown6.fill && labels2.fill !== null;
+    const bestOn = labels2.fill === null ? shown6.server : shown6.best;
     parts4.rows.fill.g.classList.toggle("off", !fillOn);
     parts4.rows.fill.marksG.classList.toggle("off", !fillOn);
-    parts4.rows.fill.costs.classList.toggle("off", !(fillOn && shown5.costs));
+    parts4.rows.fill.costs.classList.toggle("off", !(fillOn && shown6.costs));
     parts4.rows.best.g.classList.toggle("off", !bestOn);
     parts4.rows.best.marksG.classList.toggle("off", !bestOn);
     parts4.rows.best.costs.classList.toggle("off", !bestOn);
     const [f, b] = [plansOf.fill?.total, plansOf.best?.total];
-    const both4 = fillOn && shown5.costs && bestOn && f !== void 0 && b !== void 0;
+    const both4 = fillOn && shown6.costs && bestOn && f !== void 0 && b !== void 0;
     parts4.rows.fill.total.classList.toggle("lower", both4 && f < b);
     parts4.rows.best.total.classList.toggle("lower", both4 && b < f);
     if (still) {
@@ -22176,7 +22176,7 @@ function strip2(text, labels2) {
     if (line2 === null) root.removeAttribute("aria-valuetext");
     else root.setAttribute("aria-valuetext", line2);
   }
-  const rowOn = (name2) => name2 === "fill" ? shown5.fill && labels2.fill !== null : labels2.fill === null ? shown5.server : shown5.best;
+  const rowOn = (name2) => name2 === "fill" ? shown6.fill && labels2.fill !== null : labels2.fill === null ? shown6.server : shown6.best;
   const bandsOf = (name2) => rowOn(name2) ? plansOf[name2]?.chunks.length ?? 0 : 0;
   const setCursor = (p) => {
     cursor = p;
@@ -22230,7 +22230,7 @@ function strip2(text, labels2) {
   return {
     root: wrap2,
     show(next, ms2) {
-      shown5 = next;
+      shown6 = next;
       apply2(!(ms2 > 0));
     },
     plans(m, t, fill2, best3, ms2) {
@@ -22524,6 +22524,102 @@ init_esm();
 init_dom();
 init_open_inference_grpc_pb();
 
+// demo/web/src/learn/byteview.ts
+init_dom();
+
+// demo/web/src/viz/bytestory.ts
+var FLOAT = 4;
+var thousands = (n3) => n3.toLocaleString("en-US");
+var view = (doc2) => new DataView(doc2.raw.buffer, doc2.raw.byteOffset, doc2.raw.byteLength);
+var numberAt = (doc2, row3, i) => view(doc2).getFloat32((row3 * doc2.width + i) * FLOAT, true);
+var firstBytes = (doc2, row3) => [...doc2.raw.subarray(row3 * doc2.width * FLOAT, row3 * doc2.width * FLOAT + FLOAT)].map((b) => b.toString(16).padStart(2, "0"));
+var backwards = (doc2, row3) => view(doc2).getFloat32(row3 * doc2.width * FLOAT, false);
+var shown2 = (v) => !Number.isFinite(v) ? "not a number" : Math.abs(v) >= 1e-3 && Math.abs(v) < 1e6 ? v.toFixed(6) : v.toExponential(3);
+function byteStory(doc2) {
+  const n3 = doc2.texts.length;
+  const row3 = doc2.width * FLOAT;
+  const bytes4 = firstBytes(doc2, 0);
+  return [
+    { says: say2`${count2(n3, "text")} went in. The request's shape is [${n3}]: it counts texts, not letters.`, stage: "ask" },
+    { says: say2`${thousands(doc2.raw.byteLength)} bytes came back, with the shape [${n3}, ${doc2.width}]. That's ${n3} × ${doc2.width} numbers of ${FLOAT} bytes each.`, stage: "reply" },
+    { says: n3 === 1 ? say2`One text, one row. All ${thousands(row3)} bytes belong to it.` : say2`So cut after every ${thousands(row3)} bytes. Each row belongs to the text in the same place.`, stage: "cut" },
+    { says: say2`Now the first number. Its bytes are ${bytes4.join(" ")}, the smallest part first. Read from the last to the first they are ${[...bytes4].reverse().join(" ")}, and that's ${shown2(numberAt(doc2, 0, 0))}.`, stage: "read" },
+    { says: say2`Read them in the order they came and you get ${shown2(backwards(doc2, 0))}. If your client's first number looks like that, you know where to look.`, stage: "wrong" }
+  ];
+}
+var rowReads = (doc2, i) => {
+  const row3 = doc2.width * FLOAT;
+  return say2`Row ${i + 1}, for ${quoted2(doc2.texts[i])}: bytes ${thousands(i * row3)} to ${thousands((i + 1) * row3 - 1)}.`;
+};
+var PLACES = ["first", "second", "third", "last"];
+var byteReads = (doc2, k) => {
+  const four = doc2.raw.slice(0, FLOAT);
+  const full = four[k] === 255;
+  four[k] += full ? -1 : 1;
+  const [now, then] = [shown2(numberAt(doc2, 0, 0)), shown2(numberAt({ ...doc2, raw: four }, 0, 0))];
+  const step2 = full ? "lower" : "higher";
+  return now === then ? say2`The ${PLACES[k]} byte is ${firstBytes(doc2, 0)[k]}. Make it one ${step2} and you don't see it: ${then} again.` : say2`The ${PLACES[k]} byte is ${firstBytes(doc2, 0)[k]}. Make it one ${step2} and ${now} becomes ${then}.`;
+};
+var byteRows = (doc2) => doc2.texts.map((text, i) => [text, `${thousands(i * doc2.width * FLOAT)} to ${thousands((i + 1) * doc2.width * FLOAT - 1)}`, shown2(numberAt(doc2, i, 0)), shown2(numberAt(doc2, i, doc2.width - 1))]);
+
+// demo/web/src/learn/byteview.ts
+var figures6 = 0;
+function byteView(doc2) {
+  const frames = byteStory(doc2);
+  const id = `by-${++figures6}`;
+  const texts3 = doc2.texts.map((text, i) => el("li", { "data-part": String(i), style: `--hue: var(--hue-${i % 6})`, text }));
+  const parts4 = doc2.texts.map((_, i) => el("i", { "data-part": String(i), style: `--hue: var(--hue-${i % 6})` }, el("span", { text: `row ${i + 1}` })));
+  const ribbon = el("div", { class: "by-ribbon", "aria-hidden": "true" }, parts4);
+  const cells8 = firstBytes(doc2, 0).map((b, i) => el("b", { "data-part": String(doc2.texts.length + i), style: `--at: ${i}`, text: b }));
+  const value = el("output", { class: "by-value" });
+  const four = el("div", { class: "by-four", "aria-hidden": "true" }, el("span", { class: "by-cells" }, cells8), el("span", { text: " = " }), value);
+  const root = el("div", { class: "by-picture", tabindex: "0", role: "group", "aria-label": "The rows of the reply and the four bytes of its first number" }, el("ol", { class: "by-texts" }, texts3), ribbon, four);
+  const heads = ["text", "bytes", "first number", "last number"];
+  const lines2 = byteRows(doc2).map((c) => el("tr", {}, c.map((text, k) => k ? el("td", { class: "num", "data-head": heads[k], text }) : el("th", { scope: "row", text }))));
+  const table2 = el("table", { class: "turbo-matrix vt-table rk-table rk-cards", "aria-labelledby": id }, el("thead", {}, el("tr", {}, heads.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, lines2));
+  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The row of each text" }, table2);
+  const reads8 = (i) => i < texts3.length ? rowReads(doc2, i) : byteReads(doc2, i - texts3.length);
+  const last4 = texts3.length + cells8.length - 1;
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: 5600,
+      moveMs: 900,
+      label: "From the bytes of the reply to its first number",
+      idle: "Point at a row to find its bytes, or at one of the four bytes to see what it's worth.",
+      readings: [...texts3, ...cells8].map((_, i) => reads8(i)),
+      reads: reads8,
+      show(k) {
+        const { stage: stage2 } = frames[k];
+        ribbon.dataset.stage = stage2;
+        four.dataset.stage = stage2;
+        value.textContent = shown2(stage2 === "wrong" ? backwards(doc2, 0) : numberAt(doc2, 0, 0));
+      },
+      light(i) {
+        for (const list7 of [texts3, parts4, lines2]) list7.forEach((e, k) => e.classList.toggle("lit", k === i));
+        cells8.forEach((e, k) => e.classList.toggle("lit", texts3.length + k === i));
+      }
+    },
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  const under = (e) => {
+    const part6 = e.target?.closest?.("[data-part]");
+    return part6 ? Number(part6.getAttribute("data-part")) : null;
+  };
+  pictureWalk(root, under, (from2, key4) => {
+    if (key4 === "Escape") return from2 === null ? void 0 : null;
+    const go2 = { ArrowRight: from2 === null ? 0 : Math.min(last4, from2 + 1), ArrowLeft: from2 === null ? 0 : Math.max(0, from2 - 1), Home: 0, End: last4 };
+    return go2[key4];
+  }, (i, by) => told2.point(i, howOf(by)));
+  rowWalk(box6, lines2, (i, by) => told2.point(i, howOf(by)));
+  return el(
+    "div",
+    { class: "rc-figure by-figure" },
+    el("div", { class: "turbo-stage rk-stage" }, told2.says, root, told2.clock, told2.line),
+    el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: "The row of each text" }), box6)
+  );
+}
+
 // demo/web/src/learn/figures/similarity.ts
 init_dom();
 function reading4(i, j, cosine3) {
@@ -22583,10 +22679,10 @@ function compared(first3, now) {
 var along = (cosine3) => Math.max(0, Math.min(1, (cosine3 + 0.2) / 1.2)) * 100;
 
 // demo/web/src/learn/pairlist.ts
-var shown2 = /* @__PURE__ */ new WeakMap();
+var shown3 = /* @__PURE__ */ new WeakMap();
 function pairList(box6, run6) {
-  const runs2 = added(shown2.get(box6) ?? [], run6);
-  shown2.set(box6, runs2);
+  const runs2 = added(shown3.get(box6) ?? [], run6);
+  shown3.set(box6, runs2);
   if (runs2.length < 2) return null;
   const now = runs2.findLastIndex((r) => r.model === run6.model && r.texts[0] === run6.texts[0] && r.texts[1] === run6.texts[1]);
   const models15 = new Set(runs2.map((r) => r.model)).size > 1;
@@ -22660,7 +22756,9 @@ var clients = recipe({
     if (answer3.outputs[0]?.datatype !== "FP32") throw new Error("Expected one FP32 vector per text.");
     const [first3] = vectorsOf(answer3, rows6);
     const text = `${request.modelName} [${rows6}, ${first3.length}] first ${first3[0].toFixed(6)}`;
-    box6.replaceChildren(el("p", { class: "clients-result", text }));
+    const texts3 = request.inputs[0].contents.bytesContents.map((b) => new TextDecoder().decode(b));
+    const line2 = el("div", { class: "clients-line" }, el("span", { text: "Each of the three programs should print" }), el("p", { class: "clients-result", text }));
+    box6.replaceChildren(byteView({ texts: texts3, width: first3.length, raw: answer3.rawOutputContents[0] }), line2);
   }
 });
 
@@ -22706,9 +22804,9 @@ function fileCard(answer3, name2, text, records, binary) {
   const file = records ? fileTable(name2, records) : [binary ? el("p", { class: "fc-binary", text: BINARY2 }) : null, fileText(name2, text)];
   return el("div", { class: "fc-card" }, head2, file);
 }
-function formatsTable(rows6, shown5) {
+function formatsTable(rows6, shown6) {
   const trs = rows6.map(
-    (cells8) => el("tr", { "aria-current": cells8[0] === shown5 ? "true" : void 0, class: cells8[0] === shown5 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c) => el("td", { text: c })))
+    (cells8) => el("tr", { "aria-current": cells8[0] === shown6 ? "true" : void 0, class: cells8[0] === shown6 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c) => el("td", { text: c })))
   );
   const table2 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
   const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table2);
@@ -23564,7 +23662,7 @@ function scoreStage(s2) {
     idle
   );
   const root = el("div", { class: "sc-stage" }, text, score);
-  let shown5 = 0;
+  let shown6 = 0;
   let frameK = 0;
   let pointed = null;
   let held2 = null;
@@ -23645,7 +23743,7 @@ function scoreStage(s2) {
       cursorAt(b);
     }
     drawLinks(r, chain);
-    const line2 = r ? itemReads(s2, r) : b !== null ? columnReads(s2, b, shown5) : IDLE;
+    const line2 = r ? itemReads(s2, r) : b !== null ? columnReads(s2, b, shown6) : IDLE;
     tell(r, line2);
   };
   const point2 = (r) => {
@@ -23660,7 +23758,7 @@ function scoreStage(s2) {
     if (r) markEls[r.lane][r.i]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
   const firstRef = () => {
-    for (let k = 0; k < shown5; k++) if (s2.lanes[k].items.length) return { lane: k, i: 0 };
+    for (let k = 0; k < shown6; k++) if (s2.lanes[k].items.length) return { lane: k, i: 0 };
     return null;
   };
   score.addEventListener("keydown", (e) => {
@@ -23674,14 +23772,14 @@ function scoreStage(s2) {
     }
     if (!keys.includes(e.key)) return;
     e.preventDefault();
-    const at9 = held2 && held2.lane < shown5 ? held2 : null;
+    const at9 = held2 && held2.lane < shown6 ? held2 : null;
     if (!at9) return void hold2(firstRef());
     const it = s2.lanes[at9.lane].items[at9.i];
     if (e.key === "ArrowLeft") hold2(stepInLane(s2, at9, "prev"));
     else if (e.key === "ArrowRight") hold2(stepInLane(s2, at9, "next"));
     else if (e.key === "Home") hold2(stepInLane(s2, at9, "first"));
     else if (e.key === "End") hold2(stepInLane(s2, at9, "last"));
-    else hold2(stepLane(s2, at9, e.key === "ArrowUp" ? -1 : 1, s2.lanes[at9.lane].kind === "boundaries" ? Math.max(0, it.end - 1) : it.start, shown5));
+    else hold2(stepLane(s2, at9, e.key === "ArrowUp" ? -1 : 1, s2.lanes[at9.lane].kind === "boundaries" ? Math.max(0, it.end - 1) : it.start, shown6));
   });
   score.addEventListener("blur", () => {
     if (held2 && heldBy === "keys") hold2(null);
@@ -23694,7 +23792,7 @@ function scoreStage(s2) {
     if (!track) return { r: null, b };
     const k = Number(track.dataset.lane);
     const lane2 = s2.lanes[k];
-    if (!lane2 || k >= shown5) return { r: null, b };
+    if (!lane2 || k >= shown6) return { r: null, b };
     const row3 = Math.floor((e.clientY - box6.top) / ROW2[lane2.kind]);
     let hit;
     if (lane2.kind === "boundaries") {
@@ -23707,7 +23805,7 @@ function scoreStage(s2) {
     return { r: hit ? { lane: k, i: hit.i } : null, b };
   };
   const onMove = (e) => {
-    if (!shown5 || e.pointerType !== "mouse") return;
+    if (!shown6 || e.pointerType !== "mouse") return;
     const p = at8(e);
     if (!p) return;
     if (p.r) {
@@ -23737,10 +23835,10 @@ function scoreStage(s2) {
     });
   });
   onTap(score, (press2) => {
-    if (!pressOnLabel && shown5) hold2(pressed(press2.clientX, press2.clientY), "press");
+    if (!pressOnLabel && shown6) hold2(pressed(press2.clientX, press2.clientY), "press");
   });
   const pressed = (x, y) => {
-    for (let k = 0; k < shown5; k++) {
+    for (let k = 0; k < shown6; k++) {
       const lane2 = s2.lanes[k];
       const box6 = trackEls[k].getBoundingClientRect();
       if (!box6.width || !lane2.items.length || y < box6.top - 3 || y > box6.bottom + 3) continue;
@@ -23777,7 +23875,7 @@ function scoreStage(s2) {
     frameK = k;
     drawing?.stop();
     drawing = null;
-    shown5 = f.lanes;
+    shown6 = f.lanes;
     ruler2.classList.remove("sc-drawing");
     if (k === 0 && animate) {
       void ruler2.offsetWidth;
@@ -23828,7 +23926,7 @@ function scoreStage(s2) {
       held2 = null;
       heldBy = null;
       score.setAttribute("aria-activedescendant", `${uid}-idle`);
-      point2(r && r.lane < shown5 ? r : null);
+      point2(r && r.lane < shown6 ? r : null);
     },
     lightLane(k) {
       litLane = k;
@@ -24849,13 +24947,13 @@ var lemmas = recipe({
     box6.replaceChildren(figure12(doc2));
   }
 });
-var figures6 = 0;
+var figures7 = 0;
 function figure12(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `lm-${++figures6}`;
+  const id = `lm-${++figures7}`;
   const lanes = lanesOf2(doc2);
   const frames = story7(doc2, lanes);
-  const view = lemmaLanes(doc2, lanes, "The words with their stems and their lemmas. Up and Down walk the words, Left goes to a word's stem and Right to its lemma.");
+  const view2 = lemmaLanes(doc2, lanes, "The words with their stems and their lemmas. Up and Down walk the words, Left goes to a word's stem and Right to its lemma.");
   const rowEls = lanes.rows.map((w) => {
     const [word, ...rest2] = cells(w);
     return el("tr", {}, el("th", { scope: "row", text: word }), rest2.map((text) => el("td", { text })));
@@ -24872,21 +24970,21 @@ function figure12(doc2) {
       idle: IDLE7,
       readings: readings5.map((f) => reads2(lanes, f)),
       reads: (focus) => reads2(lanes, focus),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         const lit = !focus ? [] : "row" in focus ? [focus.row] : "stem" in focus ? lanes.stems[focus.stem].rows : lanes.lemmas[focus.lemma].rows;
         rowEls.forEach((tr, row3) => tr.classList.toggle("lit", lit.includes(row3)));
       }
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (row3, by) => told2.point(row3 === null ? null : { row: row3 }, howOf(by)));
   return el(
     "div",
     { class: "st-figure" },
-    el("div", { class: "turbo-stage st-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage st-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each word that is not a stopword, with its part of speech, its stem and its lemma." }), tableBox)
   );
 }
@@ -25374,10 +25472,10 @@ var NAMED2 = 5;
 function rowSays2(found3) {
   const names5 = [...new Set(found3.marks.filter((m) => m.kind === "place").map((m) => m.written))];
   const count8 = (kind) => found3.marks.filter((m) => m.kind === kind).length;
-  const shown5 = names5.length > NAMED2 ? [...names5.slice(0, NAMED2), `${names5.length - NAMED2} more`] : names5;
+  const shown6 = names5.length > NAMED2 ? [...names5.slice(0, NAMED2), `${names5.length - NAMED2} more`] : names5;
   return [
     `The rules find ${counted(found3.sentences.length, "sentence")}.`,
-    names5.length ? `The list of cities has ${listed3(shown5)}.` : "The list of cities has no place in this sample.",
+    names5.length ? `The list of cities has ${listed3(shown6)}.` : "The list of cities has no place in this sample.",
     `The rules read ${count8("date") ? counted(count8("date"), "date") : "no date"}.`,
     `The rules read ${count8("money") ? counted(count8("money"), "amount of money", "amounts of money") : "no amount of money"}.`
   ];
@@ -26685,14 +26783,14 @@ function valueOf2(f, message, depth = 0) {
   if (f.fieldKind === "list") {
     const items = v;
     if (!items.length) return "";
-    const shown5 = items.slice(0, SHOWN).map((x) => one2(f, x, depth));
-    return `[${shown5.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
+    const shown6 = items.slice(0, SHOWN).map((x) => one2(f, x, depth));
+    return `[${shown6.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
   }
   if (f.fieldKind === "map") {
     const entries = Object.entries(v);
     if (!entries.length) return "";
-    const shown5 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one2(f, x, depth)}`);
-    return `{${shown5.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
+    const shown6 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one2(f, x, depth)}`);
+    return `{${shown6.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
   }
   const unset2 = v === "" || v === 0 || v === false || v === 0n || v instanceof Uint8Array && !v.length;
   if (unset2 && !f.oneof && !f.proto.proto3Optional) return "";
@@ -26734,7 +26832,7 @@ function drawn2(draw2) {
     return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
-function shown3(fill2) {
+function shown4(fill2) {
   try {
     fill2();
     return "";
@@ -26810,7 +26908,7 @@ function mount(block, recipe2, page2) {
   let looks = 0;
   const showCall = () => {
     const fill2 = () => {
-      const why2 = shown3(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context2(never)))));
+      const why2 = shown4(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context2(never)))));
       if (why2) body2.replaceChildren(el("p", { text: why2 }));
     };
     if (!recipe2.ready) return fill2();
@@ -27232,13 +27330,13 @@ function drawSample(found3) {
   );
   let held2 = null;
   let over = null;
-  let shown5 = null;
+  let shown6 = null;
   const light = () => {
     const next = over ?? held2;
-    if (next === shown5) return;
-    if (shown5 !== null) for (const e of spots.get(shown5) ?? []) e.classList.remove("lit");
+    if (next === shown6) return;
+    if (shown6 !== null) for (const e of spots.get(shown6) ?? []) e.classList.remove("lit");
     if (next !== null) for (const e of spots.get(next) ?? []) e.classList.add("lit");
-    shown5 = next;
+    shown6 = next;
   };
   const hold2 = (k) => {
     held2 = k;
@@ -27344,7 +27442,7 @@ function drawModels(box6, read, ctx) {
     for (const c of cards) c.missing = missingOf(c.entry, agreed);
   };
   const views2 = /* @__PURE__ */ new Map();
-  const view = (c) => views2.get(c);
+  const view2 = (c) => views2.get(c);
   const title = (c) => TITLES[c.model.kind];
   const dirs = /* @__PURE__ */ new Map();
   const queue = [];
@@ -27381,7 +27479,7 @@ function drawModels(box6, read, ctx) {
       return;
     }
     const text = counting2.line(performance.now() - counting2.t0);
-    const now = view(counting2.c).now;
+    const now = view2(counting2.c).now;
     if (now.textContent !== text) now.replaceChildren(...whole3(text));
   };
   const count8 = (c, text) => {
@@ -27390,7 +27488,7 @@ function drawModels(box6, read, ctx) {
     timer ??= setInterval(tick2, TICK_MS);
   };
   const drawCard = (c) => {
-    const v = view(c);
+    const v = view2(c);
     const inside4 = v.root.contains(document.activeElement);
     const state = stateOf(c, served2);
     v.root.dataset.state = state;
@@ -27426,10 +27524,10 @@ function drawModels(box6, read, ctx) {
     lock2();
   };
   const drawBars = (c, bars, ticking = false) => {
-    view(c).bars.replaceChildren(...c.entry && bars.length ? [barsPart(c.entry, bars, ticking)] : []);
+    view2(c).bars.replaceChildren(...c.entry && bars.length ? [barsPart(c.entry, bars, ticking)] : []);
   };
   const closeTerms = (c) => {
-    const v = view(c);
+    const v = view2(c);
     if (!v.open) return;
     v.open = null;
     v.terms.replaceChildren();
@@ -27438,7 +27536,7 @@ function drawModels(box6, read, ctx) {
     (v.button.hidden ? v.fault.querySelector(".ms-again") : v.button)?.focus();
   };
   const openTerms = (c) => {
-    const v = view(c);
+    const v = view2(c);
     if (!c.entry) return;
     const t = termsPart(c.entry, c.missing, user2, agreeLabel(c));
     v.open = t;
@@ -27470,7 +27568,7 @@ function drawModels(box6, read, ctx) {
   };
   const agree = async (c) => {
     const e = c.entry;
-    const v = view(c);
+    const v = view2(c);
     if (!e || !v.open) return;
     const asked10 = [...c.missing];
     v.open = null;
@@ -27487,9 +27585,9 @@ function drawModels(box6, read, ctx) {
         say3(says.agreeing(title(c), user2, licence));
         const r = await timed(add2, "RecordLicenceAcceptance", title(c), () => ctx.clients.catalog.recordLicenceAcceptance(acceptance2(e, t), { signal }), (x) => answers.recorded(x.user));
         agreedNow(recorded(agreed, t, r.acceptedAt));
-        for (const other of cards.filter((x) => view(x).open && !x.missing.length)) {
-          view(other).open = null;
-          view(other).terms.replaceChildren();
+        for (const other of cards.filter((x) => view2(x).open && !x.missing.length)) {
+          view2(other).open = null;
+          view2(other).terms.replaceChildren();
         }
       }
     } catch (err) {
@@ -27591,7 +27689,7 @@ function drawModels(box6, read, ctx) {
     return { pos: taggedWords, dependencies: parsedWords, lemmas: lemmaWords }[kind](typed2);
   };
   const attempt = async (c, found4, first3) => {
-    const v = view(c);
+    const v = view2(c);
     const nothing = notTried(c.model.kind, read.question, found4);
     if (nothing) {
       c.doing = { kind: "idle" };
@@ -27639,7 +27737,7 @@ function drawModels(box6, read, ctx) {
     const e = c.entry;
     if (!e) return;
     const about = { id: c.model.id, name: c.model.name, user: user2, licences: e.terms.map((t) => t.licence), file: "", verified: false };
-    view(c).result.replaceChildren();
+    view2(c).result.replaceChildren();
     try {
       if (!c.installed) {
         c.doing = { kind: "installing" };
@@ -27713,7 +27811,7 @@ function drawModels(box6, read, ctx) {
   const sample2 = read.found ? drawSample(read.found) : null;
   drawServing();
   box6.replaceChildren(
-    el("div", { class: "ms-run" }, notes2, serving, sample2 ? [sample2.text, sample2.card] : null, cards.map((c) => view(c).root), line2, log.root)
+    el("div", { class: "ms-run" }, notes2, serving, sample2 ? [sample2.text, sample2.card] : null, cards.map((c) => view2(c).root), line2, log.root)
   );
   for (const c of cards) drawCard(c);
   log.newest();
@@ -27721,7 +27819,7 @@ function drawModels(box6, read, ctx) {
   const found3 = read.found;
   void sample2.play((text) => void (busy2 || say3(text)), signal).then(() => {
     if (signal.aborted) return;
-    for (const c of cards) if (served2.includes(c.model.name) && c.doing.kind === "idle" && !view(c).result.childElementCount) queue.push(() => attempt(c, found3, false));
+    for (const c of cards) if (served2.includes(c.model.name) && c.doing.kind === "idle" && !view2(c).result.childElementCount) queue.push(() => attempt(c, found3, false));
     lock2();
     return drain();
   });
@@ -27970,9 +28068,9 @@ function countriesSay(doc2) {
   const agency = !doc2.agency ? "" : doc2.agencyAt ? ` It says that it comes from ${quoted2(cut3(doc2.text, doc2.agencyAt))}, an international news agency.` : " The server takes it for a story of an international news agency.";
   if (!named12.length) return `The text names no country.${agency}`;
   if (named12.length === 1) return `The text names ${countryName(named12[0].country)} ${namesOf3(doc2, named12[0])}. It names no other country.${agency}`;
-  const shown5 = named12.slice(0, MOST_COUNTRIES);
-  const each3 = shown5.map((c) => `${countryName(c.country)} ${often2(c)}`);
-  const more = named12.length - shown5.length;
+  const shown6 = named12.slice(0, MOST_COUNTRIES);
+  const each3 = shown6.map((c) => `${countryName(c.country)} ${often2(c)}`);
+  const more = named12.length - shown6.length;
   return `The text names ${listed2([...each3, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
 }
 function byEvidence(doc2) {
@@ -28814,12 +28912,12 @@ function source(doc2, credit) {
     el("details", { class: "mo-whole" }, el("summary", { text: "The whole article" }), doc2.text.split(/\n+/).filter(Boolean).map((text) => el("p", { text })))
   ];
 }
-var figures7 = 0;
+var figures8 = 0;
 function figure13(doc2, credit) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `mo-${++figures7}`;
+  const id = `mo-${++figures8}`;
   const frames = story9(doc2);
-  const view = moneyPicture(doc2, matchMedia("(max-width: 40rem)").matches);
+  const view2 = moneyPicture(doc2, matchMedia("(max-width: 40rem)").matches);
   const rowEls = doc2.amounts.map((a2, i) => {
     const [amount, ...rest2] = cells2(doc2, i);
     return el("tr", { "data-source": a2.source }, el("th", { scope: "row", text: amount }), rest2.map((text) => el("td", { text })));
@@ -28836,20 +28934,20 @@ function figure13(doc2, credit) {
       idle: doc2.amounts.length ? IDLE9 : "",
       readings: readings2(doc2),
       reads: (focus) => reads3(doc2, focus),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         rowEls.forEach((tr, amount) => tr.classList.toggle("lit", same6(focus, { amount })));
       }
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (amount, by) => told2.point(amount === null ? null : { amount }, howOf(by)));
   return el(
     "div",
     { class: "mo-figure" },
-    el("div", { class: "turbo-stage mo-ground" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage mo-ground" }, told2.says, view2.root, told2.clock, told2.line),
     credit ? source(doc2, credit) : null,
     rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each amount and what decided its currency. Confidence ranks the evidence. It does not measure the chance of being right." }), tableBox, notes(doc2).map((text) => el("p", { class: "mo-note", text }))) : null
   );
@@ -29164,13 +29262,13 @@ function hueOf(kind) {
   return KINDS7.indexOf(kind);
 }
 var chars = (s2) => [...s2];
-function kindOf6(sent5, view, folded) {
-  if (view === "" && sent5 !== "" && chars(sent5).every(invisible)) return "invisible";
-  const both4 = sent5 + view;
+function kindOf6(sent5, view2, folded) {
+  if (view2 === "" && sent5 !== "" && chars(sent5).every(invisible)) return "invisible";
+  const both4 = sent5 + view2;
   if (both4 !== "" && chars(both4).every(white)) return "space";
-  if (sent5.normalize("NFC") === view) return "composed";
-  if (sent5.normalize("NFKC") === view) return "compatible";
-  if (folded && sent5.toLowerCase() === view.toLowerCase()) return "case";
+  if (sent5.normalize("NFC") === view2) return "composed";
+  if (sent5.normalize("NFKC") === view2) return "compatible";
+  if (folded && sent5.toLowerCase() === view2.toLowerCase()) return "case";
   return "other";
 }
 function list6(items) {
@@ -29240,18 +29338,18 @@ function kindSays(kind, changes) {
   const gs = groups2(changes, (c) => `${c.sent}\0${c.view}`).map((g) => `${g.first.sent === "" ? "nothing" : sentName(g.first.sent)} to ${g.first.view === "" ? "nothing" : viewName2(g.first.view)}`);
   return `${plural4(total, "other change", "other changes")}: ${some2(gs, (k) => plural4(k, "other", "others"))}.`;
 }
-function happened(kind, sent5, view) {
-  const [n3, m] = [chars(sent5).length, chars(view).length];
-  if (view === "") return "deleted";
-  if (sent5 === "") return `${quoted8(view)} was added`;
+function happened(kind, sent5, view2) {
+  const [n3, m] = [chars(sent5).length, chars(view2).length];
+  if (view2 === "") return "deleted";
+  if (sent5 === "") return `${quoted8(view2)} was added`;
   if (kind === "space") {
-    if (chars(sent5).every((c) => c === " ") && view === " ") return `${n3} spaces became 1`;
-    if (view === " ") return n3 === 1 ? "became a space" : `${n3} characters became a space`;
-    return `became ${quoted8(view)}`;
+    if (chars(sent5).every((c) => c === " ") && view2 === " ") return `${n3} spaces became 1`;
+    if (view2 === " ") return n3 === 1 ? "became a space" : `${n3} characters became a space`;
+    return `became ${quoted8(view2)}`;
   }
   if (kind === "composed") return `${n3} characters became ${m}`;
-  if (kind === "compatible" || kind === "case") return `became ${view}`;
-  return `became ${quoted8(view)}`;
+  if (kind === "compatible" || kind === "case") return `became ${view2}`;
+  return `became ${quoted8(view2)}`;
 }
 var plainAscii = (text) => /^[\x21-\x7e]+$/.test(text);
 function sentName(text) {
@@ -29932,20 +30030,20 @@ var span2 = (s2) => `${s2.start}..${s2.end}`;
 function standings(doc2, frame2) {
   return doc2.queries.map((q2) => {
     if (frame2.back && q2.sent.length) return { found: true, says: `bytes ${span2(q2.sent[0])}${q2.sent.length > 1 ? ` and ${q2.sent.length - 1} more` : ""}` };
-    const view = frame2.back ? doc2.views.length - 1 : frame2.view;
-    if (q2.hits[view].length) {
-      let since = view;
+    const view2 = frame2.back ? doc2.views.length - 1 : frame2.view;
+    if (q2.hits[view2].length) {
+      let since = view2;
       while (since > 0 && q2.hits[since - 1].length) since -= 1;
       return { found: true, says: since === 0 ? "found as sent" : `found after ${shortName2(doc2.views[since].step)}` };
     }
-    for (let k = view; k > 0; k--) if (q2.hits[k - 1].length) return { found: false, says: `lost after ${shortName2(doc2.views[k].step)}` };
+    for (let k = view2; k > 0; k--) if (q2.hits[k - 1].length) return { found: false, says: `lost after ${shortName2(doc2.views[k].step)}` };
     return { found: false, says: "not found" };
   });
 }
 function editRows(doc2) {
   const chain = chainOf2(doc2.views);
   const texts3 = doc2.views.map((v) => enc5.encode(v.text));
-  const textAt2 = (view, s2) => spanDecoder.decode(texts3[view].subarray(s2.start, s2.end));
+  const textAt2 = (view2, s2) => spanDecoder.decode(texts3[view2].subarray(s2.start, s2.end));
   return doc2.views.slice(1).flatMap(
     (v, k) => v.edits.map((e, index) => {
       const sent5 = mapSpan(chain, k, 0, e.parent);
@@ -29954,9 +30052,9 @@ function editRows(doc2) {
   );
 }
 var onlyCase = (e) => e.was.length === e.became.length && e.was.toLowerCase() === e.became.toLowerCase();
-function editIn(doc2, e, view) {
+function editIn(doc2, e, view2) {
   const chain = chainOf2(doc2.views);
-  return view >= e.view ? mapSpan(chain, e.view, view, e.after) : mapSpan(chain, e.view - 1, view, e.before);
+  return view2 >= e.view ? mapSpan(chain, e.view, view2, e.after) : mapSpan(chain, e.view - 1, view2, e.before);
 }
 function byName(chars2) {
   const groups4 = [];
@@ -29972,12 +30070,12 @@ function byName(chars2) {
   };
   return groups4.map(({ ch, n: n3 }) => n3 === 1 ? one3(ch) : ch === " " ? `${n3} spaces` : `${n3} ${named5(ch, true)}`);
 }
-var shown4 = (ch) => ch !== " " && !labelled3(ch) && !combining(ch);
+var shown5 = (ch) => ch !== " " && !labelled3(ch) && !combining(ch);
 function things(text) {
   const chars2 = [...text];
   if (chars2.every((ch) => ch === " " || labelled3(ch))) return byName(chars2);
   const accents = chars2.findIndex(combining);
-  if (accents > 0 && chars2.slice(0, accents).every(shown4) && chars2.slice(accents).every(combining)) return [sentName(chars2.slice(0, accents).join("")), ...byName(chars2.slice(accents))];
+  if (accents > 0 && chars2.slice(0, accents).every(shown5) && chars2.slice(accents).every(combining)) return [sentName(chars2.slice(0, accents).join("")), ...byName(chars2.slice(accents))];
   return [sentName(text)];
 }
 var said2 = (text) => list6(things(text));
@@ -30180,14 +30278,14 @@ function stepText(doc2, frames, motion) {
   const edits2 = editRows(doc2);
   const tapes = el("div", { class: "nz-tapes" });
   const bands = el("div", { class: "nz-bands" });
-  const shown5 = rows6.map((_, i) => ({ cell: el("span", { class: "nz-c", "data-i": String(i) }), face: null, key: "none ", line: 0 }));
-  const text = el("div", { class: "nz-text", "aria-hidden": "true" }, tapes, bands, shown5.map((s2) => s2.cell));
+  const shown6 = rows6.map((_, i) => ({ cell: el("span", { class: "nz-c", "data-i": String(i) }), face: null, key: "none ", line: 0 }));
+  const text = el("div", { class: "nz-text", "aria-hidden": "true" }, tapes, bands, shown6.map((s2) => s2.cell));
   const spoken = el("p", { class: "nz-spoken" });
   const sheet = el("section", { class: "nz-sheet", role: "tabpanel", tabindex: "0", id: `nz-sheet-${++stages}` }, text, spoken);
   const home = frames.findIndex((f) => f.back);
   const labelled4 = frames.findIndex((f) => f.labels && f.view === 0 && !f.back);
   const rail = stepRail(
-    doc2.views.map((v, view) => ({ name: shortName2(v.step), note: plural6(v.bytes, "byte", "bytes"), title: view === 0 ? "The text you sent" : `The view that ${v.step} made` })),
+    doc2.views.map((v, view2) => ({ name: shortName2(v.step), note: plural6(v.bytes, "byte", "bytes"), title: view2 === 0 ? "The text you sent" : `The view that ${v.step} made` })),
     sheet,
     home >= 0 ? { name: "mapped back", title: "The queries, mapped back to the text you sent" } : void 0
   );
@@ -30237,7 +30335,7 @@ function stepText(doc2, frames, motion) {
   const clear = () => {
     for (const e of leaving2) e.remove();
     leaving2 = [];
-    for (const s2 of shown5) s2.cell.classList.remove("hop");
+    for (const s2 of shown6) s2.cell.classList.remove("hop");
   };
   const put3 = (e, x, y, width) => {
     e.style.transform = `translate(${n(x)}px, ${n(y)}px)`;
@@ -30254,7 +30352,7 @@ function stepText(doc2, frames, motion) {
   };
   const drawCells = (l, still) => {
     clear();
-    shown5.forEach((s2, i) => {
+    shown6.forEach((s2, i) => {
       const face = l.faces[i];
       if (!still && s2.line !== l.places[i].line) s2.cell.classList.add("hop");
       s2.line = l.places[i].line;
@@ -30296,14 +30394,14 @@ function stepText(doc2, frames, motion) {
     return e;
   };
   const drawBands = (still) => {
-    const view = frames[at8].view;
+    const view2 = frames[at8].view;
     const nth = /* @__PURE__ */ new Map();
     const wanted = /* @__PURE__ */ new Set();
     for (const m of marked4) {
       const key4 = bandKey(m.focus);
       const count9 = nth.get(key4) ?? 0;
       nth.set(key4, count9 + 1);
-      const cls = "query" in m.focus ? "nz-hit" : view === 0 ? "nz-edit nz-will" : "nz-edit";
+      const cls = "query" in m.focus ? "nz-hit" : view2 === 0 ? "nz-edit nz-will" : "nz-edit";
       stripsFor(m.span).forEach((strip3, k) => {
         const id = `${key4}.${count9}/${k}`;
         wanted.add(id);
@@ -30385,11 +30483,11 @@ function stepText(doc2, frames, motion) {
     }
   };
   const comeIn = (l) => {
-    const drawn3 = shown5.filter((_, i) => l.faces[i].look !== "none");
+    const drawn3 = shown6.filter((_, i) => l.faces[i].look !== "none");
     const pace = Math.min(TYPED_CHAR_MS, TYPED_MS / Math.max(1, drawn3.length));
     const from2 = /* @__PURE__ */ new Map();
     let k = 0;
-    shown5.forEach((s2, i) => {
+    shown6.forEach((s2, i) => {
       if (l.faces[i].look === "none") return;
       s2.cell.style.setProperty("--in", `${Math.round(k * pace)}ms`);
       const row3 = l.places[i].line;
@@ -30542,7 +30640,7 @@ var normalize2 = recipe({
     box6.replaceChildren(note6, figure15(doc2));
   }
 });
-var figures8 = 0;
+var figures9 = 0;
 var span3 = (s2) => `${s2.start}..${s2.end}`;
 function chips(text) {
   if (text === "") return el("span", { class: "vt-nothing", text: "nothing" });
@@ -30559,10 +30657,10 @@ function figure15(doc2) {
   const stage2 = stepText(doc2, frames, !reduced);
   const last4 = doc2.views.length - 1;
   const readings5 = [
-    ...edits2.flatMap((e) => [0, e.view - 1, e.view, last4].map((view) => editReads(doc2, e, view))),
+    ...edits2.flatMap((e) => [0, e.view - 1, e.view, last4].map((view2) => editReads(doc2, e, view2))),
     ...frames.flatMap((f) => doc2.queries.flatMap((_, i) => [queryReads(doc2, i, f), queryReads(doc2, i, f, queryIn(doc2, i, f).length - 1)]))
   ];
-  const id = `nz-t-${++figures8}`;
+  const id = `nz-t-${++figures9}`;
   const queryEls = doc2.queries.map(
     (q2) => el("tr", {}, el("th", { scope: "row", text: legible(q2.typed) }), q2.hits.map((h) => el("td", { class: "num", text: hitCell(h) })), el("td", { class: "num", text: hitCell(q2.sent) }))
   );
@@ -30710,11 +30808,11 @@ function overlaps3(a2, b) {
   if (b.start === b.end) return b.start > a2.start && b.start < a2.end;
   return a2.start < b.end && b.start < a2.end;
 }
-function changeOf2(sent5, view) {
-  if (view === "") return { kind: "deleted", label: "deleted" };
-  if (sent5 === "") return { kind: "inserted", label: view === " " ? "a space added" : `${readable(view)} added` };
-  if (view === " ") return { kind: "space", label: "became a space" };
-  return { kind: "replaced", label: `became ${readable(view)}` };
+function changeOf2(sent5, view2) {
+  if (view2 === "") return { kind: "deleted", label: "deleted" };
+  if (sent5 === "") return { kind: "inserted", label: view2 === " " ? "a space added" : `${readable(view2)} added` };
+  if (view2 === " ") return { kind: "space", label: "became a space" };
+  return { kind: "replaced", label: `became ${readable(view2)}` };
 }
 function cardLayout(source2, text, marks2, upper3, lower, width, folds = /* @__PURE__ */ new Set()) {
   const enc11 = new TextEncoder();
@@ -30786,9 +30884,9 @@ function cardLayout(source2, text, marks2, upper3, lower, width, folds = /* @__P
     const context2 = !overlaps3(m.upper, upper3) && !overlaps3(m.lower, lower);
     const u = indexRange(rows6[0], m.upper);
     const l = indexRange(rows6[1], m.lower);
-    const [sent5, view] = [spanDecoder.decode(srcBytes.subarray(m.upper.start, m.upper.end)), spanDecoder.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
-    const { kind, label } = changeOf2(sent5, view);
-    const hue2 = kindOf6(sent5, view, m.by.some((v) => folds.has(v)));
+    const [sent5, view2] = [spanDecoder.decode(srcBytes.subarray(m.upper.start, m.upper.end)), spanDecoder.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
+    const { kind, label } = changeOf2(sent5, view2);
+    const hue2 = kindOf6(sent5, view2, m.by.some((v) => folds.has(v)));
     const [t, b] = [xRange(rows6[0], u), xRange(rows6[1], l)];
     wedges.push({ kind, hue: hue2, label, upper: u, lower: l, top: t, bottom: b, labelX: (t[0] + t[1] + b[0] + b[1]) / 4, lane: 0, context: context2 });
   }
@@ -31358,7 +31456,7 @@ init_turbo_analysis_pb();
 var enc6 = new TextEncoder();
 var APART3 = " | ";
 function pairDoc(text) {
-  const views2 = text.texts.map((view) => view.split(APART3));
+  const views2 = text.texts.map((view2) => view2.split(APART3));
   const names5 = text.steps.map(shortName2);
   views2.forEach((words4, k) => {
     if (words4.length !== views2[0].length) throw new Error(`a step left nothing of a word, so the pairs can't be told apart after ${names5[k - 1]}: ${views2[0].length} words were sent, and ${words4.length} came back`);
@@ -31605,13 +31703,13 @@ var pairs2 = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: pairsLine(doc2) }), figure17(doc2));
   }
 });
-var figures9 = 0;
+var figures10 = 0;
 function figure17(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = pairStory(doc2);
   const rows6 = pairRows(doc2, frames);
   const last4 = doc2.names.length - 1;
-  const id = `np-t-${++figures9}`;
+  const id = `np-t-${++figures10}`;
   const rowEls = doc2.pairs.map(
     (p) => el(
       "tr",
@@ -31719,11 +31817,11 @@ var waysReads = (doc2, i) => {
 var waysTable = (doc2) => rowsOf6(doc2).map((row3) => [doc2.text.slice(row3.start, row3.end), ...doc2.ways.map((w, k) => w.found ? made6(doc2, row3, row3.by[k]) || "missed" : "no model")]);
 
 // demo/web/src/learn/waysview.ts
-var figures10 = 0;
+var figures11 = 0;
 function waysFigure(doc2) {
   const frames = waysStory(doc2);
   const rows6 = rowsOf6(doc2);
-  const id = `wy-${++figures10}`;
+  const id = `wy-${++figures11}`;
   const marks2 = [];
   const lanes = doc2.ways.map((way, w) => {
     const text = el("p", { class: "wy-text" });
@@ -32203,9 +32301,9 @@ function straight(a2, b) {
   const part6 = (t) => at4(a2.x + (b.x - a2.x) * t, a2.y + (b.y - a2.y) * t);
   return [a2, part6(1 / 3), part6(2 / 3), b];
 }
-function phraseBox(words4, { words: own4, labels: labels2 }, layout3, view, head2, tagged) {
-  const { words: places, labels: beside } = layout3[view];
-  const parts4 = (i) => [{ ...places[i], width: own4[i], height: WORD + (tagged ? TAG : 0) }, ...view === "line" && layout3.row ? [] : [{ ...beside[i], width: labels2[i], height: LABEL2 }]];
+function phraseBox(words4, { words: own4, labels: labels2 }, layout3, view2, head2, tagged) {
+  const { words: places, labels: beside } = layout3[view2];
+  const parts4 = (i) => [{ ...places[i], width: own4[i], height: WORD + (tagged ? TAG : 0) }, ...view2 === "line" && layout3.row ? [] : [{ ...beside[i], width: labels2[i], height: LABEL2 }]];
   const all2 = new Set(subtree(words4, head2));
   const its = [...all2].flatMap(parts4);
   const [left, top2] = [Math.min(...its.map((b) => b.x)), Math.min(...its.map((b) => b.y))];
@@ -32401,14 +32499,14 @@ var parse = recipe({
     box6.replaceChildren(parses.length === 1 ? figure18(parses[0]).root : tabbed(parses));
   }
 });
-var figures11 = 0;
+var figures12 = 0;
 function figure18(sentence5) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `dp-${++figures11}`;
+  const id = `dp-${++figures12}`;
   const { words: words4 } = sentence5;
   const tagged = words4.some((w) => w.tag !== "");
   const frames = story13(sentence5);
-  const view = treePicture(sentence5);
+  const view2 = treePicture(sentence5);
   const rowEls = words4.map((_, i) => {
     const [number, word, ...rest2] = cells3(sentence5, i, tagged);
     return el("tr", {}, el("td", { class: "num", text: number }), el("th", { scope: "row", text: word }), rest2.map((text) => el("td", { text })));
@@ -32425,16 +32523,16 @@ function figure18(sentence5) {
       idle: IDLE12,
       readings: words4.map((_, i) => reads4(sentence5, i)),
       reads: (i) => reads4(sentence5, i),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(i) {
-        view.light(i);
+        view2.light(i);
         rowEls.forEach((tr, row3) => tr.classList.toggle("lit", row3 === i));
       }
     },
     reduced
   );
-  view.onPoint((i, by) => told2.point(i, howOf(by)));
-  view.onTurn((row3) => {
+  view2.onPoint((i, by) => told2.point(i, howOf(by)));
+  view2.onTurn((row3) => {
     for (const f of frames) if (f.stage === "tree") f.says = treeSays(row3);
     told2.again();
   });
@@ -32442,13 +32540,13 @@ function figure18(sentence5) {
   const root = el(
     "div",
     { class: "dp-figure" },
-    el("div", { class: "turbo-stage dp-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage dp-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each word with its head and its relation." }), tableBox)
   );
   return { root, end: () => told2.seek(frames.length - 1) };
 }
 function tabbed(parses) {
-  const id = `dp-tabs-${++figures11}`;
+  const id = `dp-tabs-${++figures12}`;
   const panel = el("div", { role: "tabpanel", id: `${id}-panel` });
   const name2 = ({ text, start: start4, end: end2 }) => text.slice(start4, end2).trim().replace(/\s+/g, " ");
   const tabs = parses.map((p, k) => el("button", { type: "button", role: "tab", class: "dp-tab", id: `${id}-${k}`, "aria-controls": panel.id, text: name2(p) }));
@@ -32462,9 +32560,9 @@ function tabbed(parses) {
       t.tabIndex = k === at8 ? 0 : -1;
     });
     panel.setAttribute("aria-labelledby", tabs[at8].id);
-    const shown5 = figure18(parses[at8]);
-    panel.replaceChildren(shown5.root);
-    if (turned) shown5.end();
+    const shown6 = figure18(parses[at8]);
+    panel.replaceChildren(shown6.root);
+    if (turned) shown6.end();
   };
   tabs.forEach((t, k) => t.addEventListener("click", () => choose(k, true)));
   tabKeys(row3, tabs, (k) => choose(k, true));
@@ -32606,7 +32704,7 @@ function foundReads(doc2, at8) {
   }
   return say2`${what} ${how[f.tier]}${edit ? ` It becomes ${quoted2(edit.now.replace(/\s+/g, " "))}.` : ""}`;
 }
-function rowReads({ masked }, { kind, found: found3, risk }) {
+function rowReads2({ masked }, { kind, found: found3, risk }) {
   const counted3 = Number(risk.weighted.toFixed(2));
   const weight = WEIGHTS[risk.severity];
   const left = masked?.risk.kinds.find((k) => k.kind === kind);
@@ -32672,7 +32770,7 @@ function keyFrom4(pieces5, rows6, from2, key4) {
   };
   return to2[key4];
 }
-var readings3 = (doc2) => [...doc2.found.map((_, i) => foundReads(doc2, i)), ...rowsOf7(doc2).map((row3) => rowReads(doc2, row3)), scoreReads(doc2)].sort((a2, b) => plain3(b).length - plain3(a2).length);
+var readings3 = (doc2) => [...doc2.found.map((_, i) => foundReads(doc2, i)), ...rowsOf7(doc2).map((row3) => rowReads2(doc2, row3)), scoreReads(doc2)].sort((a2, b) => plain3(b).length - plain3(a2).length);
 
 // demo/web/src/learn/piitext.ts
 init_dom();
@@ -32775,12 +32873,12 @@ function piiText(doc2) {
     let from2 = 0;
     rows6.forEach(({ kind }, k) => {
       const its = to2.kinds.find((r) => r.kind === kind)?.points ?? 0;
-      const shown5 = Math.min(its, Math.max(0, at8 - from2));
+      const shown6 = Math.min(its, Math.max(0, at8 - from2));
       bars[k].style.left = share5(from2);
-      bars[k].style.width = share5(shown5);
-      bars[k].classList.toggle("pi-none", shown5 === 0);
-      pointsOf[k].textContent = points(shown5);
-      pointsOf[k].classList.toggle("pi-none", shown5 === 0);
+      bars[k].style.width = share5(shown6);
+      bars[k].classList.toggle("pi-none", shown6 === 0);
+      pointsOf[k].textContent = points(shown6);
+      pointsOf[k].classList.toggle("pi-none", shown6 === 0);
       from2 += its;
     });
     pin.style.left = share5(at8);
@@ -32967,12 +33065,12 @@ function docOf4(answer3, request) {
   });
   return { text, found: places, risk, masked: { mask, text: typed2.rawText || text, edits: edits2, risk: riskOf(typedOf(second2)) } };
 }
-var figures12 = 0;
+var figures13 = 0;
 function figure19(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `pi-${++figures12}`;
+  const id = `pi-${++figures13}`;
   const frames = story14(doc2);
-  const view = piiText(doc2);
+  const view2 = piiText(doc2);
   const rows6 = rowsOf7(doc2);
   const { masked } = doc2;
   const line2 = ([first3, kind, ...rest2]) => el("tr", {}, el("th", { scope: "row", text: first3 }), el("td", {}, el("code", { text: kind })), rest2.map((text) => el("td", { text })));
@@ -32990,10 +33088,10 @@ function figure19(doc2) {
       label: masked ? "From the text to its masked copy" : "From the text to its score",
       idle: doc2.found.length ? IDLE13 : "",
       readings: readings3(doc2),
-      reads: (focus) => "piece" in focus ? foundReads(doc2, focus.piece) : rows6[focus.row] ? rowReads(doc2, rows6[focus.row]) : scoreReads(doc2),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      reads: (focus) => "piece" in focus ? foundReads(doc2, focus.piece) : rows6[focus.row] ? rowReads2(doc2, rows6[focus.row]) : scoreReads(doc2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         const its = focus === null ? [] : "piece" in focus ? [focus.piece] : rows6[focus.row]?.found ?? [];
         const has2 = (k) => (masked ? masked.edits[k].found : rows6[k].found).some((i) => its.includes(i));
         rowEls.forEach((tr, k) => tr.classList.toggle("lit", has2(k)));
@@ -33001,12 +33099,12 @@ function figure19(doc2) {
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i === null ? null : masked ? { piece: masked.edits[i].found[0] } : { row: i }, howOf(by)));
   return el(
     "div",
     { class: "pi-figure" },
-    el("div", { class: "turbo-stage pi-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage pi-stage" }, told2.says, view2.root, told2.clock, told2.line),
     rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: masked ? "What the server found, and what stands there now." : "Each kind, how the server knows it, and its points." }), tableBox) : null
   );
 }
@@ -33145,13 +33243,13 @@ function nearest3(at8, [x, y], reach2) {
 }
 
 // demo/web/src/learn/atlaswalk.ts
-var figures13 = 0;
+var figures14 = 0;
 var DOT = 6;
 var HIT2 = 13;
 function atlasWalk(doc2) {
   const frames = walkStory(doc2);
   const groups4 = sectionsOf(doc2);
-  const id = `aw-${++figures13}`;
+  const id = `aw-${++figures14}`;
   const narrow = matchMedia("(max-width: 40rem)").matches;
   const [W6, H4, pad2] = narrow ? [330, 330, 34] : [660, 380, 46];
   const every2 = [...doc2.chunks, ...groups4.length ? doc2.sections.dots : []];
@@ -33400,11 +33498,11 @@ var arrowRows = (doc2) => doc2.arrows.map((a2) => [numbered2(doc2, a2.subject), 
 
 // demo/web/src/learn/arrowladder.ts
 var ROW3 = 44;
-var figures14 = 0;
+var figures15 = 0;
 function arrowLadder(doc2) {
   const frames = relationStory(doc2);
   const home = homes(doc2);
-  const id = `al-${++figures14}`;
+  const id = `al-${++figures15}`;
   const names5 = doc2.mentions.map((m, i) => el("div", { class: "al-name" }, el("span", { class: "al-number", text: `[${i}]` }), " ", el("b", { text: m.text }), " ", el("small", { text: m.kind })));
   const drawn3 = s("svg", { class: "al-arrows", "aria-hidden": "true" });
   const root = el("div", { class: "al-ladder", role: "group", "aria-label": "The names in the order of the text, with the arrows between them" }, names5, drawn3);
@@ -33424,11 +33522,11 @@ function arrowLadder(doc2) {
     const wide2 = root.clientWidth;
     const from2 = Math.max(0, ...names5.map((n3) => n3.offsetWidth)) + 10;
     const room = Math.max(60, wide2 - from2 - 8);
-    const shown5 = doc2.arrows.slice(0, frame2.arrows);
+    const shown6 = doc2.arrows.slice(0, frame2.arrows);
     drawn3.setAttribute("width", String(wide2));
     drawn3.setAttribute("height", String(doc2.mentions.length * ROW3));
     drawn3.replaceChildren(
-      ...shown5.flatMap((a2, k) => {
+      ...shown6.flatMap((a2, k) => {
         const [y1, y2] = [a2.subject, a2.object].map((i, end2) => rows6[i] * ROW3 + ROW3 / 2 + (end2 ? 5 : -5) * Math.sign(rows6[a2.subject] - rows6[a2.object] || 1) * -1);
         const depth = Math.min(room - 4, 34 + k % 4 * room / 9);
         const x = from2 + depth;
@@ -33668,9 +33766,9 @@ function rankList(heads, label) {
   const root = el("div", { class: "rk-list", tabindex: "0", role: "group", "aria-label": label }, table2);
   let tell = () => {
   };
-  let shown5 = [];
+  let shown6 = [];
   const put3 = listMoves(root, table2, body2);
-  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.key, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown6[i].row.key, by));
   const build = (row3) => {
     const bars = row3.bar.map((b) => el("i", { style: `width: ${percent(b.share)}; background: var(--hue-${b.hue})` }));
     const words4 = row3.words.map((w) => w.mark ? el("mark", { text: w.text }) : w.text);
@@ -33686,12 +33784,12 @@ function rankList(heads, label) {
   return {
     root,
     show(rows6, ms2) {
-      const widths2 = new Map(shown5.map((s2) => [s2.row.key, s2.bars.map((b) => b.style.width)]));
-      shown5 = rows6.map(build);
-      put3(shown5.map(({ row: row3, tr }) => ({ key: row3.key, tr })), ms2);
-      walk3.moved(shown5.map((s2) => s2.tr));
+      const widths2 = new Map(shown6.map((s2) => [s2.row.key, s2.bars.map((b) => b.style.width)]));
+      shown6 = rows6.map(build);
+      put3(shown6.map(({ row: row3, tr }) => ({ key: row3.key, tr })), ms2);
+      walk3.moved(shown6.map((s2) => s2.tr));
       if (!(ms2 > 0)) return;
-      for (const { row: row3, bars } of shown5) {
+      for (const { row: row3, bars } of shown6) {
         const was = widths2.get(row3.key);
         if (was === void 0) continue;
         bars.forEach((bar5, i) => {
@@ -33701,7 +33799,7 @@ function rankList(heads, label) {
       }
     },
     light(key4) {
-      for (const { row: row3, tr } of shown5) tr.classList.toggle("lit", row3.key === key4);
+      for (const { row: row3, tr } of shown6) tr.classList.toggle("lit", row3.key === key4);
     },
     onPoint(f) {
       tell = f;
@@ -33721,12 +33819,12 @@ function holdsHeight(inner) {
 }
 var FRAME_MS19 = 4600;
 var MOVE_MS19 = 1400;
-var figures15 = 0;
+var figures16 = 0;
 var hueKey2 = (names5, hues = names5.map((_, i) => i)) => el("p", { class: "rk-key" }, names5.map((name2, i) => el("span", {}, el("i", { style: `background: var(--hue-${hues[i]})`, "aria-hidden": "true" }), name2)));
 function rankFigure(story20) {
   const { frames, above } = story20;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rk-${++figures15}`;
+  const id = `rk-${++figures16}`;
   const list7 = rankList(story20.heads, story20.label);
   if (frames.every((f) => f.rows.every((r) => !r.note))) list7.root.classList.add("rk-noteless");
   if (story20.dense) list7.root.classList.add("rk-dense");
@@ -34813,14 +34911,14 @@ function shelves(doc2) {
   const others2 = [...new Set(doc2.entries.map((e) => e.licenceClass))].filter((cls) => !known3.has(cls)).map((cls) => ({ cls, name: cls, means: "look it up in the class table" }));
   return [...SHELVES, ...others2].map((s2) => ({ ...s2, ids: doc2.entries.filter((e) => e.licenceClass === s2.cls).map((e) => e.id) })).filter((s2) => s2.ids.length);
 }
-var thousands = (n3) => n3.toLocaleString("en-US");
+var thousands2 = (n3) => n3.toLocaleString("en-US");
 var shelfOf = (doc2) => SHELVES.find((s2) => s2.cls === doc2.licenceClass)?.name ?? doc2.licenceClass;
 function catalogStory(doc2) {
   const kinds3 = shelves(doc2);
   const sources2 = doc2.sources.length ? ` Trained on ${listed2(doc2.sources.map((s2) => `${s2.name} (${s2.licence})`))}.` : " It names no training data.";
   return [
     { says: say2`The catalog lists ${count2(doc2.entries.length, "thing")} on ${count2(kinds3.length, "shelf", "shelves")}. Reading the list downloads none of them.`, stage: "shelves" },
-    { says: say2`This is ${quoted2(doc2.id)}, version ${doc2.version}: ${count2(doc2.files, "file")}, ${thousands(doc2.bytes)} bytes.`, stage: "entry" },
+    { says: say2`This is ${quoted2(doc2.id)}, version ${doc2.version}: ${count2(doc2.files, "file")}, ${thousands2(doc2.bytes)} bytes.`, stage: "entry" },
     { says: say2`Its own licence is ${doc2.licence}.${sources2} The strictest of these picks the shelf: ${shelfOf(doc2)}.`, stage: "licence" },
     {
       says: say2`${doc2.terms.length ? `To install it, you'd first accept ${listed2(doc2.terms)}. You haven't done that by reading this.` : "There are no terms to accept before you install it."} Listed, installed and loaded are three different things.`,
@@ -35194,12 +35292,12 @@ var ranking = (doc2) => el("div", {}, el("p", { class: "cx-query" }, "Question: 
   columns: ["chunk", "apart", "together"],
   rows: askedRows(doc2)
 }));
-var figures16 = 0;
+var figures17 = 0;
 function figure20(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `pw-${++figures16}`;
+  const id = `pw-${++figures17}`;
   const frames = windowStory(doc2);
-  const view = windowView(doc2);
+  const view2 = windowView(doc2);
   const rows6 = pairRows2(doc2).map(([name2, ...scores]) => el("tr", {}, el("th", { scope: "row", text: name2 }), scores.map((text) => el("td", { class: "num", text }))));
   const head2 = el("thead", {}, el("tr", {}, ["chunks", "apart", "together"].map((text) => el("th", { scope: "col", text }))));
   const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The cosine of each pair of chunks" }, el("table", { class: "turbo-matrix vt-table", "aria-labelledby": id }, head2, el("tbody", {}, rows6)));
@@ -35213,21 +35311,21 @@ function figure20(doc2) {
       idle: "Point at a chunk to count its pieces, or at a pair in the table to find its two chunks.",
       readings: [...doc2.pairs.map((_, i) => pairReads2(doc2, i)), ...doc2.chunks.map((_, i) => chunkReads2(doc2, i))],
       reads: (focus) => "pair" in focus ? pairReads2(doc2, focus.pair) : chunkReads2(doc2, focus.chunk),
-      show: (frame2) => view.show(frames[frame2]),
+      show: (frame2) => view2.show(frames[frame2]),
       light(focus, frame2) {
         const pair2 = focus === null ? frames[frame2].pair : "pair" in focus ? focus.pair : null;
-        view.light(focus !== null && "chunk" in focus ? [focus.chunk] : pairOf(pair2));
+        view2.light(focus !== null && "chunk" in focus ? [focus.chunk] : pairOf(pair2));
         rows6.forEach((tr, i) => tr.classList.toggle("lit", i === pair2));
       }
     },
     reduced
   );
-  view.onPoint((chunk, by) => told2.point(chunk === null ? null : { chunk }, howOf(by)));
+  view2.onPoint((chunk, by) => told2.point(chunk === null ? null : { chunk }, howOf(by)));
   rowWalk(box6, rows6, (pair2, by) => told2.point(pair2 === null ? null : { pair: pair2 }, howOf(by)));
   return el(
     "div",
     { class: "rc-figure pooled-result" },
-    el("div", { class: "turbo-stage rk-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage rk-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: `The cosine of each of the ${doc2.pairs.length} pairs of chunks, both ways` }), box6)
   );
 }
@@ -35518,14 +35616,14 @@ function quantView(doc2, dims2, reads8) {
     fade(outKey, marks2.length ? at8.outside : 0);
   };
   const drawRuler = () => {
-    const shown5 = dims2[chosen ?? now];
-    const from2 = chosen === null && at8.slide < 1 ? dims2[before2] : shown5;
+    const shown6 = dims2[chosen ?? now];
+    const from2 = chosen === null && at8.slide < 1 ? dims2[before2] : shown6;
     const slide = chosen === null ? smooth2(at8.slide) : 1;
-    const [a2, b] = [rulerMap(from2, width), rulerMap(shown5, width)];
+    const [a2, b] = [rulerMap(from2, width), rulerMap(shown6, width)];
     const mix3 = (of2) => lerp5(of2(a2), of2(b), slide);
-    const d = slide < 0.5 ? from2 : shown5;
+    const d = slide < 0.5 ? from2 : shown6;
     const m = slide < 0.5 ? a2 : b;
-    const col = lerp5(column(from2.at), column(shown5.at), slide);
+    const col = lerp5(column(from2.at), column(shown6.at), slide);
     cursor.setAttribute("d", ROWS4.map((row3, k) => `M${n(col)} ${row3.top - 2}V${k === 2 ? CARD2 - 4 : row3.top + row3.h + 2}`).join(""));
     const [left, right2] = [Math.max(0.5, col - 7), Math.min(width - 0.5, col + 7)];
     const corners = [left < 9 ? `M0.5 ${CARD2 + 1}` : `M0.5 ${CARD2 + 9}q0 -8 8 -8`, right2 > width - 9 ? `H${n(width - 0.5)}` : `H${n(width - 8.5)}q8 0 8 8`];
@@ -35536,7 +35634,7 @@ function quantView(doc2, dims2, reads8) {
     fade(key4, part3(at8.rain, 0, 0.3));
     const room = LINE3 - PIN - 10;
     const r = dotSize(doc2.samples.length, width, room);
-    const places = [from2, shown5].map((dim, k) => {
+    const places = [from2, shown6].map((dim, k) => {
       const map2 = k ? b : a2;
       const xs = doc2.samples.map((v) => map2.x(v[dim.at]));
       return { xs, ups: piles(xs, r, room) };
@@ -35756,13 +35854,13 @@ var CHIPS = [
   { name: "binary", size: "1 bit", from: "bits", value: (d) => String(d.bit), note: () => "" }
 ];
 var ARRIVES = 0.6;
-var figures17 = 0;
+var figures18 = 0;
 function figure21(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `qz-${++figures17}`;
+  const id = `qz-${++figures18}`;
   const dims2 = dimensions(doc2);
   const frames = quantStory(doc2, dims2);
-  const view = quantView(doc2, dims2, (d) => plain3(dimensionReads(dims2[d])));
+  const view2 = quantView(doc2, dims2, (d) => plain3(dimensionReads(dims2[d])));
   const chips3 = CHIPS.map((c) => {
     const [value, note6] = [el("span", { class: "qz-number" }), el("span", { class: "qz-note" })];
     return { ...c, value, of: c.value, note: note6, noteOf: c.note, root: el("div", { class: "qz-chip" }, el("span", { class: "qz-chip-name" }, c.mark ? el("i", { class: c.mark, "aria-hidden": "true" }) : "", c.name, c.size ? el("small", { text: ` ${c.size}` }) : ""), value, note6) };
@@ -35794,25 +35892,25 @@ function figure21(doc2) {
       reads: (dim) => dimensionReads(dims2[dim]),
       show(frame2, ms2) {
         move2 = ms2;
-        view.show(frames[frame2], ms2);
+        view2.show(frames[frame2], ms2);
       },
       light(dim, frame2) {
-        const shown5 = view.point(dim);
+        const shown6 = view2.point(dim);
         clearTimeout(coming);
-        if (move2 > 0 && dim === null) coming = window.setTimeout(() => fill2(shown5, frames[frame2].part), move2 * ARRIVES);
-        else fill2(shown5, frames[frame2].part);
+        if (move2 > 0 && dim === null) coming = window.setTimeout(() => fill2(shown6, frames[frame2].part), move2 * ARRIVES);
+        else fill2(shown6, frames[frame2].part);
         move2 = 0;
         rowEls.forEach((tr, i) => tr.classList.toggle("lit", i === dim));
       }
     },
     reduced
   );
-  view.onPoint((dim, by) => told2.point(dim, howOf(by)));
+  view2.onPoint((dim, by) => told2.point(dim, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i, howOf(by)));
   return el(
     "div",
     { class: "rc-figure" },
-    el("div", { class: "turbo-stage qz-stage" }, told2.says, view.root, el("div", { class: "qz-chips" }, chips3.map((c) => c.root)), told2.clock, told2.line),
+    el("div", { class: "turbo-stage qz-stage" }, told2.says, view2.root, el("div", { class: "qz-chips" }, chips3.map((c) => c.root)), told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: tableSays3(dims2) }), tableBox)
   );
 }
@@ -35936,18 +36034,18 @@ function catView(total, grin, label) {
   const drawing = cat(total, grin);
   const squares = drawing.squares.map((s2) => s("rect", { class: `rc-${s2.part}`, x: s2.col + 0.08, y: s2.row + 0.08, width: 0.84, height: 0.84, rx: 0.17 }));
   const root = s("svg", { class: "rc-cat", viewBox: `0 0 ${drawing.cols} ${drawing.rows}`, role: "img", "aria-label": label(0) }, ...squares);
-  let shown5 = 0;
+  let shown6 = 0;
   let moving = null;
   const set3 = (count8) => {
-    for (let i = Math.min(shown5, count8); i < Math.max(shown5, count8); i++) squares[i].classList.toggle("on", i < count8);
-    shown5 = count8;
+    for (let i = Math.min(shown6, count8); i < Math.max(shown6, count8); i++) squares[i].classList.toggle("on", i < count8);
+    shown6 = count8;
   };
   return {
     root,
     show(count8, ms2) {
       moving?.stop();
       root.setAttribute("aria-label", label(count8));
-      const from2 = shown5;
+      const from2 = shown6;
       moving = move(count8 === from2 ? 0 : ms2, (t) => set3(Math.round(from2 + (count8 - from2) * ease3(t))), () => root.isConnected);
     }
   };
@@ -35964,22 +36062,22 @@ function hitList(text, label) {
   const root = el("div", { class: "rc-list", tabindex: "0", role: "group", "aria-label": label }, table2);
   let tell = () => {
   };
-  let shown5 = [];
+  let shown6 = [];
   const put3 = listMoves(root, table2, body2);
-  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].hit.sentence, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown6[i].hit.sentence, by));
   return {
     root,
     show(hits, scored3, ms2) {
       scoredEl.textContent = scored3;
-      shown5 = hits.map((hit) => ({
+      shown6 = hits.map((hit) => ({
         hit,
         tr: el("tr", { class: rowClass(hit) || void 0 }, el("td", { class: "rc-place" }, placeMark2(grouped(hit.place), hit.wanted)), el("td", { class: "rc-text", title: text(hit.sentence) }, el("span", { text: text(hit.sentence) })), el("td", { class: "rc-score", text: hit.score }))
       }));
-      put3(shown5.map(({ hit, tr }) => ({ key: hit.sentence, tr })), ms2);
-      walk3.moved(shown5.map((r) => r.tr));
+      put3(shown6.map(({ hit, tr }) => ({ key: hit.sentence, tr })), ms2);
+      walk3.moved(shown6.map((r) => r.tr));
     },
     light(sentence5) {
-      for (const { hit, tr } of shown5) tr.classList.toggle("lit", hit.sentence === sentence5);
+      for (const { hit, tr } of shown6) tr.classList.toggle("lit", hit.sentence === sentence5);
     },
     onPoint(f) {
       tell = f;
@@ -35989,13 +36087,13 @@ function hitList(text, label) {
 
 // demo/web/src/learn/placegrid.ts
 init_dom();
-var PLACES = 100;
+var PLACES2 = 100;
 var ROW4 = 10;
 var CELL2 = 14;
 var GAP4 = 2;
 var PITCH = CELL2 + GAP4;
 function placeGrid(wanted, n3) {
-  const places = Math.min(PLACES, n3);
+  const places = Math.min(PLACES2, n3);
   const rows6 = Math.ceil(places / ROW4);
   const at8 = (place6) => ({ x: (place6 - 1) % ROW4 * PITCH, y: Math.floor((place6 - 1) / ROW4) * PITCH });
   const cells8 = Array.from({ length: places }, (_, k) => s("rect", { class: "rc-cell", ...at8(k + 1), width: CELL2, height: CELL2, rx: 2.5 }));
@@ -36015,7 +36113,7 @@ function placeGrid(wanted, n3) {
     show(now, taken, ms2) {
       cells8.forEach((cell, k) => {
         cell.classList.toggle("in", k < taken);
-        cell.style.transitionDelay = ms2 > 0 && k >= ROW4 ? `${Math.round((k - ROW4) / PLACES * ms2)}ms` : "";
+        cell.style.transitionDelay = ms2 > 0 && k >= ROW4 ? `${Math.round((k - ROW4) / PLACES2 * ms2)}ms` : "";
       });
       drawing.style.setProperty("--ms", `${Math.round(ms2)}ms`);
       let far = 0;
@@ -36129,14 +36227,14 @@ var recall3 = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got3.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure22(doc2, want.candidates));
   }
 });
-var figures18 = 0;
+var figures19 = 0;
 function figure22(doc2, candidates) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rc-${++figures18}`;
+  const id = `rc-${++figures19}`;
   const n3 = doc2.sentences.length;
   const top2 = topOf(doc2);
   const squares = squaresOf(doc2);
-  const most2 = Math.min(PLACES, n3);
+  const most2 = Math.min(PLACES2, n3);
   let taken = Math.min(most2, Math.max(top2, candidates));
   let search3 = doc2.searches[0];
   const query = el("select", {}, doc2.searches.map((s2, k) => el("option", { value: String(k), text: s2.query })));
@@ -36607,11 +36705,11 @@ function solveFigure(doc2, s2) {
     cells8.forEach((c, i) => {
       const filled2 = i >= f.filled;
       const fresh2 = f.kind === "start" && i === f.start;
-      const shown5 = filled2 ? fresh2 ? grow : 1 : 0;
+      const shown6 = filled2 ? fresh2 ? grow : 1 : 0;
       c.g.classList.toggle("filled", filled2);
       c.g.classList.toggle("now", fresh2);
       c.g.classList.toggle("walk", starts.has(i) && walk3 > 0);
-      for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown5);
+      for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown6);
       c.lift.setAttribute("transform", fresh2 ? `translate(0 ${n(-(1 - settle4(grow)) * 8)})` : "");
     });
   }
@@ -37195,13 +37293,13 @@ var stems = recipe({
     box6.replaceChildren(figure24(doc2));
   }
 });
-var figures19 = 0;
+var figures20 = 0;
 function figure24(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `st-${++figures19}`;
+  const id = `st-${++figures20}`;
   const frames = story3(doc2);
   const groups4 = groupsOf(doc2.words);
-  const view = stemCards(doc2, "The text and the cards of its index. The left and right arrow keys walk the words of the text.");
+  const view2 = stemCards(doc2, "The text and the cards of its index. The left and right arrow keys walk the words of the text.");
   const line2 = (r, cls) => el("tr", { class: cls }, el("th", { scope: "row", text: r.stem }), el("td", { text: r.words }), el("td", { class: "num", text: String(r.count) }));
   const rowEls = rows2(doc2).map((r) => line2(r));
   const stops3 = stopRow(doc2);
@@ -37222,9 +37320,9 @@ function figure24(doc2) {
       idle: IDLE17,
       readings: [...doc2.words.map((_, i) => wordReads(doc2, i)), ...groups4.map((g) => stemReads(doc2, g.stem))],
       reads: (focus) => "word" in focus ? wordReads(doc2, focus.word) : stemReads(doc2, focus.stem),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         const word = focus && "word" in focus ? doc2.words[focus.word] : null;
         const stem = focus && "stem" in focus ? focus.stem : word && !word.stop ? word.stem : null;
         rowEls.forEach((tr, k) => tr.classList.toggle("lit", groups4[k].stem === stem));
@@ -37232,12 +37330,12 @@ function figure24(doc2) {
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i === null ? null : { stem: groups4[i].stem }, howOf(by)));
   return el(
     "div",
     { class: "st-figure" },
-    el("div", { class: "turbo-stage st-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage st-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each stem, with the words of the text that have it." }), tableBox)
   );
 }
@@ -37490,10 +37588,10 @@ function timeline3(run6, reduced) {
     }
     for (const st of stagesOf(rows6)) {
       if (rows6.slice(st.first, st.last + 1).every((r) => r.arrival === void 0 || r.arrival >= k)) continue;
-      const shown5 = rows6.map((r, i) => ({ r, i })).filter(({ r, i }) => i >= st.first && i <= st.last && r.arrival !== void 0 && r.arrival < k && r.stage === st.stage);
-      if (!shown5.length) continue;
-      const y1 = L.laneY(shown5[0].i) - 9;
-      const y2 = L.laneY(shown5[shown5.length - 1].i) + 9;
+      const shown6 = rows6.map((r, i) => ({ r, i })).filter(({ r, i }) => i >= st.first && i <= st.last && r.arrival !== void 0 && r.arrival < k && r.stage === st.stage);
+      if (!shown6.length) continue;
+      const y1 = L.laneY(shown6[0].i) - 9;
+      const y2 = L.laneY(shown6[shown6.length - 1].i) + 9;
       const bx = L.stageW - 8;
       out2.push(
         s("path", { class: "tl-bracket", d: `M${bx + 5},${n(y1)}H${bx}V${n(y2)}H${bx + 5}` }),
@@ -37798,8 +37896,8 @@ var stream = recipe({
       end: null
     };
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const view = timeline3(run6, reduced);
-    box6.replaceChildren(el("p", { class: "turbo-note tl-note", text: noteOf(run6.sent) }), view.root);
+    const view2 = timeline3(run6, reduced);
+    box6.replaceChildren(el("p", { class: "turbo-note tl-note", text: noteOf(run6.sent) }), view2.root);
     const own4 = new AbortController();
     let stoppedAt = null;
     let cancelledAt = null;
@@ -37810,7 +37908,7 @@ var stream = recipe({
     };
     if (ctx.signal.aborted) relay();
     else ctx.signal.addEventListener("abort", relay);
-    view.start(t0);
+    view2.start(t0);
     try {
       for await (const event2 of ctx.clients.analysis.analyzeDocumentProgressive(request, { signal: own4.signal, timeoutMs: deadline })) {
         const at8 = performance.now() - t0;
@@ -37818,17 +37916,17 @@ var stream = recipe({
         if (cancelAfter !== void 0 && run6.arrivals.length >= cancelAfter) {
           cancelledAt = performance.now() - t0;
           own4.abort();
-          view.arrived();
+          view2.arrived();
           break;
         }
-        view.arrived();
+        view2.arrived();
       }
       run6.end = cancelledAt !== null ? { how: "cancelled", at: cancelledAt } : stoppedAt !== null ? { how: "stopped", at: stoppedAt } : { how: "complete", at: performance.now() - t0 };
     } catch (e) {
       const at8 = performance.now() - t0;
       const how = endOf(e, cancelledAt !== null, stoppedAt !== null, deadline);
       if (!how) {
-        view.halt();
+        view2.halt();
         throw e;
       }
       run6.end = { ...how, at: how.how === "cancelled" ? cancelledAt ?? at8 : how.how === "stopped" ? stoppedAt ?? at8 : at8 };
@@ -37836,7 +37934,7 @@ var stream = recipe({
       ctx.signal.removeEventListener("abort", relay);
     }
     run6.end = settled(run6.end, run6);
-    view.ended();
+    view2.ended();
     return statusOf(run6);
   }
 });
@@ -38271,13 +38369,13 @@ var tiers = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure25(doc2));
   }
 });
-var figures20 = 0;
+var figures21 = 0;
 function figure25(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tw-${++figures20}`;
+  const id = `tw-${++figures21}`;
   const frames = story16(doc2);
   const lines2 = linesOf2(doc2);
-  const view = watchRow(doc2);
+  const view2 = watchRow(doc2);
   const n3 = doc2.copies.length;
   const rowEls = lines2.map((l) => el("tr", {}, el("th", { scope: "row" }, el("code", { text: doc2.copies[l.copy].name })), cells5(l).map((text) => el("td", { class: "cell", text }))));
   const heads = groups3(doc2).map((head2) => el("tr", { class: "tw-group" }, el("th", { scope: "rowgroup", colspan: String(HEADINGS6.length) }, worded(head2))));
@@ -38298,20 +38396,20 @@ function figure25(doc2) {
       idle: IDLE18,
       readings: lines2.map((l) => reads5(doc2, l)),
       reads: (focus) => reads5(doc2, focus),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus?.second ? { copy: 0, second: true } : focus);
+        view2.light(focus?.second ? { copy: 0, second: true } : focus);
         rowEls.forEach((tr, i) => tr.classList.toggle("lit", focus !== null && lines2[i].copy === focus.copy && lines2[i].second === focus.second));
       }
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i === null ? null : { copy: lines2[i].copy, second: lines2[i].second }, howOf(by)));
   return el(
     "div",
     { class: "tw-figure" },
-    el("div", { class: "turbo-stage tw-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage tw-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "How far apart the vectors are." }), tableBox)
   );
 }
@@ -38389,7 +38487,7 @@ function tokenRows(doc2, f, label) {
   const box6 = el("div", { class: "turbo-scroll tk-box" });
   const capped = drawnCells < total ? el("p", { class: "turbo-note tk-capped", text: `The picture shows the first ${drawnCells.toLocaleString("en-US")} characters. The tables below have every sentence and word.` }) : null;
   const root = el("div", { class: "tk-wrap" }, counts3, legend2, box6, capped);
-  let shown5 = [];
+  let shown6 = [];
   let rings = [];
   let faint = false;
   let lit = null;
@@ -38586,12 +38684,12 @@ function tokenRows(doc2, f, label) {
   };
   const paintRows = () => {
     for (const key4 of ROWS3) {
-      const on = shown5.includes(key4);
+      const on = shown6.includes(key4);
       for (const g of rowEls[key4]) g.classList.toggle("on", on);
       for (const t of nameEls[key4]) t.classList.toggle("waiting", !on);
     }
     countEls.forEach((c, k) => {
-      const on = shown5.includes(c.key);
+      const on = shown6.includes(c.key);
       c.item.classList.toggle("on", on);
       if (!cutting || cutting.row !== c.key) setCount(k, on ? marksOf5[c.key].length : 0);
     });
@@ -38639,8 +38737,8 @@ function tokenRows(doc2, f, label) {
   };
   const show4 = (frame2, ms2) => {
     finishCut();
-    const before2 = shown5;
-    shown5 = [...frame2.rows];
+    const before2 = shown6;
+    shown6 = [...frame2.rows];
     rings = [...frame2.rings];
     faint = frame2.faint;
     const row3 = frame2.cutting;
@@ -39152,7 +39250,7 @@ function trainLanes(doc2) {
     });
   };
   const stand = (gone) => lanes.forEach((_, i) => place6(i, gone ? 1 : 0, 0, 1));
-  const shown5 = () => root.classList.contains("tr-all") ? n3 : root.classList.contains("tr-first") ? 1 : 0;
+  const shown6 = () => root.classList.contains("tr-all") ? n3 : root.classList.contains("tr-first") ? 1 : 0;
   const clocks = (round) => lanes.forEach((l, i) => {
     l.round.textContent = `round ${round + 1}`;
     l.clock.textContent = measured(doc2, copies[i].ms[round]);
@@ -39173,7 +39271,7 @@ function trainLanes(doc2) {
       lanes[i].root.classList.toggle("lit", copy2 === i);
     }
     for (const f of flags) f.cells.forEach((c, r) => c.classList.toggle("lit", round === r));
-    if (!going) clocks(round ?? Math.max(0, shown5() - 1));
+    if (!going) clocks(round ?? Math.max(0, shown6() - 1));
   };
   const race = (ms2, slower) => {
     going = move(
@@ -39241,7 +39339,7 @@ function trainLanes(doc2) {
   const drop = () => [{ transform: "translate(-50%, -50%) translateY(-46px)", opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "translate(-50%, -50%) translateY(var(--up))", opacity: 1 }];
   const nearest4 = (i, { clientX, clientY }) => {
     let [round, near] = [null, 1.5 * DOT2];
-    for (const [k, d] of rows6[i].dots.slice(0, shown5()).entries()) {
+    for (const [k, d] of rows6[i].dots.slice(0, shown6()).entries()) {
       const at8 = d.getBoundingClientRect();
       const far = Math.hypot(clientX - (at8.left + at8.right) / 2, clientY - (at8.top + at8.bottom) / 2);
       if (far < near) [round, near] = [k, far];
@@ -39250,7 +39348,7 @@ function trainLanes(doc2) {
   };
   const under = (e) => {
     const hit = e.target?.closest?.(".tr-flag, [data-copy]");
-    if (!hit || !root.contains(hit) || !shown5()) return null;
+    if (!hit || !root.contains(hit) || !shown6()) return null;
     const flag = hit.getAttribute("data-round");
     if (flag !== null) return { round: Number(flag) };
     const copy2 = Number(hit.getAttribute("data-copy"));
@@ -39258,8 +39356,8 @@ function trainLanes(doc2) {
     return round === null ? { copy: copy2 } : { round };
   };
   const step2 = (from2, key4) => {
-    if (!shown5()) return void 0;
-    const last4 = shown5() - 1;
+    if (!shown6()) return void 0;
+    const last4 = shown6() - 1;
     const round = from2 !== null && "round" in from2 ? from2.round : null;
     const copy2 = from2 !== null && "copy" in from2 ? from2.copy : null;
     if (key4 === "ArrowRight") return { round: round === null ? 0 : Math.min(last4, round + 1) };
@@ -39340,13 +39438,13 @@ var tripsRun = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure27(doc2));
   }
 });
-var figures21 = 0;
+var figures22 = 0;
 function figure27(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tr-${++figures21}`;
+  const id = `tr-${++figures22}`;
   const { copies } = doc2;
   const frames = story17(doc2);
-  const view = trainLanes(doc2);
+  const view2 = trainLanes(doc2);
   const rowEls = copies.map((c, i) => el("tr", {}, el("th", { scope: "row" }, el("code", { text: c.name })), cells6(doc2, i).map((text) => el("td", { class: "cell", text }))));
   const heads = [...HEADINGS7.map((h) => el("th", { scope: "col", text: h })), el("th", { scope: "col" }, worded(say2`back before ${code(copies[0].name)}`))];
   const table2 = el("table", { class: "turbo-matrix vt-table tr-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads)), el("tbody", {}, rowEls));
@@ -39360,20 +39458,20 @@ function figure27(doc2) {
       idle: IDLE19,
       readings: [...copies.map((_, copy2) => reads6(doc2, { copy: copy2 })), ...copies[0].ms.map((_, round) => reads6(doc2, { round }))],
       reads: (focus) => reads6(doc2, focus),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(focus) {
-        view.light(focus);
+        view2.light(focus);
         rowEls.forEach((tr, i) => tr.classList.toggle("lit", focus !== null && "copy" in focus && focus.copy === i));
       }
     },
     reduced
   );
-  view.onPoint((focus, by) => told2.point(focus, howOf(by)));
+  view2.onPoint((focus, by) => told2.point(focus, howOf(by)));
   rowWalk(tableBox, rowEls, (i, by) => told2.point(i === null ? null : { copy: i }, howOf(by)));
   return el(
     "div",
     { class: "tr-figure" },
-    el("div", { class: "turbo-stage tr-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage tr-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: `The round trips of ${copies[0].ms.length} rounds, measured in this browser.` }), tableBox)
   );
 }
@@ -39570,12 +39668,12 @@ var triples = recipe({
     box6.replaceChildren(found3.length ? figure28(parses, found3) : el("p", { class: "turbo-note", text: NONE6 }));
   }
 });
-var figures22 = 0;
+var figures23 = 0;
 function figure28(parses, found3) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `svo-${++figures22}`;
+  const id = `svo-${++figures23}`;
   const frames = story18(parses, found3);
-  const view = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
+  const view2 = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
   const rowEls = found3.map((t) => el("tr", {}, cells7(parses, t).map((text, k) => k === 0 ? el("td", { class: "num", text }) : k === 1 ? el("th", { scope: "row", text }) : el("td", { text }))));
   const table2 = el("table", { class: "turbo-matrix vt-table svo-numbers", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS8.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
   const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "Who did what, one per row" }, table2);
@@ -39588,20 +39686,20 @@ function figure28(parses, found3) {
       idle: IDLE20,
       readings: found3.map((t) => reads7(parses, t)),
       reads: (row3) => reads7(parses, found3[row3]),
-      show: (frame2, ms2) => view.show(frames[frame2], ms2),
+      show: (frame2, ms2) => view2.show(frames[frame2], ms2),
       light(row3) {
-        view.light(row3);
+        view2.light(row3);
         rowEls.forEach((tr, k) => tr.classList.toggle("lit", k === row3));
       }
     },
     reduced
   );
-  view.onPoint((row3, by) => told2.point(row3, howOf(by)));
+  view2.onPoint((row3, by) => told2.point(row3, howOf(by)));
   rowWalk(tableBox, rowEls, (row3, by) => told2.point(row3, howOf(by)));
   return el(
     "div",
     { class: "dp-figure" },
-    el("div", { class: "turbo-stage dp-stage svo-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "turbo-stage dp-stage svo-stage" }, told2.says, view2.root, told2.clock, told2.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each verb with its subject and its object, and the arcs they hang on." }), tableBox)
   );
 }
@@ -39657,9 +39755,9 @@ function stamp(iso, id) {
     s("text", { class: "vl-stamp-star", x: 50, y: 80, "text-anchor": "middle" }, "\u2605")
   );
 }
-var figures23 = 0;
+var figures24 = 0;
 function ledger(doc2, mentions) {
-  const id = `vl-${++figures23}`;
+  const id = `vl-${++figures24}`;
   const bytes4 = enc7.encode(doc2.text);
   const cut6 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
@@ -39939,7 +40037,7 @@ function valuesRequest(settings) {
     typedResult: { view: 0, offsets: 0 /* UTF8 */ }
   });
 }
-var figures24 = 0;
+var figures25 = 0;
 var values = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // The value steps need no model.
@@ -39965,7 +40063,7 @@ function figure29(doc2, mentions) {
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
   const kinds3 = KINDS6.filter((k) => kindsOf(mentions).includes(k) || k === "number" && doc2.annotations.some((r) => r.value.case === "number"));
   const legend2 = kinds3.length ? el("p", { class: "turbo-legend vl-legend" }, kinds3.map((k) => el("span", { class: "vl-key" }, sample(k), KIND_NAMES[k]))) : null;
-  const id = `vl-t-${++figures24}`;
+  const id = `vl-t-${++figures25}`;
   const mentionRows = [];
   const mentionTable = el(
     "table",
@@ -40091,9 +40189,9 @@ function changesOf(doc2) {
   const out2 = [];
   doc2.marks.forEach((m, at8) => {
     if (m.kind === "equal") return;
-    const [sent5, view] = [slice2(up, m.upper), slice2(low, m.lower)];
+    const [sent5, view2] = [slice2(up, m.upper), slice2(low, m.lower)];
     const step2 = Math.max(0, doc2.steps.findIndex((s2) => m.by.includes(s2.view)));
-    out2.push({ at: at8, upper: m.upper, lower: m.lower, sent: sent5, view, kind: kindOf6(sent5, view, m.by.some((v) => folds.has(v))), step: step2 });
+    out2.push({ at: at8, upper: m.upper, lower: m.lower, sent: sent5, view: view2, kind: kindOf6(sent5, view2, m.by.some((v) => folds.has(v))), step: step2 });
   });
   return out2;
 }
@@ -40125,7 +40223,7 @@ function pair(doc2) {
 function story19(doc2) {
   const changes = changesOf(doc2);
   const kinds3 = kindsOf2(changes);
-  const [sent5, view] = [bytesOf5(doc2.source), bytesOf5(doc2.text)];
+  const [sent5, view2] = [bytesOf5(doc2.source), bytesOf5(doc2.text)];
   const lines2 = doc2.source.split("\n").length;
   const frames = [];
   const differs2 = doc2.words.findIndex((w) => w.sent !== w.text);
@@ -40144,9 +40242,9 @@ function story19(doc2) {
     const seem = changes.length === 1 ? "1 place in it is not what it seems." : `${changes.length} places in it are not what they seem.`;
     const labelled4 = changes.some((c) => hidden2(c.sent));
     add2({ labels: true, says: labelled4 ? `${seem} A character that a reader cannot see is drawn as a small label.` : seem });
-    const diff = view - sent5;
+    const diff = view2 - sent5;
     const by = diff === 0 ? "the same length" : diff < 0 ? `${-diff} fewer` : `${diff} more`;
-    add2({ lower: true, says: `The server did not read this text. It read a normalized copy, called a view, of ${plural7(view, "byte", "bytes")}: ${by}. Here is what changed, one kind at a time.` });
+    add2({ lower: true, says: `The server did not read this text. It read a normalized copy, called a view, of ${plural7(view2, "byte", "bytes")}: ${by}. Here is what changed, one kind at a time.` });
     const turned = [];
     for (const kind of kinds3) {
       turned.push(kind);
@@ -40304,7 +40402,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper3 = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures26 = ++count7;
+  const figures27 = ++count7;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper3, lower);
   root.append(ribbon);
@@ -40344,7 +40442,7 @@ function viewText(doc2, changes) {
     const rects = e.getClientRects();
     return rects.length ? rects[0] : e.getBoundingClientRect();
   };
-  const gradId = `vt-grad-${figures26}`;
+  const gradId = `vt-grad-${figures27}`;
   const stops3 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
   const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops3);
   const band = s("path", { class: "band", fill: `url(#${gradId})` });
@@ -40514,7 +40612,7 @@ var sentAs2 = sentName;
 function cardReads(doc2, focus) {
   if (focus === null) return "Point at a word or a change to see it here, byte by byte.";
   const enc11 = new TextEncoder();
-  const [src, view] = [enc11.encode(doc2.source), enc11.encode(doc2.text)];
+  const [src, view2] = [enc11.encode(doc2.source), enc11.encode(doc2.text)];
   const cutOf = (bytes4, s2) => spanDecoder.decode(bytes4.subarray(s2.start, s2.end));
   if ("word" in focus) {
     const w = doc2.words[focus.word];
@@ -40523,14 +40621,14 @@ function cardReads(doc2, focus) {
     const said4 = `"${written2(w.text)}": ${bytesWord(w.upper)} in the text you sent, ${bytesWord(w.lower)} in the view.`;
     if (!changes.length) return `${said4} It is byte for byte the same in both.`;
     const each3 = changes.map((m2) => {
-      const [a3, b2] = [cutOf(src, m2.upper), cutOf(view, m2.lower)];
+      const [a3, b2] = [cutOf(src, m2.upper), cutOf(view2, m2.lower)];
       return b2 === "" ? `${sentAs2(a3)} deleted` : `${sentAs2(a3)} became ${viewName2(b2)}`;
     });
     return `${said4} ${changes.length === 1 ? "Its change" : `Its ${changes.length} changes`}: ${each3.join(", ")}.`;
   }
   const m = doc2.marks[focus.mark];
   if (!m) return "";
-  const [a2, b] = [cutOf(src, m.upper), cutOf(view, m.lower)];
+  const [a2, b] = [cutOf(src, m.upper), cutOf(view2, m.lower)];
   if (m.kind === "equal") return `An unchanged stretch: ${bytesWord(m.upper)} in the text you sent, ${bytesWord(m.lower)} in the view.`;
   if (b === "") return `${opens(sentAs2(a2))} at ${bytesWord(m.upper)} in the text you sent was deleted: nothing is left of it in the view, at byte ${m.lower.start}.`;
   if (a2 === "") return `"${written2(b)}" was added at ${bytesWord(m.lower)} in the view, at byte ${m.upper.start} of the text you sent.`;
@@ -40592,7 +40690,7 @@ function wordCard(host, options2 = {}) {
   const root = el("div", { class: "turbo-card" }, box6, options2.reads === false ? null : reads8);
   host.append(root);
   let moving = null;
-  let shown5 = null;
+  let shown6 = null;
   let drawnWidth = 0;
   const widthNow = () => Math.max(260, Math.floor(box6.clientWidth || host.clientWidth || 640));
   const draw2 = (doc2, focus, rows6, animate, kept5 = false) => {
@@ -40717,15 +40815,15 @@ function wordCard(host, options2 = {}) {
     moving = move(animate && !reduced ? MOVE_MS29 : 0, step2, () => root2.isConnected);
   };
   new ResizeObserver(() => {
-    if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown5?.doc ?? null, shown5?.focus ?? null, shown5?.part ?? "both", false);
+    if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown6?.doc ?? null, shown6?.focus ?? null, shown6?.part ?? "both", false);
   }).observe(host);
   draw2(null, null, "both", false);
   return {
     show(doc2, focus, part6 = "both") {
-      const sameFocusNow = !!shown5 && shown5.doc === doc2 && sameFocus2(shown5.focus, focus);
-      if (sameFocusNow && shown5.part === part6) return;
-      const kept5 = sameFocusNow && shown5.part === "sent" && part6 === "both";
-      shown5 = { doc: doc2, focus, part: part6 };
+      const sameFocusNow = !!shown6 && shown6.doc === doc2 && sameFocus2(shown6.focus, focus);
+      if (sameFocusNow && shown6.part === part6) return;
+      const kept5 = sameFocusNow && shown6.part === "sent" && part6 === "both";
+      shown6 = { doc: doc2, focus, part: part6 };
       draw2(doc2, focus, part6, focus !== null, kept5);
     }
   };
@@ -40738,7 +40836,7 @@ function sameFocus2(a2, b) {
 }
 
 // demo/web/src/learn/runs/views.ts
-var figures25 = 0;
+var figures26 = 0;
 var FRAME_MS31 = 3400;
 var MOVE_MS30 = 1100;
 var IDLE21 = "Point at a word in either text to see where it is in the other.";
@@ -40823,7 +40921,7 @@ function figure30(doc2, changes) {
   const line2 = el("p", { class: "turbo-pointed vt-reads", "aria-live": "off" });
   const longest = [IDLE21, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a2, b) => b.length > a2.length ? b : a2);
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
-  const id = `vt-${++figures25}`;
+  const id = `vt-${++figures26}`;
   const changeRows = /* @__PURE__ */ new Map();
   const wordRows = /* @__PURE__ */ new Map();
   const changeTable = el(
@@ -40893,8 +40991,8 @@ function figure30(doc2, changes) {
     const reader = hovered ?? picked2;
     const focus = reader ?? own4;
     text.light(focus);
-    const shown5 = reader ? { focus: reader, part: "both" } : frames[at8].card;
-    zoom.show(doc2, shown5.focus, shown5.part);
+    const shown6 = reader ? { focus: reader, part: "both" } : frames[at8].card;
+    zoom.show(doc2, shown6.focus, shown6.part);
     says2.textContent = frames[at8].says;
     line2.textContent = reader ? cardReads(doc2, reader) : IDLE21;
     keepInSight(line2, reader !== null);
