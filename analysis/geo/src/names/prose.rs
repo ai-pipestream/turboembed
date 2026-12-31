@@ -189,30 +189,37 @@ pub(super) fn read_names(
         use Verdict::{Doubtful, DoubtfulPerson};
         let (lv, rv_at) = (verdicts[i], left.span.end + " and ".len() as u32);
         let eligible_left = lv == Doubtful || lv == DoubtfulPerson || lv.is_place();
-        if !eligible_left {
-            continue;
-        }
-        let j = candidates.partition_point(|c| c.span.start < rv_at);
-        let Some(right) = candidates.get(j).filter(|c| c.span.start == rv_at) else { continue };
-        let rv = verdicts[j];
-        if !(rv == Doubtful || rv == DoubtfulPerson || rv.is_place())
-            || (lv == DoubtfulPerson && rv == DoubtfulPerson)
-            || left.entry == right.entry
-            || text.get(left.span.end as usize..right.span.start as usize) != Some(" and ")
-            || !distance_apart(&text[right.span.end as usize..])
+        if !eligible_left
+            || text.get(left.span.end as usize..rv_at as usize) != Some(" and ")
             || !pair_sentence_start(&text[..left.span.start as usize])
             || title_before(&text[..left.span.start as usize], &text[left.span.range()])
-            || ![left, right].into_iter().all(|c| {
-                text[c.span.range()].starts_with(char::is_uppercase) && finder.key(c.entry).is_some_and(is_large)
-            })
+            || !(text[left.span.range()].starts_with(char::is_uppercase)
+                && finder.key(left.entry).is_some_and(is_large))
         {
             continue;
         }
-        if !lv.is_place() {
-            verdicts[i] = Verdict::Shown;
-        }
-        if !rv.is_place() {
-            verdicts[j] = Verdict::Shown;
+        let j0 = candidates.partition_point(|c| c.span.start < rv_at);
+        for j in j0..candidates.len() {
+            let right = &candidates[j];
+            if right.span.start != rv_at {
+                break;
+            }
+            let rv = verdicts[j];
+            if !(rv == Doubtful || rv == DoubtfulPerson || rv.is_place())
+                || (lv == DoubtfulPerson && rv == DoubtfulPerson)
+                || left.entry == right.entry
+                || !distance_apart(&text[right.span.end as usize..])
+                || !(text[right.span.range()].starts_with(char::is_uppercase)
+                    && finder.key(right.entry).is_some_and(is_large))
+            {
+                continue;
+            }
+            if !verdicts[i].is_place() {
+                verdicts[i] = Verdict::Shown;
+            }
+            if !rv.is_place() {
+                verdicts[j] = Verdict::Shown;
+            }
         }
     }
 }
@@ -233,7 +240,14 @@ fn pair_sentence_start(before: &str) -> bool {
         }
         end = next;
     }
-    end.chars().next_back().is_some_and(|c| matches!(c, '.' | '?' | '!' | ':'))
+    if let Some(stem) = end.strip_suffix('.') {
+        let mut chars = stem.chars();
+        if chars.next_back().is_some_and(char::is_uppercase) && chars.next_back().is_none_or(|c| !c.is_alphanumeric()) {
+            return false;
+        }
+        return true;
+    }
+    end.chars().next_back().is_some_and(|c| matches!(c, '?' | '!' | ':'))
 }
 
 /// A distance at the end of a sentence. People can be years apart or far
@@ -252,18 +266,24 @@ fn distance_apart(after: &str) -> bool {
     unit_ok && apart.strip_prefix("apart").is_some_and(|s| s.is_empty() || s.starts_with(['.', '!', '?']))
 }
 
-/// A digit numeral with whole `,` groups of three or a `.` fraction.
+/// A positive digit numeral with whole `,` groups of three or a `.` fraction.
 fn is_distance_number(s: &str) -> bool {
+    if !s.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+        return false;
+    }
     let (whole, frac) = s.split_once('.').map_or((s, None), |(w, f)| (w, Some(f)));
     if frac.is_some_and(|f| f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit())) {
         return false;
     }
     if !whole.contains(',') {
-        return !whole.is_empty() && whole.bytes().all(|b| b.is_ascii_digit());
+        return !whole.is_empty()
+            && !(whole.len() > 1 && whole.starts_with('0'))
+            && whole.bytes().all(|b| b.is_ascii_digit());
     }
     let mut groups = whole.split(',');
     let head = groups.next().unwrap_or("");
     (1..=3).contains(&head.len())
+        && !head.starts_with('0')
         && head.bytes().all(|b| b.is_ascii_digit())
         && groups.all(|g| g.len() == 3 && g.bytes().all(|b| b.is_ascii_digit()))
 }

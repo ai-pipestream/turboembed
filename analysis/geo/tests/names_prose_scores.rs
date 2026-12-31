@@ -220,5 +220,17 @@ fn a_distance_pair_is_symmetric_and_reads_english_numerals() {
         ("Santiago and Valencia are 1.2.3 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
         ("Geography\nSantiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
         ("Geography; Santiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Initialed person names are not sentence breaks.
+        ("J. R. Houston and Denver are far apart.", &[("Houston", 0.22), ("Denver", 0.22)]),
+        ("Dr. J. Houston and Denver are far apart.", &[("Houston", 0.22), ("Denver", 0.22)]),
+        ("A. Santiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Zero and leading-zero comma-grouped distances do not promote.
+        ("Santiago and Valencia are 0 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 0.0 miles apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 0,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 00,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 01,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Positive fractional distance still promotes.
+        ("Santiago and Valencia are 0.5 miles apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
     ]);
 }
