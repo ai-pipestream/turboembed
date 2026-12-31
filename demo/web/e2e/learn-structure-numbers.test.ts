@@ -255,7 +255,7 @@ test("the graph's size and the segment of the line, as the second call answers",
     assert.ok((await noteOf(blocks)).endsWith(`a document graph of ${grouped(graph.length)} bytes.`), await noteOf(blocks));
     const { segments, window } = await ask.window(graph);
     assert.equal(window?.text, PAGE);
-    says("It returns the text in short segments, each with the blocks around it, the outermost first.");
+    says("`InspectDocumentWindow` returns the text in short segments, each with the blocks around it, the outermost first.");
     const line = segments.find((s) => s.start === all[SHIRTS].start && s.end === all[SHIRTS].end);
     if (!line) throw new Error("no segment has the words two shirts alone");
     const named = line.annotations.map((a) => `${a.label} ${a.item}`);

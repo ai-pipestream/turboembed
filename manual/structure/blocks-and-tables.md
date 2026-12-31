@@ -13,7 +13,7 @@ part of the item `Mr. Fogg's carpet bag`, and that is under the heading
 
 The first block needs no model. For the search, load `potion-base-8M`.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one.
+how to start a server with it.
 
 ```turbo run blocks
 sample: around_the_world.md
@@ -145,11 +145,6 @@ caption: The passages of the page ranked against a question: with its headings a
 image: figures/structure-context.webp
 ```
 
-A cosine needs two vectors with a direction. Try `😶` as the question.
-This model gives it a vector of zeros, so the block tells you why
-it can't rank the passages. Click **The lesson's own** above the
-question and run the second block again.
-
 The page lists four things that are in the bag, each on a line of its
 own. When every passage is embedded by itself, those four lines come
 last, from 11th to 14th place. You can't blame the model, because the
@@ -162,8 +157,7 @@ now gets this for `two shirts`:
 
 `Around the World in Eighty Days > The luggage > Mr. Fogg's carpet bag > two shirts`
 
-The `>` separates the parts. You could try a line break or a
-colon too. That may change the scores. The [context program](../examples/context.rs) puts these texts
+The `>` separates the parts. The [context program](../examples/context.rs) puts these texts
 together in its function `passages`. (People who build search call such
 a context a contextual chunk header.)
 
@@ -233,9 +227,10 @@ vectors the block then sends the question and both versions of each
 passage to `ModelInfer`. That's 29 texts for this page. The count of
 inference calls depends on how many the model takes at a time.
 
-It returns the text in short segments, each with the blocks around it,
-the outermost first. For the segment `two shirts` they are Section 0,
-Section 42, List 44, ListItem 45, List 47, ListItem 48 and Paragraph 49.
+`InspectDocumentWindow` returns the text in short segments, each with the
+blocks around it, the outermost first. For the segment `two shirts` they
+are Section 0, Section 42, List 44, ListItem 45, List 47, ListItem 48 and
+Paragraph 49.
 That is the path from above, so a program that has the graph doesn't
 need to work it out. (This call writes a kind as `ListItem`, where the
 annotation has `list_item`.)
@@ -344,6 +339,9 @@ cargo run -p turbo-manual-examples --example blocks -- \
 - Paste the README of one of your projects into the first box, run both
   blocks, and ask it something. The picture has room for 40 lines, so
   of a long page it shows only the start. The ranking has every passage.
+- Ask the second block nothing but `😶`. This model gives it a vector of
+  zeros, which has no direction, so there is no cosine to rank by. What
+  should a search box do with a question like that?
 - [Chunking as an exact optimization](../chunking/exact-cuts.md) uses
   the same blocks for another job. It splits a long page into chunks,
   and the blocks tell it where a split does the least harm.
