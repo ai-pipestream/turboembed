@@ -143,33 +143,67 @@ fn kv_graph_cell_doc(value_ref: &str, texts_and_groups: impl FnOnce(&mut ProtoBu
 }
 
 #[test]
-fn multi_page_partial_and_full_remap_cleared_charspans_are_refused_by_name() {
+fn multi_page_partial_remap_cleared_charspans_are_refused_by_name() {
     let prov = p1_p2_marker_and_body_prov(2);
 
     // Partial clear: marker [0, 2) clears to None on page 1 while [3, 8) maps to [0, 5) on page 2.
     let (self_ref, detail) = refusal(single_text_doc("1. AA BB CC", "AA BB CC", &prov));
     assert_eq!(self_ref, "#/texts/0");
     assert!(detail.contains("multi-page provenance charspan"), "{detail}");
+}
 
-    // Full clear: incompatible orig clears all charspans to None across page 1 and page 2.
-    let (self_ref, detail) = refusal(single_text_doc("ZZZ", "AA BB CC", &prov));
+fn boxes(wire: &[u8]) -> Vec<(String, PageBoundingBox)> {
+    let (doc, _) = seed_document(wire).expect("seeds");
+    doc.get::<LayoutBoxes>().unwrap().iter().map(|b| (doc.source()[b.span.range()].to_owned(), b.page_box())).collect()
+}
+
+#[test]
+fn charspans_of_a_text_changed_inside_the_item_count_in_the_text() {
+    // gRParse read "single-" at the foot of page 1 and "view graphs" at the top of page 2,
+    // joined the word in `text`, kept `orig` as read, and moved each charspan with the text.
+    let joined = [
+        enc_prov_charspan(Some(1), Some(&enc_bbox(5.0, 10.0, 25.0, 30.0, 1)), Some((0, 6))),
+        enc_prov_charspan(Some(2), Some(&enc_bbox(30.0, 10.0, 130.0, 30.0, 1)), Some((6, 17))),
+    ];
+    let want = vec![
+        ("single".to_owned(), PageBoundingBox::new(1, 5.0, 10.0, 25.0, 30.0)),
+        ("view graphs".to_owned(), PageBoundingBox::new(2, 30.0, 10.0, 130.0, 30.0)),
+    ];
+    assert_eq!(boxes(&single_text_doc("single- view graphs", "singleview graphs", &joined)), want);
+    assert_eq!(boxes(&table_cell_ref_doc("single- view graphs", "singleview graphs", &joined, "", false)), want);
+
+    // An `orig` that shares nothing with the text changes nothing: the slots count in the text.
+    let prov = p1_p2_marker_and_body_prov(2);
+    assert_eq!(
+        boxes(&single_text_doc("ZZZ", "AA BB CC", &prov)),
+        vec![
+            ("AA".to_owned(), PageBoundingBox::new(1, 5.0, 10.0, 25.0, 30.0)),
+            ("BB CC".to_owned(), PageBoundingBox::new(2, 30.0, 10.0, 130.0, 30.0)),
+        ]
+    );
+
+    // A slot that reaches past the text is refused by name, never clamped: [6, 19) counts in
+    // `orig` (19 characters), and the text has 17.
+    let past = [
+        enc_prov_charspan(Some(1), Some(&enc_bbox(5.0, 10.0, 25.0, 30.0, 1)), Some((0, 6))),
+        enc_prov_charspan(Some(2), Some(&enc_bbox(30.0, 10.0, 130.0, 30.0, 1)), Some((6, 19))),
+    ];
+    let (self_ref, detail) = refusal(single_text_doc("single- view graphs", "singleview graphs", &past));
     assert_eq!(self_ref, "#/texts/0");
-    assert!(detail.contains("multi-page provenance charspan"), "{detail}");
+    assert!(detail.contains("exceeds item text length 17"), "{detail}");
 }
 
 #[test]
 fn table_and_graph_cell_refs_refuse_multi_page_remap_cleared_charspans() {
     let prov = p1_p2_marker_and_body_prov(2);
 
-    for orig in ["1. AA BB CC", "ZZZ"] {
-        let (self_ref, detail) = refusal(table_cell_ref_doc(orig, "AA BB CC", &prov, "", false));
-        assert_eq!(self_ref, "#/tables/0");
-        assert!(detail.contains("multi-page provenance charspan"), "orig={orig:?}: {detail}");
+    let (self_ref, detail) = refusal(table_cell_ref_doc("1. AA BB CC", "AA BB CC", &prov, "", false));
+    assert_eq!(self_ref, "#/tables/0");
+    assert!(detail.contains("multi-page provenance charspan"), "{detail}");
 
-        let (u_ref, u_detail) = refusal(table_cell_ref_doc(orig, "AA BB CC", &prov, "", true));
-        assert_eq!(u_ref, "#/texts/0");
-        assert!(u_detail.contains("multi-page provenance charspan"), "orig={orig:?}: {u_detail}");
-    }
+    let (u_ref, u_detail) = refusal(table_cell_ref_doc("1. AA BB CC", "AA BB CC", &prov, "", true));
+    assert_eq!(u_ref, "#/texts/0");
+    assert!(u_detail.contains("multi-page provenance charspan"), "{u_detail}");
 
     // KeyValueItem GraphCell.item_ref referencing the same multi-page cleared item also refuses.
     let mut kv_pb = ProtoBuf::new();
@@ -248,13 +282,20 @@ fn single_page_unions_page_only_multi_page_and_inline_override_stamps_remain_int
     let single_page = p1_p2_marker_and_body_prov(1);
     let want_union = PageBoundingBox::new(1, 5.0, 10.0, 130.0, 30.0);
 
-    // Single-page partial clear (A2) and full clear (J2) keep the page-1 union over the whole item.
-    for orig in ["1. AA BB CC", "ZZZ"] {
-        let (doc, _) = seed_document(&single_text_doc(orig, "AA BB CC", &single_page)).expect("single-page union");
-        let lb: Vec<_> =
-            doc.get::<LayoutBoxes>().unwrap().iter().map(|b| (&doc.source()[b.span.range()], b.page_box())).collect();
-        assert_eq!(lb, vec![("AA BB CC", want_union)], "orig={orig:?}");
-    }
+    // Single-page partial clear (A2) keeps the page-1 union over the whole item.
+    assert_eq!(
+        boxes(&single_text_doc("1. AA BB CC", "AA BB CC", &single_page)),
+        vec![("AA BB CC".to_owned(), want_union)]
+    );
+    // An `orig` that is not the text with a prefix (J2) leaves the slots counting in the text,
+    // so each box keeps its own range.
+    assert_eq!(
+        boxes(&single_text_doc("ZZZ", "AA BB CC", &single_page)),
+        vec![
+            ("AA".to_owned(), PageBoundingBox::new(1, 5.0, 10.0, 25.0, 30.0)),
+            ("BB CC".to_owned(), PageBoundingBox::new(1, 30.0, 10.0, 130.0, 30.0)),
+        ]
+    );
 
     // Multi-page boxes without charspans keep both pages/bboxes on SeededItem and page-1 box in LayoutBoxes.
     let page_only_boxes = [

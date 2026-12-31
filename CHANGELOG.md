@@ -269,6 +269,12 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `AnalysisService` serves the pipeline step `turbo:clause-boundaries`
+  (also selected by its layer, `turbo:clause-cuts`). With it in `steps`
+  the chunker cuts a sentence longer than the chunk budget at clause
+  boundaries, then between tokens, instead of returning it as one
+  `over_budget` chunk. No profile runs it (#5241).
+
 - Open `index.html` in the unzipped manual to read the lessons and
   replay recorded answers offline. Build the same folder with
   `turbo-manual export --recorded out --base ./` (#4416).
@@ -1687,6 +1693,14 @@ In what a release holds:
   `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
   through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
   (#4776).
+- `turbo-kserve`: the bytes of an
+  `AnalyzePipelineRequest.pipestream_document` are bounded by
+  `--max-message-bytes` and no longer by `max_graph_bytes` as well, so a
+  server started with a larger request limit takes a Document that is
+  over 64 MiB in page and picture images. The text laid out from the
+  Document is bounded by `max_graph_bytes` as before, and with the
+  default request limit no request changes (docs/grpc-analysis.md,
+  Seeding from an `ai.pipestream.document.v1.Document`) (#5246).
 
 ### Fixed
 

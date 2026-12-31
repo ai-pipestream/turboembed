@@ -3450,7 +3450,10 @@ export const ConceptLinkingOptionsSchema: GenMessage<ConceptLinkingOptions> = /*
 export type ChunkBudget = Message<"turbo.result.v1.ChunkBudget"> & {
   /**
    * The most tokens a chunk holds; a single sentence longer than this is
-   * still one chunk, marked over_budget. 0 is the most one window of the
+   * still one chunk, marked over_budget, unless the steps include
+   * turbo:clause-boundaries: then the chunker cuts inside the sentence, at
+   * its clause boundaries first and between tokens where a clause is
+   * still too long (#5240). 0 is the most one window of the
    * model holds (256 without an embedding model). More than one window
    * holds, or no more than the tokens every row carries besides its
    * text, is TURBO_E_INVALID_ARGUMENT naming this field's parent.
