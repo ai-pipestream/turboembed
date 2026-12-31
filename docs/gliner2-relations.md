@@ -141,14 +141,17 @@ other configuration is refused by name.
 ## On a device and in the server
 
 `turbo-kserve` serves GLiNER2 packages from a single `--model bundle=` path
-across CPU, CUDA, Level Zero, Metal and Hailo when `encoder-bundle/` is
-present; legacy packages without `encoder-bundle/` run on the CPU encoder at
+across CPU, CUDA, Level Zero, Metal, Hailo and Intel NPU when
+`encoder-bundle/` is present and has an encoder for that backend; legacy packages without `encoder-bundle/` run on the CPU encoder at
 F32 and refuse other devices. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
+`turbo-bundle npu-encoder` adds the NPU's encoder to a package, which then
+reads at most 256 tokens a pass, prompt included
+([On an Intel NPU](gliner.md#on-an-intel-npu)).
 
 In the Rust library API, `Gliner2Relations::open_package_on` opens the
 embedded `FAMILY_DEBERTA_V2` core bundle on the device `EncoderOptions`
-names (cpu, cuda, levelzero, metal, hailo), checking `encoder-seal.json` and
+names (cpu, cuda, levelzero, metal, hailo, npu), checking `encoder-seal.json` and
 requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
@@ -160,8 +163,8 @@ factored span scoring execute on that GPU (`turbo::device::gliner2`,
 `docs/receipts/device-heads-2924/README.md`,
 `docs/receipts/device-heads-2924/b70-levelzero.md`), cutting a 257-word,
 16-label pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest
-scaled logit difference 9.4e-6 against the CPU encoder). On Metal and Hailo
-the heads stay on the host. `execution()` names where the encoder ran.
+scaled logit difference 9.4e-6 against the CPU encoder). On Metal, Hailo
+and NPU the heads stay on the host. `execution()` names where the encoder ran.
 `DebertaEncoder::open_bound` and `Gliner2Relations::load_with` remain
 available when passing an external conformance bundle built from
 `bundle/recipes/gliner2-base-v1-encoder.json`.

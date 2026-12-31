@@ -19,6 +19,7 @@ use crate::Result;
 pub use pickle::TensorRef;
 pub use sharded::{Merged, merge_shards, read_sharded_to_safetensors};
 pub use turbo::safetensors::Dtype;
+pub(crate) use zip::entries as stored_entries;
 
 /// One tensor of a checkpoint, its values still in the archive.
 pub struct Tensor<'a> {
@@ -127,4 +128,4 @@ pub fn to_safetensors(tensors: &BTreeMap<String, Tensor<'_>>, keep: impl Fn(&str
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

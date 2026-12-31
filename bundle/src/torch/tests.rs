@@ -108,7 +108,7 @@ fn the_pickle_runs_no_code() {
 }
 
 /// A stored zip of `files`, as `torch.save` lays one out, without zip64.
-fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+pub(crate) fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     let (mut out, mut central) = (Vec::new(), Vec::new());
     for (name, data) in files {
         let (at, crc, n) = (out.len() as u32, zip::crc32(data), data.len() as u32);

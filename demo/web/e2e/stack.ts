@@ -40,6 +40,13 @@ function freePort(): Promise<number> {
 }
 
 /**
+ * The line turbo-kserve ends its start with. The word alone is not enough:
+ * "Address already in use", the last line of a server whose port was
+ * taken, has it too.
+ */
+const READY = "turbo-kserve: ready\n";
+
+/**
  * Starts `exe` and resolves once its output contains `word`; rejects if it
  * exits first or takes over 60 s. `env` is added to the test's environment.
  */
@@ -58,7 +65,8 @@ function started(exe: string, args: string[], word: string, env: Record<string, 
     };
     child.stdout?.on("data", read);
     child.stderr?.on("data", read);
-    child.once("exit", (code) => {
+    // Not "exit", which can come before the last of the output is read.
+    child.once("close", (code) => {
       clearTimeout(timer);
       reject(new Error(`${exe} stopped (${code}) before it was ready:\n${out}`));
     });
@@ -267,7 +275,7 @@ export class Stack {
   async startServer(): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
-        this.server = await started("turbo-kserve", this.serverArgs, "ready", this.serverEnv);
+        this.server = await started("turbo-kserve", this.serverArgs, READY, this.serverEnv);
         return;
       } catch (e) {
         if (attempt >= 5 || !inUse(e)) throw e;

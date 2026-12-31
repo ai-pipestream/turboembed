@@ -98,6 +98,30 @@ fn a_deberta_encoder_accepts_a_hidden_state_hef() {
 }
 
 #[test]
+fn a_deberta_encoder_accepts_an_ir_from_token_ids_to_hidden_states() {
+    let mut m = deberta();
+    let mut file = m["files"][0].clone();
+    for name in ["npu/model.xml", "npu/model.bin"] {
+        file["path"] = name.into();
+        m["files"].as_array_mut().unwrap().push(file.clone());
+    }
+    m["artifacts"].as_array_mut().unwrap().push(json!({
+        "name": "openvino-s16", "format": "FORMAT_OPENVINO_IR", "target": "arl-npu", "backends": ["npu"],
+        "files": ["npu/model.xml", "npu/model.bin"], "fixed_seq": 16, "fixed_batch": 1,
+        "compute_dtype": "DTYPE_F16", "graph_input": "INPUT_TOKEN_IDS", "graph_output": "OUTPUT_HIDDEN_STATES"
+    }));
+    Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap();
+    // The host adds no relative positions to rows it looks up, and the
+    // heads read hidden states and no pooled vector.
+    let mut cut = m.clone();
+    cut["artifacts"][1]["graph_input"] = "INPUT_EMBEDDINGS".into();
+    cut["artifacts"][1]["host_weights"] = "weights-f32".into();
+    assert!(refusal(&cut).contains("token-ids-to-hidden-states OpenVINO IR"));
+    m["artifacts"][1]["graph_output"] = "OUTPUT_EMBEDDINGS".into();
+    assert!(refusal(&m).contains("token-ids-to-hidden-states OpenVINO IR"));
+}
+
+#[test]
 fn a_deberta_artifact_names_no_absolute_tables() {
     for role in ["position_embeddings", "token_type_embeddings"] {
         let mut m = deberta();
