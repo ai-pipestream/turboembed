@@ -293,7 +293,8 @@ commit before them must be regenerated where a line says
   runs in a private temporary folder (#5164).
 
 - `turbo-kserve` serves GLiNER and GLiNER2 packages with the encoder on
-  an Intel NPU (`device=npu`). `turbo-bundle npu-encoder` adds the
+  an Intel NPU (`device=npu`, or `device=select` when no accelerator
+  ranked before it loads the package). `turbo-bundle npu-encoder` adds the
   encoder's OpenVINO IR to a package, after checking the export's measured
   error and that it holds the package's own weights. A GLiREL package is
   refused there (#5237, docs/gliner.md).

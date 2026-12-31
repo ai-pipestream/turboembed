@@ -540,6 +540,11 @@ third argument names the NPU generation: `mtl-npu`, `arl-npu`, `lnl-npu` or
 Another generation refuses the package, because its rows have not been
 checked there. Only `arl-npu` has been measured.
 
+A package without such an encoder never runs on the NPU. One that has it
+is served there with `device=npu`, and also with `device=select`, unless
+an accelerator ranked before the NPU loads the package. To keep it on the
+CPU, name `device=cpu`.
+
 How accurate it is. Every export meets the limits on the reference cases
 it is sealed with. They are not a bound for every text. On the four texts
 of `analysis/gliner/tests/real_device.rs` a GLiNER small v2.1 package with

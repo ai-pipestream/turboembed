@@ -235,8 +235,16 @@ fn an_export_that_was_not_checked_is_refused() {
 #[test]
 fn another_kind_of_package_or_device_is_refused() {
     let f = Fixture::new("kind");
-    let e = write_npu_package(&f.package, &f.export, "arl", &f.out()).unwrap_err();
-    assert!(e.contains("not an arch label of the npu backend"), "{e}");
+    let there = || fs::read_dir(&*f.dir).unwrap().count();
+    let before = there();
+    for arch in ["arl", "-npu", "intel-npu-", "ARL-npu", "a/b-npu", "../../../arl-npu", "intel-npu-../643e"] {
+        let e = write_npu_package(&f.package, &f.export, arch, &f.out()).unwrap_err();
+        assert!(e.contains("not an arch label of the npu backend"), "{arch}: {e}");
+        assert_eq!(there(), before, "{arch}: something was written");
+    }
+    // As the device lists an NPU it has no name for.
+    write_npu_package(&f.package, &f.export, "intel-npu-643e", &f.out()).unwrap();
+    fs::remove_dir_all(f.out()).unwrap();
     fs::create_dir(f.out()).unwrap();
     assert!(f.add().unwrap_err().contains("the output directory must be new"));
     assert!(f.out().is_dir(), "a directory that was there stays");

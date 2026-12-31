@@ -221,7 +221,10 @@ fn place(artifacts: &[Value], arch: &str, seq: u32) -> Result<usize> {
 /// be given an encoder of each length. Gives the largest difference between
 /// the package's encoder and the rows the export was checked against.
 pub fn write_npu_package(package: &Path, export: &Path, arch: &str, out: &Path) -> Result<f32> {
-    if !(arch.ends_with("-npu") || arch.starts_with("intel-npu-")) {
+    // It names a directory of the package, so nothing but the label's own
+    // characters.
+    let label = arch.strip_suffix("-npu").or_else(|| arch.strip_prefix("intel-npu-")).unwrap_or_default();
+    if label.is_empty() || !label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
         return Err(format!("{arch:?} is not an arch label of the npu backend, such as arl-npu"));
     }
     let verify = verifier(package)?;
