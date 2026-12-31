@@ -354,7 +354,7 @@ fn the_model_is_what_the_lesson_says() {
     let index = turbo_zoo::Index::builtin();
     let model = index.get(LESSON_MODEL).expect("the model is in the catalog");
     let said = says(
-        "the card **Dependencies** in [Loading models](../start/loading-models.md). It is 574.0 MiB, and first you agree to the licence of its training data.",
+        "the card **Dependencies** in [Loading models](../start/loading-models.md). It's 574.0 MiB, and first you agree to the licence of its training data.",
     );
     assert_eq!(format!("{:.1} MiB", model.total_bytes() as f64 / f64::from(1 << 20)), "574.0 MiB", "{said}");
     says(&format!("If a **Model** menu appears, choose `{LESSON_MODEL}`."));
@@ -526,8 +526,9 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
     assert_eq!(triples::run(&passive).await.unwrap(), "None of the three patterns matched.\n");
 
     // What a parser is good for.
-    let said =
-        says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same buyer and the same purchase.");
+    let said = says(
+        "`Fogg bought the ship.` and `The ship was bought by Fogg.` give two different trees, and the buyer and the purchase are the same in both.",
+    );
     let [a, b] = &rows("Fogg bought the ship. The ship was bought by Fogg.").await[..] else { panic!("{said}") };
     assert_eq!((cells(a), cells(a)), (cells(b), ["fogg", "bought", "the ship"].map(str::to_owned)), "{said}");
     let said = says(

@@ -108,7 +108,7 @@ test("the sentences the lesson has the reader try answer as it says", { skip }, 
     LESSON.says("You get the same kind of row from `The detective thought that Fogg robbed the bank.`");
     await send(story, "The detective thought that Fogg robbed the bank.");
     assert.deepEqual(await triples(story), ["Fogg / robbed / the bank"]);
-    LESSON.says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same buyer and the same purchase.");
+    LESSON.says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give two different trees, and the buyer and the purchase are the same in both.");
     await send(story, "Fogg bought the ship. The ship was bought by Fogg.");
     assert.deepEqual((await triples(story)).map((r) => r.toLowerCase()), ["fogg / bought / the ship", "fogg / bought / the ship"]);
     LESSON.says("- `The detective followed Fogg. Fogg followed the detective.` The two sentences from the top, and now they give you two different rows.");
