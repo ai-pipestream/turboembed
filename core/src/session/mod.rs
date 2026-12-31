@@ -333,6 +333,7 @@ pub use create::*;
 
 mod frames;
 use frames::FrameSession;
+pub use frames::session_frames;
 
 mod options;
 use options::*;

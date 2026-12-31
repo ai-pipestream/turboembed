@@ -24,6 +24,12 @@ impl PooledSession for OwnSession {
     }
 }
 
+/// `seq`, which the first of `frames` that holds it runs, then each frame
+/// after that one.
+pub(super) fn widths(frames: &[u32], seq: u32) -> Vec<u32> {
+    std::iter::once(seq).chain(frames.iter().copied().filter(|&f| f >= seq).skip(1)).collect()
+}
+
 impl Encoder {
     #[cfg(test)]
     pub(crate) fn run_counts(&self) -> (usize, usize) {
@@ -67,6 +73,15 @@ impl Encoder {
             }
             None => f(self, &OwnSession(self.session)),
         }
+    }
+
+    /// The widths ([`Rows::widen`]) at which rows of `seq` tokens run once
+    /// in every frame of the session that holds them, shortest first: `seq`
+    /// alone unless the model was compiled at several lengths. A pass that
+    /// warms the session makes a run of each.
+    pub fn warm_widths(&self, seq: u32) -> Result<Vec<u32>, Error> {
+        let frames = if self.session.is_null() { Vec::new() } else { unsafe { turbo::session_frames(self.session)? } };
+        Ok(widths(&frames, seq))
     }
 
     /// Late pooling: `rows` encoded once and, into `out`, the mean of the
