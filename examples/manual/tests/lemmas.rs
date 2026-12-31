@@ -260,10 +260,10 @@ fn the_model_is_what_the_lesson_says() {
     // The catalog has the totals alone. The record of a head trained on
     // the same words counts the new ones among them, for that head and
     // for the same rule.
-    says("A separate training run on the same texts gives a closer look");
+    says("A separate training run on the same texts shows where the model earns its place.");
     let said = says(
-        "it gets three out of four of them right, and the simple rule fewer than two out of three. On all the others \
-         the rule is slightly ahead",
+        "For words that weren't in the training data it gets 76.8% right, and the simple rule 64.3%. For all the \
+         others the rule is slightly ahead, 98.1% to 97.3%.",
     );
     let record = std::fs::read_to_string(root().join("trainer/recipes/records/ewt-1523/lemma.json")).unwrap();
     let [model, rule] = ["\"model\": {", "\"baseline\": {"].map(|part| {
@@ -275,8 +275,8 @@ fn the_model_is_what_the_lesson_says() {
     });
     let share = |[words, right, new, new_right]: [f64; 4]| [new_right / new, (right - new_right) / (words - new)];
     let ([new, known], [rule_new, rule_known]) = (share(model), share(rule));
-    assert!((0.75..0.8).contains(&new) && (0.6..2.0 / 3.0).contains(&rule_new), "{said}: {new} and {rule_new}");
-    assert!((0.0..0.02).contains(&(rule_known - known)), "{said}: {known} and {rule_known}");
+    let percent = [new, rule_new, rule_known, known].map(|share| format!("{:.1}%", 100.0 * share));
+    assert_eq!(percent, ["76.8%", "64.3%", "98.1%", "97.3%"], "{said}");
 
     let Some(bundle) = lesson_bundle() else { return };
     let manifest = Manifest::parse(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();

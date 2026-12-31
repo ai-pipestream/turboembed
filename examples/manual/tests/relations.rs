@@ -4,9 +4,13 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
+mod page;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/relations.rs"]
 mod relations;
+use page::Page;
+
+const LESSON: Page = Page(include_str!("../../../manual/entities/relations.md"));
 
 fn example(server: &str, text: &str, labels: &str) -> Settings {
     Settings::of(&[
@@ -67,6 +71,7 @@ async fn mention_indexes_and_negation_in_the_real_lesson() {
         async move { relations::run(&request).await.unwrap() }
     };
     let both = run(text, labels).await;
+    assert!(both.contains("2 relations"), "{both}");
     assert!(
         both.contains("[0] Maya Chen -> founded -> [1] Birch Labs")
             && both.contains("[3] Birch Labs -> based in -> [4] Paris"),
@@ -78,7 +83,16 @@ async fn mention_indexes_and_negation_in_the_real_lesson() {
     let short = text.split_once(". ").unwrap().0.to_owned() + ".";
     let moved = run(&short, labels).await;
     assert!(moved.contains("based in -> [2] London  score 1.000"), "{moved}");
+    // The number the lesson quotes, for its whole text.
+    let whole = run(&text.replace("founded", "did not found"), labels).await;
+    assert!(whole.contains("founded -> [1] Birch Labs  score 0.968"), "{whole}");
     let denied = run(&short.replace("founded", "did not found"), labels).await;
     assert!(denied.contains("founded -> [1] Birch Labs  score 0.935"), "{denied}");
+    // A label that makes no sense for the text, and a person the first model takes for a place.
+    LESSON.says("Try the labels `based in, left` on *Phileas Fogg left London. Passepartout works for Phileas Fogg.*");
+    let odd = run("Phileas Fogg left London. Passepartout works for Phileas Fogg.", "based in, left").await;
+    let said = LESSON.says("The first model takes Passepartout for a place. The second one tells you, with 0.954, that he's based in Phileas Fogg.");
+    assert!(odd.contains("[2] location  Passepartout\n"), "{said} {odd}");
+    assert!(odd.contains("[2] Passepartout -> based in -> [3] Phileas Fogg  score 0.954"), "{said} {odd}");
     assert_eq!(run("It was sunny.", labels).await, "0 mentions, 0 relations\n");
 }

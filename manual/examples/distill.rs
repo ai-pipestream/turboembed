@@ -11,49 +11,55 @@ use turbo_manual_examples::{Answer, Settings, finish};
 #[path = "embed.rs"]
 pub(crate) mod embed;
 
-pub const SETTINGS: [&str; 2] = ["teacher", "text+"];
+pub const SETTINGS: [&str; 3] = ["dims", "teacher", "text+"];
 
 #[tokio::main]
 async fn main() {
     finish(run(&Settings::from_args()).await)
 }
 
-pub fn training(teacher: &str, name: &str) -> TrainStaticModelRequest {
+pub fn training(teacher: &str, name: &str, dims: u32) -> TrainStaticModelRequest {
     TrainStaticModelRequest {
         name: name.into(),
         teacher: teacher.into(),
-        pca_dims: 16,
+        pca_dims: dims,
         sessions: 1,
         ..Default::default()
     }
 }
 
 pub async fn run(settings: &Settings) -> Answer {
+    told(settings, |line| eprintln!("{line}")).await
+}
+
+/// Trains, tries and removes a table. `say` gets each stage while it
+/// happens, and the answer holds what is left to read afterwards.
+pub async fn told(settings: &Settings, mut say: impl FnMut(&str)) -> Answer {
     settings.only(&SETTINGS)?;
     let teacher = settings.one("teacher").unwrap_or("minilm");
     let texts = settings.all("text");
-    if texts.len() != 3 || texts.iter().any(|s| s.trim().is_empty() || s.chars().count() > 48) {
-        return Err("give three lines of up to 48 characters".into());
+    let dims = settings.whole("dims", "the numbers per vector")?.unwrap_or(16);
+    if ![16, 64, 256].contains(&dims) {
+        return Err("choose 16, 64 or 256 numbers per vector".into());
+    }
+    if !(2..=5).contains(&texts.len()) || texts.iter().any(|s| s.trim().is_empty() || s.chars().count() > 48) {
+        return Err("give two to five lines of up to 48 characters".into());
     }
     let server = settings.server();
     let mut client = TurboTrainingServiceClient::connect(server.clone()).await?;
     let list = client.list_teachers(ListTeachersRequest {}).await?.into_inner();
     let source = list.teachers.iter().find(|t| t.name == teacher).ok_or("load the teacher first")?;
     let sample = |model: &str| {
-        Settings::of(&[
-            ("server", &server),
-            ("model", model),
-            ("text", texts[0]),
-            ("text", texts[1]),
-            ("text", texts[2]),
-        ])
+        let mut pairs = vec![("server", server.as_str()), ("model", model)];
+        pairs.extend(texts.iter().map(|text| ("text", *text)));
+        Settings::of(&pairs)
     };
     let original = embed::run(&sample(teacher)).await?;
     let random = RandomState::new();
     let name = format!("table-{:016x}{:016x}", random.hash_one(0), random.hash_one(1));
-    eprintln!("Training {name}. Check this name under Models if interrupted.");
-    let mut updates = client.train_static_model(training(teacher, &name)).await?.into_inner();
-    let mut stages = String::new();
+    say(&format!("Training {name}. Check this name under Models if interrupted."));
+    let mut updates = client.train_static_model(training(teacher, &name, dims)).await?.into_inner();
+    let mut quality = String::new();
     let trained = loop {
         let Some(update) = updates.message().await? else {
             return Err(format!("training ended without a receipt, check {name}").into());
@@ -67,11 +73,17 @@ pub async fn run(settings: &Settings) -> Answer {
                         line.push_str(&format!(" {}/{}", p.completed_items, p.total_items))
                     }
                     TrainStage::Reduced => line.push_str(&format!(" {} dimensions", p.completed_items)),
+                    TrainStage::Measured => {
+                        let q = p.quality.as_ref().ok_or("missing quality")?;
+                        quality = format!(
+                            "Right group: teacher {:.1}%, table {:.1}%\n",
+                            100. * q.base_top1,
+                            100. * q.static_top1
+                        )
+                    }
                     _ => {}
                 }
-                eprintln!("{line}");
-                stages.push_str(&line);
-                stages.push('\n');
+                say(&line);
             }
             Update::Trained(t) => break t.model.ok_or("missing trained model")?,
         }
@@ -84,11 +96,11 @@ pub async fn run(settings: &Settings) -> Answer {
             return Err("unexpected update after training receipt".into());
         }
         let models = client.list_static_models(ListStaticModelsRequest {}).await?.into_inner().models;
-        if !trained.served || !trained.verified || trained.dims != 16 || !models.contains(&trained) {
-            return Err("model is not verified, served and listed at width 16".into());
+        if !trained.served || !trained.verified || trained.dims != dims || !models.contains(&trained) {
+            return Err("model is not verified, served and listed at its width".into());
         }
         let table = embed::run(&sample(&name)).await?;
-        Ok(format!("{stages}{original}{table}"))
+        Ok(format!("{quality}{original}{table}"))
     }
     .await;
     let deleted = client

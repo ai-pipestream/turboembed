@@ -217,7 +217,7 @@ test("Show the call lists the steps, the text with its real characters and the t
     assert.ok(call.get("text")?.includes("\u00ad") && !call.get("text")?.includes("\\u{"), "the call sends the characters, not their escapes");
     assert.equal(call.get("typed_result"), "{view: 1}", "the answer on the last view, view 1");
     assert.equal(call.get("model"), "not set", "no model");
-    LESSON.says("expand **Show the call** to see them, with the step that finds the words last.");
+    LESSON.says("Expand **Show the call** to see how this block asks for its steps");
     // Fold to lower case adds the folding step after the first one, and asks for view 2.
     await menu(views).selectOption("yes");
     call = await shownCall(views);

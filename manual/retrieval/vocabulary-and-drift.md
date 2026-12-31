@@ -1,68 +1,105 @@
 ---
 title: Vocabulary and drift
-summary: How much of each new document lies outside the words we started with?
+summary: We taught the server about kites. Now the trains are coming in. How would you notice?
 time: 15 min
 needs: task embed, write LearnVocabulary, write DeleteVocabularyArtifact, write SetCollection, write CreateIndex, write IndexDocuments, write DeleteIndex, write DeleteCollection
 ---
 
 # Vocabulary and drift
 
-We know about kites. What happens when the trains come in?
-Use **Run** only on a [separate local server](#setting-up).
+You set up a search for a kite club. Since spring, somebody has been
+filing railway reports in it, and nobody told you. Could the server have?
+Let's list the club's words once and check each new document against
+them. **Run** needs a [separate local server](#setting-up).
 
 ```turbo run drift
-seed: red kite
-seed: blue kite
-text: red kite
-text: red train
-text: train train kite
-caption: The reports arrive in order as each line goes into the index.
+seed: a red kite flew over the hill
+seed: the blue kite had a long tail
+text: the red kite had a long tail
+text: a kite fell on the train
+text: the train left the station at noon
+text: the train crossed the river
+text: the red kite flew over the train
+caption: The words that are not on the list pile up as the trains come in.
 image: figures/drift.webp
 ```
 
-## Two lines to learn from
+## A list and a pile
 
-Look at the first box. There are four words but only three
-different ones. *Kite* occurs twice. *Red* and *blue* occur
-once each. That gives us a **vocabulary**, a list of the
-different words we saw.
+The two lines in the first box give us a **vocabulary**: every word in
+them, once. That makes 11. We use it as the **baseline**, the thing we
+compare with, and from then on it doesn't change.
 
-We use all three words as a **baseline**. We will compare
-each new document with the same list.
+Then the five documents come in, one at a time. A word that is on the
+list is fine. A word that isn't goes on the pile. The reading is the
+share of the document's words that are outside.
 
-## Three lines to measure
+- *The red kite had a long tail.* All seven are on the list: 0.0%.
+- *The train left the station at noon.* Five of seven aren't: 71.4%. Only
+  the two *the* are.
+- *The red kite flew over the train.* Down to one in seven, 14.3%.
 
-Each line in the second box is a new document. We send the
-lines one at a time to a [search index](index-and-search.md).
-Each time we get a report back on a stream we opened before
-we sent the first line. Point at a row, or use the arrow keys
-to walk down the table.
+This is called **drift**: what comes in moves away from what you
+prepared for. One high reading may be a typing mistake or a visitor. A
+run of them, with the same words on the pile, is a new subject.
 
-1. *Red kite*. Both words are in the list. The first bar is
-   empty. Nothing lies outside the baseline.
-2. *Red train*. One word in two is outside. The bar is half
-   full, 50%.
-3. *Train train kite*. Two words in three are outside, about
-   66.7%. Why does the report still name just one?
+Notice *train*. It comes in four times and it's outside four times.
+Seeing a word doesn't put it on the list. If it did, the reading would
+sink by itself, and you'd sleep through the railway.
 
-The percentage counts **occurrences**. The list of outside
-terms gives each stem just once. An empty list reads
-*(none)*. Try putting the word *none* on a line by itself.
-It should appear without brackets. We keep comparing with the
-original three words. Seeing *train* on the second line did
-nothing to put it in the baseline for the third.
+## What does zero mean?
 
-This is one way to watch for **drift**, a change in what is
-coming in. A high reading could mean a new subject or a
-spelling mistake. A change in the meaning of a familiar
-word could pass unnoticed.
+Read the first document again. *The red kite had a long tail.* Did you
+think of paper and string? A red kite is also a bird, and it does have a
+long tail.
+
+The server can't tell. It checks words and not meanings, so a birdwatcher
+could fill your collection and the reading would stay close to zero. And
+in the other direction, *a kite fell on the train* gets 50.0% partly for
+*fell* and *on*. With two lines to learn from, even *on* is news. A real
+baseline needs far more text than ours.
+
+So a reading isn't good or bad. It tells you when to look.
+
+## Accept the trains
+
+Suppose the club really has taken up trains. Then the list is out of
+date, and the readings are only noise. Make a decision: add this line to
+the first box, and run it again.
+
+```text
+the train left the station
+```
+
+Before you do, guess the reading for *a kite fell on the train*, which
+was 50.0%.
+
+It's 33.3% now. *Train* is on the list, *fell* and *on* still aren't. The
+last document goes from 14.3% to 0.0%. The river stays outside.
+
+That's a new baseline. Nobody can tell you when it's time for one. If you
+set it every night, no change will ever look like one, and if you never
+do, you'll stop reading the reports.
+
+## One count, two questions
+
+Put *train train kite* in the second box, alone, with the two lines you
+began with in the first. Two of its three words are outside, so the
+reading is 66.7%. The pile gets *train* only once.
+
+The percentage counts every time a word comes up. The pile lists each
+term one time, and it lists **stems**: *crossed* is there as *cross*, so
+that *crossing* and *crosses* count as the same. (Your reading may name a
+word in a form nobody would write. That's what
+[stemming](../text/stems-lemmas-stopwords.md) does.)
 
 ## Show the call
 
 Open **Show the call** for `WatchCollection`. A collection
 keeps counts across one or more indexes. We use one.
-The watch and the collection both have a threshold of zero.
-Even the first document gives us a report.
+The watch and the collection both have a threshold of zero, so even a
+document with nothing outside gives us a report. On a real server you'd
+set it higher and hear only about the odd ones.
 
 - `LearnVocabulary` takes the first box as a stream and
   stores a file. `ListVocabularies` lets us check the receipt.
@@ -71,10 +108,11 @@ Even the first document gives us a report.
 - `CreateIndex` names a fresh index and collection.
   `SetCollection` takes the words we read from the file.
   The index [stems](../text/stems-lemmas-stopwords.md) both
-  the baseline and the new words. Try *kites*.
+  the baseline and the new words.
 - Each `IndexDocuments` upload brings one report on the
   watch. We check it against the report on the upload itself.
-  The table shows arrival order. It doesn't measure speed.
+- `AnalyzeQuery` gives the page the stem of every word, so that it can
+  mark the right ones. They have to add up to the report.
 
 ## Why give a vocabulary a new name?
 
@@ -118,7 +156,7 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
 
 When you see `turbo-kserve: ready`, open
 `http://127.0.0.1:8080/learn/retrieval/vocabulary-and-drift`
-and click **Run** to see which words fall outside the vocabulary.
+and click **Run** to watch the pile grow.
 
 Wait while the example removes the index, the collection and
 the vocabulary. **Stop** lets a write finish before cleanup.
@@ -129,15 +167,22 @@ If you lose the connection or close the program, check
 
 ```sh
 cargo run -p turbo-manual-examples --example drift -- \
-  --seed 'red kite' --seed 'blue kite' --text 'red kite' \
-  --text 'red train' --text 'train train kite'
+  --seed 'a red kite flew over the hill' \
+  --seed 'the blue kite had a long tail' \
+  --text 'the red kite had a long tail' \
+  --text 'a kite fell on the train' \
+  --text 'the train left the station at noon' \
+  --text 'the train crossed the river' \
+  --text 'the red kite flew over the train'
 ```
 
 ## Where to go next
 
-1. Add *blue train* to the first box. Which bars change?
-2. Change the last document to *train boat kite*. How many
-   outside terms do you expect? What percentage?
+1. Write a document about a train that reads 0.0%, using only words from
+   the first list. How far do you get?
+2. Take two sentences from your own notes as the list and three from
+   another subject as documents. Which small words raise the reading for
+   no good reason?
 
 See [learning a vocabulary](../../docs/grpc-vocabulary.md)
 and [collection watches](../../docs/grpc-search.md#collections-and-drift-watchers).

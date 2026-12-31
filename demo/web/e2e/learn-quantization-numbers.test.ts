@@ -302,13 +302,13 @@ test("what goes wrong when codes are compared as they are, or a query is quantiz
     const average = (by: (q: number, i: number) => number): string => (mean(orders.map((o, q) => found(o, order(sentences.map((_, i) => by(q, i)))))) / 10).toFixed(2);
     says("If you compare the codes as they are, the average recall of the five queries falls from 0.98 to 0.78.");
     assert.equal(average((q, i) => cosine(forms.int8[n + q], forms.int8[i])), "0.78");
-    says("Read those query codes with the book's ranges by mistake and the average recall is 0.72.");
+    says("With ranges made from the five queries, and the book's ranges to read them, the average recall is 0.72.");
     const own = rangesOf(forms.float32.slice(n));
     const other = await ask.forms(QUERIES, own);
     const [read, rows] = [other.int8.map((c) => back(c, ranges)), forms.int8.slice(0, n).map((c) => back(c, ranges))];
     assert.equal(average((q, i) => cosine(read[q], rows[i])), "0.72");
     const right = other.int8.map((c) => back(c, own));
-    says("Read each side with its own ranges and it's 0.98 on these five queries.");
+    says("With each side read by its own ranges it's 0.98.");
     assert.equal(average((q, i) => cosine(right[q], rows[i])), "0.98");
   });
 });
@@ -336,7 +336,7 @@ test("the bits that differ, and what the signs alone say", { skip: !BUNDLES }, a
 
 test("the first sentence of Pride and Prejudice is third by float32 and 41st by binary, so 50 candidates have it and 40 do not", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, DESK, async (_page, { recall }, stack) => {
-    says("In the first block, choose *Pride and Prejudice* and search for `a rich man who needs a wife`. The famous first sentence of the novel is third by float32, but binary has it in place 41, one too far for 40 candidates. Move the slider one step to get it back.");
+    says("In the first block, choose *Pride and Prejudice* and search for `a rich man who needs a wife`. The famous first sentence of the novel is third by float32, but binary has it in place 41, one too far for 40 candidates. Press **Back** to the frame with the slider and move it one step to get it back.");
     const query = "a rich man who needs a wife";
     const { orders, sentences } = await searched(direct(stack), PRIDE, [query]);
     const famous = sentences.findIndex((s) => s.startsWith("It is a truth universally acknowledged"));

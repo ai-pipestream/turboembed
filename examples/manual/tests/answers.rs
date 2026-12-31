@@ -10,6 +10,10 @@ use turbo_manual_examples::Settings;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/answers.rs"]
 mod answers;
+mod page;
+use page::{Page, changed};
+
+const LESSON: Page = Page(include_str!("../../../manual/retrieval/rerank-and-answers.md"));
 
 #[test]
 fn the_surface_must_match_the_code_points_and_abstentions_are_explicit() {
@@ -68,9 +72,25 @@ async fn different_questions_put_different_passages_first() {
         ]))
         .await
         .unwrap();
-        let best = got.lines().nth(1).unwrap();
+        // The answers are listed best first, and nothing stands above them.
+        let best = got.lines().next().unwrap();
         assert!(best.starts_with(first) && best.contains(span), "{got}");
         assert!(got.contains("abstained"));
     }
+
+    // The first passage of an answer: its name, its score and what was found in it.
+    let best = |got: &str| got.lines().next().unwrap().split("  ").map(str::to_owned).collect::<Vec<_>>();
+    let found = answers::run(&changed(&at, &LESSON.block("answers", 0), &[])).await.unwrap();
+    assert_eq!((best(&found)[0].as_str(), best(&found)[3].as_str()), ("p2", "under the footbridge"), "{found}");
+    // Asked where it was lost, two passages score high and neither has a place in it.
+    let lost = answers::run(&changed(&at, &LESSON.block("answers", 1), &[])).await.unwrap();
+    let said = LESSON.says("Two passages score above 0.99, and neither of them has the answer.");
+    assert_eq!(lost.matches("  0.99").count(), 2, "{said} {lost}");
+    assert_eq!(lost.matches("  abstained").count(), 3, "{said} {lost}");
+    let said = LESSON.says("Ask *Who made the red kite?* The best passage scores 0.87101.");
+    let made = changed(&at, &LESSON.block("answers", 0), &[("query", "Who made the red kite?")]);
+    let made = answers::run(&made).await.unwrap();
+    assert_eq!(best(&made)[1..], ["0.87101", "abstained"], "{said} {made}");
+    assert_eq!(made.matches("  abstained").count(), 3, "{said} {made}");
     server.stop().await;
 }

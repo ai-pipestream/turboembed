@@ -117,7 +117,7 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     says("The step `turbo-geo:names` looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. That's why 402 of its 416 names are `Alice`.");
     const alice = names.filter((n) => n.word.toLowerCase() === "alice");
     assert.equal(alice.length, 402);
-    says("Look at the **score** on a location. It tells how often a name used in the same way was a place in texts where people had marked the places.");
+    says("So each name also carries a **score**, which this page doesn't show. It tells how often a name used in the same way was a place in texts where people had marked the places.");
     assert.ok(names.every((n) => Number(n.score) > 0 && Number(n.score) < 1), "every name has a score between 0 and 1");
     says("Nearly every `Alice` in the book scores 0.15, because it's also a first name and nothing next to it points to a place. In the texts used to write the rules, 73 of 478 such names were places.");
     assert.equal(alice.filter((n) => n.score === "0.15").length, 401);
@@ -247,8 +247,8 @@ test("Each step sends the whole document so far: its size when each stage has re
       if (stageSteps.get("0")?.every((s) => seen.includes(s))) assert.ok(close(bytesOf(seen), row.doc), `${row.step}: ${row.doc}, ${bytesOf(seen)} bytes`);
     }
     // Two example orders, not bounds on every schedule.
-    says("If the boundary costs come before the words and the names before the subwords, the nine copies add up to about 11 MB.");
-    says("Put the words before the costs and leave the names until last and it can take over 12 MB, for a book of 170.6 KB.");
+    says("The nine copies add up to 11 to 12 MB for a book of 170.6 KB, because every copy after a large layer carries that layer too.");
+    says("Which sum you get depends on the order the steps finish in.");
     const sumOf = (order: string[]): number => order.reduce(([at, all], step) => [at + (added.get(step) ?? NaN), all + at + (added.get(step) ?? NaN)], [0, 0])[1];
     const [first, last] = [["turbo-structure:blocks", "turbo-sentdetect:rules"], ["turbo:chunker"]];
     const late = sumOf([...first, "turbo:structure-boundaries", "turbo-tokenize:uax29-untyped", "turbo-geo:names", "turbo:subwords", ...last, "turbo:level-builder", "turbo:chunk-vectors"]);

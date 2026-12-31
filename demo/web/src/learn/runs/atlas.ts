@@ -4,65 +4,48 @@ import { AnalysisService, type AnalyzePipelineRequest, type AnalyzeProgressiveEv
 import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
 import { chunkText, follow } from "../../tabs/chunktext.js";
 import { linker } from "../../viz/link.js";
-import { cosineAt } from "../../viz/matrix.js";
-import { distinctive, regions, riverTerms, spread } from "../../viz/model.js";
+import { regions, riverTerms } from "../../viz/model.js";
 import { analyzed, finalOf } from "../analysis.js";
+import { atlasWalk } from "../atlaswalk.js";
 import { recipe } from "../contract.js";
 import { cutOff, cutPicks, cutRequest } from "../cutdoc.js";
 import { similarityMatrix } from "../figures/matrix.js";
-import { meaningMap } from "../figures/meaningmap.js";
 import { river } from "../figures/river.js";
 
 const replies = new WeakMap<AnalyzeProgressiveEvent, ProjectChunksResponse[]>();
 const count = new WeakMap<AnalyzePipelineRequest, number>();
 
-function levelView(text: string, reply: ProjectChunksResponse, level: number): HTMLElement {
+/** The words and the scores of one level, each drawn when the reader opens it. */
+function levelView(text: string, reply: ProjectChunksResponse, level: number, open: boolean[]): HTMLElement {
   const points = reply.projection!.points;
   const chunks = points.filter((p) => p.level === level);
   const units = points.filter((p) => p.level >= level);
-  const n = chunks.length;
-  const upper = reply.pairwise!.cosines;
   const doc = reply.documentTermStack!;
   const stacks = chunks.map((p) => reply.chunkTermStacks.find((s) => s.unit === p.item)!);
-  const listed = spread(stacks.map((s) => s.segments));
-  const names = stacks.map((s) => distinctive(s.segments, s.totalWeight, doc.segments, doc.totalWeight, 3, listed, n));
   const terms = riverTerms(doc.segments, doc.totalWeight, stacks.map((s) => ({ terms: s.segments, total: s.totalWeight })), 8, false);
   const weights = terms.map((t) => stacks.map((s) => s.segments.find((x) => x.term === t)?.weight ?? 0));
-  const link = linker();
   const marks = (term: string) => {
     const segment = doc.segments.find((d) => d.term === term);
     return segment?.occStart.map((a, i): [number, number] => [a, segment.occEnd[i]]) ?? [];
   };
-  const reader = chunkText(text, chunks, link, marks);
-  follow(reader, link);
-  const map = meaningMap({
-    units, chunks, text, indexed: true, third: false, variance: reply.projection!.explainedVariance,
-    terms: (i) => names[i], toNext: (i) => i + 1 < n ? cosineAt(upper, n, i, i + 1) : undefined,
-  }, link);
-  const keys = chunks.map((_, i) => {
-    const b = el("button", { type: "button", text: String(i + 1), "aria-label": `Read chunk ${i + 1}` });
-    const read = (): void => {
-      link.chunk(i);
-      const pane = map.querySelector<HTMLElement>(".scroll")!;
-      const dot = pane.querySelector(".lit .mark")!.getBoundingClientRect();
-      const view = pane.getBoundingClientRect();
-      if (dot.left < view.left || dot.right > view.right) {
-        pane.scrollLeft += (dot.left + dot.right - view.left - view.right) / 2;
-      }
-    };
-    b.addEventListener("click", read);
-    b.addEventListener("focus", read);
-    return b;
-  });
-  link.on(({ chunk }) => keys.forEach((b, i) => b.setAttribute("aria-pressed", String(chunk === i))));
-  map.querySelector(".info")?.before(el("div", { class: "atlas-index" }, "Read chunk", ...keys));
-  const view = el("div", { class: "atlas-level" },
-    el("h3", { text: `Meaning map, level ${level}` }), map,
-    el("h3", { text: "Term river" }),
-    river({ terms, weights, chunks, length: text.length, occurrences: (term) => marks(term).length }, link), reader,
-    el("h3", { text: "Similarity matrix" }),
-    similarityMatrix({ chunks, rows: chunks.map((_, i) => i), upper, groups: regions(units, chunks).map((g) => g.members), text }, link));
-  return view;
+  const panel = (at: number, title: string, draw: () => HTMLElement[]): HTMLElement => {
+    const body = el("div", {});
+    const details = el("details", { class: "atlas-more" }, el("summary", { text: title }), body);
+    details.addEventListener("toggle", () => {
+      open[at] = details.open;
+      if (details.open && !body.hasChildNodes()) body.append(...draw());
+    });
+    details.open = open[at];
+    return details;
+  };
+  return el("div", { class: "atlas-level" },
+    panel(0, `The words of ${chunks.length} chunks`, () => {
+      const link = linker();
+      const reader = chunkText(text, chunks, link, marks);
+      follow(reader, link);
+      return [river({ terms, weights, chunks, length: text.length, occurrences: (term) => marks(term).length }, link), reader];
+    }),
+    panel(1, `Every pair of ${chunks.length} chunks`, () => [similarityMatrix({ chunks, rows: chunks.map((_, i) => i), upper: reply.pairwise!.cosines, groups: regions(units, chunks).map((g) => g.members), text }, linker())]));
 }
 
 export const atlas = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
@@ -108,6 +91,7 @@ export const atlas = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
     const levels = replies.get(event);
     if (!levels) throw new Error("The map needs the live projection.");
     const panel = el("div", {});
+    const open = [false, false];
     const buttons = levels.map((reply, level) => {
       const n = reply.pairwise!.items.length;
       const button = el("button", { type: "button", text: `Level ${level} (${n} chunks)` });
@@ -116,11 +100,13 @@ export const atlas = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
     });
     const show = (level: number): void => {
       buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(level === i)));
-      panel.replaceChildren(levelView(request.text, levels[level], level));
+      panel.replaceChildren(levelView(request.text, levels[level], level, open));
     };
     const controls = el("div", { class: "atlas-choose" }, ...buttons);
     if (levels.length === 1) controls.append("Only level zero has pairs here. Try two headings on lines starting with # and a space.");
-    box.replaceChildren(el("div", { class: "atlas-result" }, controls, panel));
+    const [chunks, sections] = levels.map((reply, level) => ({ dots: reply.projection!.points.filter((p) => p.level === level), upper: reply.pairwise!.cosines }));
+    const walk = atlasWalk({ text: request.text, chunks: chunks.dots, upper: chunks.upper, sections: sections ?? null });
+    box.replaceChildren(el("div", { class: "atlas-result" }, walk, controls, panel));
     show(0);
   },
 });

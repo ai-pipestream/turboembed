@@ -193,8 +193,10 @@ outlined, then use the arrow keys.
 Now replace the second sentence with `The Mongolia is an iron steamer
 of 2,800 tons.` and click **Run**. This time 126 products are positive
 and add 0.296, and 130 are negative and take away 0.372. They almost
-cancel, and -0.076 is left. That is what unrelated looks like: the two
-sentences agree in about as many dimensions as they disagree.
+cancel, and -0.076 is left. The two sentences agree in about as many
+dimensions as they disagree. That doesn't prove they have nothing to do
+with each other. Strand, the man who really robbed the bank, scored only
+0.071.
 
 In the library the sum is one line.
 
@@ -239,9 +241,9 @@ and -0.091.
   0.567, and `dawn` and `sunrise` 0.450.
 - **With `not`, 0.931.** The third sentence says the opposite of the
   first and is almost as close to it as a copy would be. Look at
-  what changed. `reached` became `did not reach`. The score compares
-  the two sentences, so it can't tell us what `not` alone did. A high
-  cosine doesn't mean the sentences agree.
+  what changed. `reached` became `did not reach`. Compare `did reach` with
+  `did not reach` and you get 0.992, so *not* itself does next to nothing.
+  A high cosine doesn't mean the sentences agree.
 - **Another order, 1.000.** A port can't reach a steamer, but the
   fourth sentence has exactly the words of the first, and this model
   gives it the same vector. `potion-base-8M` looks up a row of
@@ -276,7 +278,10 @@ cargo run --release -p turbo-bundle -- make \
     bundles/potion-multilingual-128M
 ```
 
-Start the server again with both models.
+If you started your server with `--learn`, you don't have
+the folder `bundles/potion-base-8M` yet.
+[Make it first](../start/first-call.md#start-a-local-workbench). Then
+start the server again with both models.
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \

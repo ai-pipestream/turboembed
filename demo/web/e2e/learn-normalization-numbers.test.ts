@@ -458,7 +458,6 @@ test("one compatibility edit can cover more than the letter that matched", async
 
 test("both s matches after the owl point back to the same source letter", async () => {
   await onLesson(async (_page, { telegram }) => {
-    says("The table shows the first match and `+1` for the other.");
     const result = await ran(telegram, { text: "🦉ß", queries: ["s"] });
     assert.equal(result.texts.at(-1), "🦉ss");
     assert.deepEqual(result.bytes.get("s"), ["4..5 +1", "4..6 +1"]);

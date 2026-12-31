@@ -30,19 +30,29 @@ async fn rules_print_byte_offsets_and_omit_unknown_names() {
     );
     let page = include_str!("../../../manual/entities/three-ways.md");
     assert!(page.contains(&rules));
-    assert_eq!(page.matches(TEXT).count(), 4);
+    assert_eq!(page.matches(TEXT).count(), 3);
     assert!(run("rules", "Phileas Fogg.").await.contains("No mentions found."));
     assert!(run("rules", "He walked.").await.contains("No mentions found."));
     let no_model = Settings::of(&[("server", &at), ("method", "open"), ("text", TEXT), ("labels", "city")]);
     assert!(entities::run(&no_model).await.unwrap_err().to_string().contains("turbo:gliner"));
+    // All three: the rules answer, and a line for each step that has no model.
+    let all = Settings::of(&[("server", &at), ("method", "all"), ("text", TEXT), ("labels", "city")]);
+    let all = entities::run(&all).await.unwrap();
+    assert!(all.starts_with(&rules));
+    for step in ["turbo-tagger:entities", "turbo:gliner"] {
+        assert!(all.contains(&format!("{step}\nNo loaded model serves it.\n")), "{all}");
+    }
     server.stop().await;
 }
 
 #[tokio::test]
 async fn unknown_methods_and_empty_labels_are_refused_before_calling() {
-    for (method, labels, reason) in
-        [("head", "city", "--method open"), ("open", "city,,person", "--labels"), ("bad", "city", "choose --method")]
-    {
+    for (method, labels, reason) in [
+        ("head", "city", "--method open"),
+        ("open", "city,,person", "--labels"),
+        ("all", "", "--labels"),
+        ("bad", "city", "choose --method"),
+    ] {
         let settings = Settings::of(&[("method", method), ("labels", labels), ("text", TEXT)]);
         assert!(entities::run(&settings).await.unwrap_err().to_string().contains(reason));
     }
@@ -56,7 +66,8 @@ async fn the_real_heads_mark_the_mentions_the_lesson_shows() {
         return;
     };
     let head = Settings::of(&[("server", &server), ("method", "head"), ("model", "wnut17-minilm"), ("text", TEXT)]);
-    assert_eq!(entities::run(&head).await.unwrap(), "wnut17-minilm (UTF-8 bytes)\n0..12  person  Phileas Fogg\n");
+    let tagged = "wnut17-minilm (UTF-8 bytes)\n0..12  person  Phileas Fogg\n";
+    assert_eq!(entities::run(&head).await.unwrap(), tagged);
     let open = Settings::of(&[
         ("server", &server),
         ("method", "open"),
@@ -64,8 +75,19 @@ async fn the_real_heads_mark_the_mentions_the_lesson_shows() {
         ("text", TEXT),
         ("labels", "person, city, date, price"),
     ]);
-    assert_eq!(
-        entities::run(&open).await.unwrap(),
-        "gliner-small (UTF-8 bytes)\n0..12  person  Phileas Fogg\n18..24  city  London\n28..43  date  October 2, 1872\n48..54  city  Bombay\n68..73  price  2,000\n"
-    );
+    let labelled = "gliner-small (UTF-8 bytes)\n0..12  person  Phileas Fogg\n18..24  city  London\n28..43  date  October 2, 1872\n48..54  city  Bombay\n68..73  price  2,000\n";
+    assert_eq!(entities::run(&open).await.unwrap(), labelled);
+    // The first block of the lesson: the three one after another.
+    let all = Settings::of(&[
+        ("server", &server),
+        ("method", "all"),
+        ("text", TEXT),
+        ("labels", "person, city, date, price"),
+    ]);
+    let all = entities::run(&all).await.unwrap();
+    assert!(all.ends_with(&format!("\n{tagged}\n{labelled}")), "{all}");
+    // The second block: a label nobody trained it for.
+    let own =
+        Settings::of(&[("server", &server), ("method", "open"), ("text", TEXT), ("labels", "person, vehicle, price")]);
+    assert!(entities::run(&own).await.unwrap().contains("81..89  vehicle  elephant\n"));
 }

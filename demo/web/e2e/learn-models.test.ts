@@ -197,7 +197,7 @@ test("Install on Embeddings: a bar for each file, forward only and ticked togeth
     await watch(block);
     const first = card(block, IDS[0]);
     assert.equal(await goButton(first).textContent(), "Install");
-    LESSON.says("Click **Install** on the **Embeddings** card.");
+    LESSON.says("Otherwise click **Install** on the **Embeddings** card.");
     await installCard(block, IDS[0]);
     const seen = await watched(block);
 

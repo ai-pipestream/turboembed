@@ -371,7 +371,7 @@ test("turbo:normalize:chain is the full name of turbo:normalize: the server name
 });
 
 test("The server normalizes only when you ask: the profile default-v1 reads the text as it was sent", async () => {
-  says("Its ready-made pipelines, such as `default-v1`, read your text exactly as you sent it.");
+  says("Ready-made pipelines such as `default-v1` read your text exactly as you sent it.");
   let complete: AnalyzeProgressiveEvent | null = null;
   for await (const event of client().analyzeDocumentProgressive({ docId: "lesson", text: VIEW_TEXT, profile: "default-v1", typedResult: {} })) {
     if (event.event.case === "complete") complete = event;

@@ -1,5 +1,6 @@
 //! One window for all the chunks, then one input row per chunk.
-//! Compare the same pairs using the two sets of vectors.
+//! Compare the same pairs using the two sets of vectors, or with a query
+//! rank the chunks against it both ways.
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::typed_annotation::Value;
@@ -10,7 +11,7 @@ use turbo_client::proto::result::{
 use turbo_manual_examples::book::{Model, cosine, table, wide};
 use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
 
-pub const SETTINGS: [&str; 3] = ["max-tokens", "model", "text+"];
+pub const SETTINGS: [&str; 4] = ["max-tokens", "model", "query", "text+"];
 pub const STEPS: [&str; 7] = [
     "turbo-structure:blocks",
     "turbo-sentdetect:rules",
@@ -36,6 +37,10 @@ pub async fn run(settings: &Settings) -> Answer {
     let text = settings.all("text").join("\n\n");
     if text.trim().is_empty() {
         return Err("give the text of the document with --text".into());
+    }
+    let query = settings.one("query").map(str::trim);
+    if query == Some("") {
+        return Err("give the question with --query".into());
     }
     let max = settings.whole("max-tokens", "the chunk budget")?.unwrap_or(11);
     let name = settings.one("model").ok_or("give --model all-minilm-l6-v2")?;
@@ -88,6 +93,7 @@ pub async fn run(settings: &Settings) -> Answer {
         .project_chunks(ProjectChunksRequest {
             graph: answer.graph.to_vec(),
             pairwise: Some(PairwiseCosinesSpec::default()),
+            query: query.map(str::to_owned),
             ..Default::default()
         })
         .await?
@@ -99,13 +105,34 @@ pub async fn run(settings: &Settings) -> Answer {
     {
         return Err("each chunk needs a nonzero vector".into());
     }
-    let separate = Model::of(settings).await?.vectors(&texts).await?;
+    let mut inputs = texts.clone();
+    inputs.extend(query);
+    let mut separate = Model::of(settings).await?.vectors(&inputs).await?;
     if separate.iter().any(|row| row.iter().all(|v| *v == 0.) || row.iter().any(|v| !v.is_finite())) {
         return Err("each chunk needs a finite, nonzero vector".into());
     }
     let mut out = format!("{pieces} pieces in one window\n");
     for (i, text) in texts.iter().enumerate() {
         out.push_str(&format!("{}  {}\n", i + 1, cell(text)));
+    }
+    if let Some(query) = query {
+        let points = projection.projection.ok_or("no projected chunks")?.points;
+        let near = projection.query.ok_or("no cosines to the question")?.cosines;
+        let asked = separate.pop().ok_or("no vector for the question")?;
+        let apart: Vec<_> = separate.iter().map(|row| cosine(wide(&asked), wide(row))).collect();
+        let together = items
+            .iter()
+            .map(|item| points.iter().zip(&near).find(|(p, _)| p.item == *item).map(|(_, c)| f64::from(*c)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("no cosine for a chunk")?;
+        let placed = |scores: &[f64], i: usize| {
+            format!("{:.4} (#{})", scores[i], 1 + scores.iter().filter(|s| **s > scores[i]).count())
+        };
+        let rows: Vec<_> =
+            (0..texts.len()).map(|i| vec![(i + 1).to_string(), placed(&apart, i), placed(&together, i)]).collect();
+        out.push_str(&format!("\nQuestion: {}\n", cell(query)));
+        out.push_str(&table(&["Chunk", "Apart", "Together"], &rows, 0));
+        return Ok(out);
     }
     let rows: Vec<_> = pairs(items.len())
         .zip(both.cosines)

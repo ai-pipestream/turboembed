@@ -4,8 +4,9 @@ import { test } from "node:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import { chromium } from "playwright";
 import { ModelInferRequestSchema } from "../src/gen/open_inference_grpc_pb.js";
-import { BUSY_LOG, boxes, calls, firstScreen, lineBoxes, message, open, openLesson, press, run, status, taken, widths } from "./lesson-page.js";
+import { BUSY_LOG, boxes, calls, firstScreen, htmlTable, lineBoxes, message, open, openLesson, run, seek, status, taken } from "./lesson-page.js";
 import { Stack } from "./stack.js";
+import { fits, heldBack, refused, still, told, walked, WINDOWS } from "./story-page.js";
 
 const path = "/learn/vectors/prompts-pooling-widths";
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
@@ -18,9 +19,7 @@ test("a workbench without the two widths explains what to load and shows the sta
     const page = await open(browser, { width: 390, height: 844 }, errors);
     const find = await openLesson(page, process.env.TURBO_E2E_URL!, path, 1);
     const block = find("widths");
-    assert.equal(await block.getAttribute("data-turbo-live"), "off");
-    assert.match(await block.innerText(), /query prompt and widths 768 and 256/);
-    assert.ok(await block.locator("img").evaluate((e) => (e as HTMLImageElement).naturalWidth > 0));
+    await heldBack(block, "query prompt and widths 768 and 256");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -31,9 +30,10 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
   const stack = await Stack.start({ models: [`bundle=${BUNDLES}/snowflake-arctic-embed-m-v1.5,device=cpu,sessions=1`] });
   const browser = await chromium.launch();
   try {
-    for (const [width, height] of [[1280, 800], [390, 844]]) {
+    for (const size of WINDOWS) {
+      const { width } = size;
       const errors: string[] = [];
-      const page = await open(browser, { width, height, colorScheme: width === 390 ? "dark" : "light" }, errors);
+      const page = await open(browser, size, errors);
       const find = await openLesson(page, stack.url, path, 1);
       const block = find("widths");
       const at = await firstScreen(page, block);
@@ -45,7 +45,7 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
         : route.continue()));
       const infer = taken(page, INFER);
       const meta = calls(page, "inference.GRPCInferenceService/ModelMetadata");
-      await run(block, ".widths-result");
+      await run(block);
       assert.equal(meta.count(), 1);
       const { bodies, busy } = await infer();
       assert.ok(width !== 390 || busy > 0, "the second page met a busy server");
@@ -60,30 +60,32 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
         assert.equal(param("normalize"), "NORMALIZE_L2");
       }
       assert.ok((await status(block).innerText()).includes(`6 inference calls completed in ${6 + busy} attempts`), "the page counts what it sent again");
-      const ship = await block.locator(".widths-result tbody tr").first().locator("td").allTextContents();
-      assert.deepEqual(ship.map((c) => c.slice(-4)), ["(#2)", "(#1)", "(#1)", "(#2)"]);
-      assert.ok(Math.abs(Number.parseFloat(ship[1]) - 0.4603) < 0.0002);
-      const mean = block.getByRole("button", { name: "Mean 768" });
-      await mean.press("Enter");
-      const fit = await block.locator(".widths-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollLeft === 0);
-      assert.ok(fit, "the passage and all four comparisons fit together");
-      assert.match(await block.locator(".widths-read").innerText(), /train/);
-      const [wide, inner] = await widths(page);
-      assert.ok(wide <= inner, `${wide} > ${inner}`);
+      const says = await told(block, 4);
+      // The prompt puts the ship first, a third of the numbers keeps it there, and mean pooling gives the lead back.
+      for (const [n, first] of ["The train", "Fogg sailed", "Fogg sailed", "The train"].entries()) {
+        await seek(block, n);
+        assert.ok(says[n].includes(`“${first}`) && says[n].includes("ahead of the next"), says[n]);
+        assert.ok((await block.locator(".rk-list tbody tr").first().innerText()).includes(first), `frame ${n + 1} lists ${first} first`);
+      }
+      const table = block.locator(".rk-table");
+      const [ship] = await htmlTable(table);
+      assert.deepEqual(ship.slice(1).map((c) => c.slice(-4)), ["(#2)", "(#1)", "(#1)", "(#2)"]);
+      assert.ok(Math.abs(Number.parseFloat(ship[2]) - 0.4603) < 0.0002, ship[2]);
+      const read = await walked(block, block.locator(".rk-list"));
+      for (const cell of ship.slice(1)) assert.ok(read.includes(cell.slice(0, 6)) || !read.includes("Fogg sailed"), `${read} has ${cell}`);
+      await fits(page);
       await lineBoxes(block).fill("Who crossed?");
       await boxes(block).fill("Fogg sailed.\nFogg sailed.");
-      await run(block, ".widths-result");
-      assert.equal(await block.locator(".widths-result td.best").count(), 8);
-      assert.match(await block.locator(".widths-read").innerText(), /Tied/);
+      await run(block);
+      assert.ok((await htmlTable(table)).flatMap((r) => r.slice(1)).every((c) => c.endsWith("(#1)")), "two equal passages share first place");
       const busyLines = async () => Array<string>((await infer()).busy).fill(BUSY_LOG);
       assert.deepEqual(errors, await busyLines());
       await boxes(block).fill("a ".repeat(540) + "ship\n" + "a ".repeat(540) + "train");
-      await press(block);
-      assert.match(await block.innerText(), /CAPACITY|too long|exceed/i);
-      assert.equal(await block.locator(".widths-result").count(), 0);
+      assert.match(await refused(block), /CAPACITY|too long|exceed/i);
       assert.deepEqual(errors, [...await busyLines(), "console: Failed to load resource: the server responded with a status of 400 (Bad Request)"]);
       await page.close();
     }
+    await still(browser, stack.url, path, 1, { name: "widths", frames: 4 });
   } finally {
     await browser.close();
     await stack.close();

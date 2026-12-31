@@ -5,9 +5,13 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
+mod page;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/widths.rs"]
 mod widths;
+use page::Page;
+
+const LESSON: Page = Page(include_str!("../../../manual/vectors/prompts-pooling-widths.md"));
 
 async fn serve(bundle: &Path) -> (Server, String) {
     let model =
@@ -60,17 +64,26 @@ async fn the_real_lesson_answers_when_its_bundle_is_installed() {
         return;
     };
     let (server, at) = serve(&turbo_pins::require(dir)).await;
-    let lesson = include_str!("../../../manual/vectors/prompts-pooling-widths.md");
-    let body = lesson.split_once("```turbo run widths\n").unwrap().1.split_once("```").unwrap().0;
     let mut pairs = vec![("server", at.as_str())];
-    pairs.extend(
-        body.lines().filter_map(|l| l.split_once(": ")).filter(|(k, _)| ["model", "query", "text"].contains(k)),
-    );
+    pairs.extend(LESSON.block("widths", 0));
     let got = widths::run(&Settings::of(&pairs)).await.unwrap();
     assert!(got.contains("Represent this sentence for searching relevant passages: How did Fogg"), "{got}");
     let ship = got.lines().find(|line| line.starts_with("Fogg sailed")).unwrap();
     let ranks: Vec<_> = ship.split_whitespace().filter(|word| word.starts_with("(#")).collect();
     assert_eq!(ranks, ["(#2)", "(#1)", "(#1)", "(#2)"], "{got}");
+    // By how much the ship leads the train, with all the numbers and with a third of them.
+    let scores = |start: &str| -> Vec<f64> {
+        let line = got.lines().find(|line| line.starts_with(start)).unwrap();
+        line.split_whitespace().filter_map(|word| word.parse().ok()).collect()
+    };
+    let (ship, train) = (scores("Fogg sailed"), scores("The train took"));
+    let said = LESSON.says("By how much? 0.5051 to 0.5006, or 0.0045. With all 768 numbers the lead was 0.0105.");
+    assert_eq!((ship[2], train[2]), (0.5051, 0.5006), "{said} {got}");
+    let lead = |column: usize| format!("{:.4}", ship[column] - train[column]);
+    assert_eq!((lead(2), lead(1)), ("0.0045".to_owned(), "0.0105".to_owned()), "{said} {got}");
+    let said = LESSON.says("a passage goes from 3,072 bytes to 1,024. A million passages save 2,048,000,000 bytes.");
+    let [all, short] = [768, 256].map(|numbers| numbers * size_of::<f32>());
+    assert_eq!((all, short, 1_000_000 * (all - short)), (3072, 1024, 2_048_000_000), "{said}");
     let long = "a ".repeat(540) + "ship";
     for key in ["text", "query"] {
         let mut too_long = pairs.clone();

@@ -4,13 +4,27 @@ import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { TrainStage, TrainStaticModelRequestSchema, TurboTrainingService, type StaticModelDescriptor, type Teacher, type TrainStaticModelProgress, type TrainStaticModelRequest, type TrainStaticModelUpdate } from "../../gen/turbo_training_pb.js";
 import { cosine, vectorsOf } from "../../vectors.js";
-import { recipe, type Context } from "../contract.js";
+import { AnalyzePipelineRequestSchema } from "../../gen/turbo_analysis_pb.js";
+import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
+import { distillReads, distillRows, distillStory, type DistillDoc } from "../../viz/distillstory.js";
+import { analyzed, annotationsOf, spanOf, typedOf } from "../analysis.js";
+import { bagView } from "../bagview.js";
+import { recipe, type Context, type Settings } from "../contract.js";
 import { requireDirections } from "../directions.js";
+import { rankFigure } from "../ranklist.js";
 import { readIn } from "../readbar.js";
 import { rowWalk } from "../rowwalk.js";
 import { freshName } from "./search.js";
 
 const ready = new WeakMap<Context["clients"], { teachers: Teacher[]; reason: string }>();
+/** How many numbers a vector of the table may have here. */
+const WIDTHS = ["16", "64", "256"];
+function widthOf(s: Settings): number {
+  const dims = s.one("dims") ?? WIDTHS[0];
+  if (!WIDTHS.includes(dims)) throw new Error("Choose 16, 64 or 256 numbers per vector.");
+  return Number(dims);
+}
+
 const nameOf = () => freshName().replace(/^lesson-/, "table-");
 
 export function stage(p: TrainStaticModelProgress): [string, string] {
@@ -20,7 +34,11 @@ export function stage(p: TrainStaticModelProgress): [string, string] {
     case TrainStage.KEPT: return ["Kept", count + " entries"];
     case TrainStage.EMBEDDING: return ["Embedding", count + " rows"];
     case TrainStage.REDUCED: return ["Reduced", `${p.completedItems} dimensions, ${(p.explainedVariance * 100).toFixed(1)}% of variance`];
-    case TrainStage.MEASURED: return ["Measured", "Compared on the quality texts"];
+    case TrainStage.MEASURED: {
+      const q = p.quality;
+      const share = (v: number): string => `${(100 * v).toFixed(1)}%`;
+      return ["Measured", q ? `Nearest text is of the same group: teacher ${share(q.baseTop1)}, table ${share(q.staticTop1)}` : "Compared on the quality texts"];
+    }
     case TrainStage.SEALED: return ["Sealed", "Bundle verified"];
     case TrainStage.LOADED: return ["Loaded", "Ready to embed"];
     default: throw new Error("Unknown training stage.");
@@ -57,6 +75,19 @@ function timeline(panel: HTMLElement) {
   };
 }
 
+/** The pieces of each line, as the tokenizer of the teacher cuts it. The table has the same tokenizer. */
+async function cut(ctx: Context, model: string, texts: string[]): Promise<string[][]> {
+  const text = texts.join("\n");
+  const doc = typedOf(await analyzed(create(AnalyzePipelineRequestSchema, { docId: "lesson", text, model, steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:subwords"], typedResult: { offsets: OffsetMode.UTF16 } }), ctx));
+  const starts = texts.map((_, i) => texts.slice(0, i).reduce((n, line) => n + line.length + 1, 0));
+  const lines: string[][] = texts.map(() => []);
+  for (const a of annotationsOf(doc, "turbo:subwords")) {
+    const { start, end } = spanOf(a);
+    lines[starts.filter((at) => at <= start).length - 1].push(text.slice(start, end).toLowerCase());
+  }
+  return lines;
+}
+
 async function compare(ctx: Context, modelName: string, texts: string[]) {
   const encoder = new TextEncoder();
   const reply = await ctx.clients.inference.modelInfer({
@@ -65,7 +96,7 @@ async function compare(ctx: Context, modelName: string, texts: string[]) {
   }, { signal: ctx.signal });
   const vectors = vectorsOf(reply, texts.length);
   requireDirections(vectors);
-  return { width: vectors[0].length, scores: vectors.slice(1).map((v) => cosine(vectors[0], v).toFixed(3)) };
+  return { width: vectors[0].length, scores: vectors.slice(1).map((v) => cosine(vectors[0], v)) };
 }
 
 export function owns(model: StaticModelDescriptor, name: string, teacher: Teacher): boolean {
@@ -90,11 +121,11 @@ export const distill = recipe<TrainStaticModelRequest, TrainStaticModelUpdate>({
     if (info.reason) return info.reason;
     return info.teachers.some((t) => t.name === s.one("teacher")) ? "" : "Load the MiniLM teacher as minilm. See Setting up.";
   },
-  picks: (s) => [{ kind: "lines", key: "text", label: "Three sentences", values: s.all("text") }],
+  picks: (s) => [{ kind: "choice", key: "dims", label: "Numbers per vector", options: WIDTHS.map((w) => ({ value: w, label: w })) }, { kind: "lines", key: "text", label: "Compare the first line with the others", values: s.all("text") }],
   request(s, ctx) {
     const texts = s.all("text");
-    if (texts.length !== 3 || texts.some((t) => !t.trim() || [...t].length > 48)) throw new Error("Give three lines of up to 48 characters.");
-    return create(TrainStaticModelRequestSchema, { name: ctx.resourceName ?? nameOf(), teacher: s.one("teacher"), pcaDims: 16, sessions: 1 });
+    if (texts.length < 2 || texts.length > 5 || texts.some((t) => !t.trim() || [...t].length > 48)) throw new Error("Give two to five lines of up to 48 characters.");
+    return create(TrainStaticModelRequestSchema, { name: ctx.resourceName ?? nameOf(), teacher: s.one("teacher"), pcaDims: widthOf(s), sessions: 1 });
   },
   async watch(box, request, s, ctx) {
     const { signal, clients: { training } } = ctx;
@@ -106,6 +137,7 @@ export const distill = recipe<TrainStaticModelRequest, TrainStaticModelUpdate>({
     const report = timeline(panel);
     const texts = s.all("text");
     const base = await compare(ctx, teacher, texts);
+    const pieces = await cut(ctx, teacher, texts);
     signal.throwIfAborted();
     let trained: StaticModelDescriptor | undefined;
     try {
@@ -120,9 +152,20 @@ export const distill = recipe<TrainStaticModelRequest, TrainStaticModelUpdate>({
       if (!models.some((m) => m.name === name && m.manifestSha256 === trained?.manifestSha256 && m.served && m.verified)) throw new Error("The model is not listed as served and verified.");
       const table = await compare(ctx, name, texts);
       if (table.width !== request.pcaDims) throw new Error("Unexpected vector width.");
-      const head = el("thead", {}, el("tr", {}, ["Lines", `Teacher (${base.width})`, `Static (${table.width})`].map((text) => el("th", { scope: "col", text }))));
-      const rows = table.scores.map((text, i) => el("tr", {}, el("th", { scope: "row", text: `1 and ${i + 2}` }), el("td", { text: base.scores[i] }), el("td", { text })));
-      panel.append(el("table", { class: "train-scores" }, el("caption", { text: "Cosines" }), head, el("tbody", {}, rows)));
+      const doc: DistillDoc = { texts, pieces, teacher: base.scores, table: table.scores, widths: [base.width, table.width] };
+      const bytes = trained.files.find((f) => f.path.endsWith(".safetensors") && f.path.startsWith("weights/"))?.size;
+      panel.append(el("p", { class: "turbo-note", text: `The table has ${trained.vocabSize.toLocaleString("en")} rows of ${trained.dims} numbers${bytes === undefined ? "" : `, ${bytes.toLocaleString("en")} bytes`}.` }), rankFigure({
+        frames: distillStory(doc),
+        heads: ["#", "line", "cosine"],
+        label: `How near each line is to ${texts[0]}`,
+        plays: "The ranking of the teacher, then the ranking of the table",
+        idle: "Point at a line to read both of its cosines.",
+        reads: (key) => distillReads(doc, key),
+        above: bagView(doc),
+        caption: `The cosine of each line to the first, ${texts[0]}`,
+        columns: ["line", `teacher, ${base.width} numbers`, `table, ${table.width} numbers`],
+        rows: distillRows(doc),
+      }));
     } finally {
       if (!trained) ctx.unconfirmed?.(`Training ended without a receipt. Check Models for ${name}.`);
       else {

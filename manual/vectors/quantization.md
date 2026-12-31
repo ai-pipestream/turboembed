@@ -108,12 +108,6 @@ sentence for the cat is `(Dinah was the cat.)`. Dinah is Alice's cat at
 home, and she never disappears. int8 finds her too, and that counts as a
 success.
 
-Recall here measures agreement with the full vectors. It says nothing
-about whether a reader liked those ten answers or which came first.
-We count positions in the book. The same sentence in two places counts
-twice. When scores tie, the earlier position wins. Even a tie at the
-edge of the candidate list can change what gets rescored.
-
 ## Get the rest back by rescoring
 
 The four sentences that binary misses haven't gone far. The furthest is
@@ -231,12 +225,10 @@ Two more things matter:
 
 - **Take the sentences from the texts you search.** The more other texts
   differ from yours, the more of your values fall outside their ranges.
-- **Read each code with the ranges that made it.** Try making a second
-  set of ranges from the five queries and using it to encode the
-  queries alone. Read those query codes with the book's ranges by
-  mistake and the average recall is 0.72. Read each side with its
-  own ranges and it's 0.98 on these five queries. Keep the ranges
-  with the codes. Changing a range changes what the old codes mean.
+- **Read each code with the ranges that made it.** We tried the mistake.
+  With ranges made from the five queries, and the book's ranges to read
+  them, the average recall is 0.72. With each side read by its own ranges
+  it's 0.98. So keep the ranges with the codes.
 
 ## How a float becomes a bit
 
@@ -374,7 +366,8 @@ a code back.
 - In the first block, choose *Pride and Prejudice* and search for
   `a rich man who needs a wife`. The famous first sentence of the novel
   is third by float32, but binary has it in place 41, one too far for 40
-  candidates. Move the slider one step to get it back.
+  candidates. Press **Back** to the frame with the slider and move it one
+  step to get it back.
 - Write a few queries of your own. Which ones does binary answer badly?
   Try `money` too: *Alice* has hardly any, so all ten answers come from
   the licence.

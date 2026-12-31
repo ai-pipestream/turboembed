@@ -1,13 +1,14 @@
 // The scorer refers to mentions in the graph. Resolve both ends before
-// grouping names in the drawing, and keep a row for every prediction.
+// equal names share a row in the drawing, and keep a row for every
+// prediction.
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { LayerWireStatus, OffsetMode, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
-import { gather, kindSlots, link, together, type Mention, type Relation } from "../../viz/entities.js";
+import type { Mention, Relation } from "../../viz/entities.js";
 import { analyzed, finalOf, spanOf } from "../analysis.js";
+import { arrowLadder } from "../arrowladder.js";
 import { recipe, type Context, type Pick } from "../contract.js";
-import { constellation } from "../figures/constellation.js";
 import { textOf } from "../viewdoc.js";
 
 const entity = "turbo:gliner";
@@ -44,38 +45,13 @@ function display(box: HTMLElement, doc: TypedDocumentResult): void {
     if (Math.max(subject, object) >= bound || !mentions[subject] || !mentions[object]) throw new Error("A relation refers to a missing mention.");
     return { subject, object, kind, score: a.probability };
   });
-  const report = el("div", { class: "relations-result" });
-  const mention = (i: number) => `[${i}] ${mentions[i].text}`;
-  report.append(el("p", { text: mentions.length ? mentions.map((m, i) => `${mention(i)} (${m.kind})`).join(", ") : "No mentions found." }));
-  if (!rows.length) report.append(el("p", { text: "No relation was returned for these mentions and labels. Check the names and try another label." }));
-  const { entities, of } = gather(mentions);
-  if (entities.length && entities.length <= 16 && rows.length <= 24) {
-    const edges = link(rows, of);
-    const sentences = layer("turbo:sentences").annotations.map(spanOf);
-    const pairs = together(mentions, of, sentences);
-    const slots = kindSlots(mentions.map((m) => m.kind), 8);
-    const info = el("p", { class: "info", role: "status", text: "Point to a name or use Tab. A dotted line joins names in the same sentence." });
-    const listeners: ((i: number | null) => void)[] = [];
-    const listParallel = new Set(edges.map((e) => [Math.min(e.from, e.to), Math.max(e.from, e.to)].join("/"))).size < edges.length;
-    if (listParallel) report.append(el("p", { text: "Several arrows join the same two names. Read their labels and directions in the list below." }));
-    const chart = constellation({ listParallel, entities, mentions, edges, pairs, slots, text, sentences, chunks: [] }, info,
-      (i) => listeners.forEach((fn) => fn(i)), (fn) => listeners.push(fn));
-    chart.tabIndex = 0;
-    chart.setAttribute("role", "group");
-    chart.setAttribute("aria-label", "Relations from subject to object");
-    report.append(el("p", { class: "entity-pan", text: "Scroll the picture sideways to see every name." }), chart, info);
-  } else if (entities.length) {
-    report.append(el("p", { text: "Use at most 16 names and 24 predictions for the drawing." }));
+  if (mentions.length > 16 || rows.length > 24) {
+    box.replaceChildren(el("p", { text: "Use at most 16 names and 24 predictions for the drawing." }));
+    return;
   }
-  if (rows.length) {
-    const list = el("ol", { class: "relation-list" });
-    for (const r of rows) {
-      const score = r.score === undefined ? "unreported" : r.score.toFixed(3);
-      list.append(el("li", {}, mention(r.subject), " → ", el("strong", { text: r.kind }), " → ", mention(r.object), ` (score ${score})`));
-    }
-    report.append(list);
-  }
-  box.replaceChildren(report);
+  const ends = layer("turbo:sentences").annotations.map((a) => spanOf(a).end);
+  const sentences = mentions.map((m) => ends.filter((end) => end <= m.start).length);
+  box.replaceChildren(arrowLadder({ mentions, sentences, arrows: rows }));
 }
 
 export const relations = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({

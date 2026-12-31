@@ -7,6 +7,10 @@ use turbo_manual_examples::Settings;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/atlas.rs"]
 mod atlas;
+mod page;
+use page::Page;
+
+const LESSON: Page = Page(include_str!("../../../manual/chunking/levels-and-map.md"));
 
 async fn serve(bundle: &Path) -> (Server, String) {
     let model =
@@ -77,6 +81,37 @@ async fn reading_the_same_story_with_and_without_headings() {
     assert_eq!(got.matches("train 4").count(), 2);
     let row = got.lines().rev().nth(3).unwrap().split_whitespace().collect::<Vec<_>>();
     assert_eq!(row[2..], ["0.213", "0.876"]);
+    // What the lesson says of the dots, by the server's cosines of the twelve chunks.
+    let square: Vec<Vec<f64>> = got
+        .lines()
+        .skip_while(|l| !l.starts_with("Cosines"))
+        .skip(1)
+        .take(12)
+        .map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect())
+        .collect();
+    let of = |a: usize, b: usize| square[a - 1][b - 1];
+    let said = LESSON.says("Its closest chunk is 4, at the harbour, with 0.676. With chunk 1 it has 0.522.");
+    let closest = (1..12).max_by(|&a, &b| of(12, a).total_cmp(&of(12, b))).unwrap();
+    assert_eq!((closest, of(12, 4), of(12, 1)), (4, 0.676, 0.522), "{said} {got}");
+    let said = LESSON.says(
+        "They nearly touch, and their cosine is 0.578. Chunks 1 and 10 are further apart on the map and score 0.779.",
+    );
+    assert_eq!((of(2, 11), of(1, 10)), (0.578, 0.779), "{said} {got}");
+    // Each dot's place is in brackets after its number.
+    let dots: Vec<[f64; 2]> = got
+        .lines()
+        .skip(1)
+        .take(12)
+        .map(|l| {
+            let (x, y) = l.split_once('(').unwrap().1.split_once(')').unwrap().0.split_once(", ").unwrap();
+            [x.parse().unwrap(), y.parse().unwrap()]
+        })
+        .collect();
+    let apart = |a: usize, b: usize| {
+        let ([x, y], [u, v]) = (dots[a - 1], dots[b - 1]);
+        (x - u).hypot(y - v)
+    };
+    assert!(apart(2, 11) < 0.02 && apart(1, 10) > 4.0 * apart(2, 11), "{said} {got}");
     pairs.retain(|(_, value)| !value.starts_with('#'));
     let plain = atlas::run(&Settings::of(&pairs)).await.unwrap();
     assert!(plain.contains("Level 0, 12 chunks") && !plain.contains("Level 1"), "{plain}");

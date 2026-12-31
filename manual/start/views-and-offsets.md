@@ -211,12 +211,10 @@ the view was made by `turbo:normalize:chain`. That is the full name of
 `turbo:normalize`, and the server answers with it whichever of the two
 you asked for.
 
-The server normalizes only when you ask it to. Its ready-made
-pipelines, such as `default-v1`, read your text exactly as you sent it.
-To normalize, name the steps yourself, as this block does: expand
-**Show the call** to see them, with the step that finds the words last.
-[Text normalizers](../../docs/normalizers.md) describes what each one
-does in detail.
+The server normalizes only when you ask it to. Ready-made pipelines such
+as `default-v1` read your text exactly as you sent it. Expand **Show the
+call** to see how this block asks for its steps, and see
+[Text normalizers](../../docs/normalizers.md) for each one in detail.
 
 Set **Capital letters** back to **Keep them** before you go on: the
 rest of this lesson reads the view with its capitals.

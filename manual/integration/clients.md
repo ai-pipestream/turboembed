@@ -1,41 +1,58 @@
 ---
 title: Clients and integration
-summary: Make the same call in Rust, Python and Java, then follow a vector into a search index.
+summary: Your client got 1,024 bytes back. Read them right, read them wrong on purpose, then make the call in Rust, Python and Java.
 time: 15 min
 needs: task embed
 ---
 
 # Clients and integration
 
-How would you tell whether your program got the same answer as this
-page? Choose `potion-base-8M` if you have it and click **Run**.
+You've written a client. It sends a sentence, and numbers come back. How do
+you know they're the right numbers? Click **Run**, with `potion-base-8M` if
+you have it.
 
 ```turbo run clients
 text: A red kite flew over the hill.
+caption: One text gives one row. Its first four bytes, read from the last to the first, are -0.081742.
+image: figures/client-bytes.webp
 ```
 
-Here's what I got on the CPU.
+## Bytes and a shape
 
-```text
-potion-base-8M [1, 256] first -0.081742
-```
+A vector travels as bytes. There are no commas and no brackets, only 1,024
+bytes in a row and a **shape** that says how to read them: `[1, 256]`, one
+row of 256 numbers. Each number is a **float** of four bytes.
 
-One sentence went in. One row of 256 numbers came back. The last
-number on the line is the first of those 256. Add a second sentence
-on a new line and run it again. Which of the two numbers in brackets
-changed?
+Two things go wrong here again and again, so let's do both on purpose.
 
-The shape is a good first check on a client. If you get one row of
-512 numbers, did you read the whole reply as one long vector? If the
-first number looks wild, check the byte order. These are four-byte
-floats, least significant byte first. One matching number doesn't
-tell you that all 256 agree.
+**The wrong order.** The four bytes come with the smallest part first,
+which is called **little-endian**. Most computers store numbers that way,
+and a program that expects the opposite gets nonsense without any error.
+The last frame shows you what kind of nonsense: the `e+31` means a 7 with
+31 more digits behind it. In a vector from this model you'd expect
+something between -1 and 1.
 
-## One request
+Now point at the four bytes. Make the first one higher by one and you
+don't see it, not even in the sixth place. Do that to the last one and
+-0.081742 becomes -0.326969, four times as much. So that's what "smallest
+part first" means.
 
-Open **Show the call**. Look for `texts`, `BYTES` and the shape of
-the input. The shape counts texts. Each text is one string of UTF-8
-bytes, however many bytes it takes to spell it.
+**The wrong cut.** Add a second sentence on a line of its own. Before you
+run it: how many bytes will come back, and what will the shape be?
+
+It's `[2, 256]` and 2,048 bytes. They still arrive in one piece, and it's
+your program that has to cut after 1,024. If you read all of it as one
+vector, you get 512 numbers that belong to nobody. No error there either.
+
+The line under the picture is what the programs below print. Compare it
+with your own client. One matching number doesn't prove that the other 255
+are right, so check the last one as well. It's in the table.
+
+## The same request three times
+
+Open **Show the call**. Look for `texts`, `BYTES` and the shape of the
+input. That one counts texts. Each text is one string of UTF-8 bytes,
+however many bytes it takes to spell it.
 
 Try the three programs from the root of the repository. Use a local
 [workbench](../start/first-call.md#start-a-local-workbench) with its
@@ -133,13 +150,22 @@ java -cp "target/lesson-classes:$cp" ai.pipestream.turboembed.EmbeddingSmoke \
   "$addr" "$model" "$text"
 ```
 
+If you ask for a model the server doesn't have, the call ends with the
+status `NOT_FOUND` and the name you gave, in all three languages. Try it
+once, so that you know the message when you meet it at two in the morning.
+
 ## Where does the row go?
 
-Suppose you have a million passages. Save each row with the passage
-it came from. A query needs one new vector. Use the same model and
-width you used for the index and follow the model's instructions for
-query and passage prompts. A different model can give you 256 numbers
-that mean something quite different.
+Into an index, most of the time. Say you have a million passages. You make
+a row for each and save it next to its passage. When somebody searches,
+you make one more row, for the question, and look for the rows closest to
+it.
+
+Use the same model for both. Another model may give you 256 numbers too,
+and the index will take them without complaint. They mean something else,
+and every answer will be wrong in a believable way. The same goes for the
+[prompts](../vectors/prompts-pooling-widths.md) that some models want in
+front of a question.
 
 Try the local checks for these three recipes. They use small test
 models and need no running database.
@@ -160,13 +186,14 @@ cargo test -p turbo-example-opensearch
 
 ## Where to go next
 
-1. Add `Un café à Zürich.` as a second argument after `"$text"`
-   in Python and Java. In Rust add a second `--text` with that
-   sentence. Now swap the sentences. Does the first number follow
-   the first sentence?
-2. Pick one recipe. If you changed the width of your vectors, where
-   would you change the index definition? What would you need to
-   embed again?
+1. Run two sentences, then swap them. Does the first number follow its
+   sentence? In Rust the second sentence is another `--text`. In Python and
+   Java it's another argument after `"$text"`.
+2. Send a sentence with letters like é or 語. The bytes of the request grow.
+   Does the reply?
+3. Pick one of the three recipes. If you cut your vectors from 256 numbers
+   to 64, what would you have to change, and what would you have to embed
+   again?
 
 See [integration](../../docs/integration.md), the
 [gRPC quickstart](../../docs/grpc-quickstart.md) and the

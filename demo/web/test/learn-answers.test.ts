@@ -17,8 +17,8 @@ test("attach the answer to its input by index, count code points and keep absten
     ],
   });
   const [a, b] = readings(req, reply);
-  assert.deepEqual([a.before, a.answer, a.after], ["🚲 came ", "home", "."]);
-  assert.deepEqual([b.label, b.score], ["Abstained", .92]);
+  assert.deepEqual([a.id, a.input, a.span], ["p2", 1, { start: 7, end: 11 }]);
+  assert.deepEqual([b.id, b.span, b.score], ["p1", null, .92]);
   const [top, next] = reply.results;
   next.qaAbstained = false;
   assert.throws(() => readings(req, reply));

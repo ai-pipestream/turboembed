@@ -5,9 +5,13 @@ import { el } from "../../dom.js";
 import { indexBody, learnBody } from "../../frames.js";
 import { TurboSearchService, VocabularyDriftReportSchema, WatchCollectionRequestSchema, type CollectionEvent, type WatchCollectionRequest } from "../../gen/turbo_search_pb.js";
 import { TurboVocabularyService, VocabularyArtifactDescriptorSchema, type VocabularyArtifactDescriptor } from "../../gen/turbo_vocabulary_pb.js";
+import { QueryTermFormProto } from "../../gen/turbo_analyze_query_pb.js";
+import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
+import { agrees, driftReads, driftRows, driftStory, percent, type DriftDoc, type Stemmed } from "../../viz/driftstory.js";
+import type { RankRow } from "../../viz/rankrow.js";
 import { recipe, type Context, type Settings } from "../contract.js";
-import { rowWalk } from "../rowwalk.js";
-import { readIn } from "../readbar.js";
+import { rankFigure, rankList } from "../ranklist.js";
+import { shelfView } from "../shelfview.js";
 import { freshName } from "./search.js";
 
 const limits = new WeakMap<Context["clients"], string>();
@@ -41,39 +45,60 @@ async function baseline(ctx: Context, v: VocabularyArtifactDescriptor) {
   return learned(new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes)), v.termCount);
 }
 
-function timeline(box: HTMLElement, terms: string[]) {
-  const idle = "Point at a report or use the arrow keys to read it.";
-  const line = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-  const log = el("tbody");
-  const head = el("thead", {}, el("tr", {}, ["Order", "Document", "Outside"].map((text) => el("th", { scope: "col", text }))));
-  const scroll = el("div", { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": "Drift reports in arrival order" },
-    el("table", { class: "turbo-matrix" }, head, log));
-  const rows: HTMLElement[] = [];
-  const notes: string[] = [];
-  const title = terms.length ? "Baseline: " + terms.join(", ") : "One recorded report";
-  const panel = el("div", { class: "search-lesson drift-lesson" }, el("p", { text: title }), line, scroll);
+/** The words of some lines with their stems, from the rules an English index uses. */
+async function stemmed(ctx: Context, lines: string[]): Promise<Stemmed[][]> {
+  const query = lines.join("\n");
+  const { fields } = await ctx.clients.analysis.analyzeQuery({ query, offsets: OffsetMode.UTF16, fieldProfiles: [{ field: "stem", language: "en", termForm: QueryTermFormProto.QUERY_TERM_FORM_STEM }] }, { signal: ctx.signal, timeoutMs });
+  const starts = lines.map((_, i) => lines.slice(0, i).reduce((n, line) => n + line.length + 1, 0));
+  const out: Stemmed[][] = lines.map(() => []);
+  for (const t of fields[0]?.bm25Terms ?? []) {
+    const line = starts.filter((at) => at <= t.spanStart).length - 1;
+    out[line].push({ text: query.slice(t.spanStart, t.spanEnd), stem: t.term, start: t.spanStart - starts[line] });
+  }
+  return out;
+}
+
+/** The reports while they come in, and then the figure that tells them. */
+function timeline(box: HTMLElement, title: string) {
+  const list = rankList(["#", "document", "outside"], "Drift reports in arrival order");
+  const rows: RankRow[] = [];
+  const reports: { text: string; ratio: number; outside: string[] }[] = [];
+  const panel = el("div", { class: "drift-lesson" }, el("p", { class: "turbo-note", text: title }), list.root);
   box.replaceChildren(panel);
-  rowWalk(scroll, rows, (i) => {
-    rows.forEach((row, k) => row.classList.toggle("lit", i === k));
-    readIn(line, i === null ? idle : notes[i], idle);
-  });
-  return (event: CollectionEvent, text: string) => {
-    const r = event.report;
-    if (!r || !(r.oovRatio >= 0 && r.oovRatio <= 1)) throw new Error("Invalid drift report.");
-    const value = (100 * r.oovRatio).toFixed(1) + "%";
-    const terms = r.newTerms.join(", ") || "(none)";
-    const order = String(rows.length + 1);
-    const bar = el("div", { class: "signals", "aria-hidden": "true" }, el("span", { style: `width:${100 * r.oovRatio}%` }));
-    const row = el("tr", {}, el("th", { scope: "row", text: order }), el("td", {}, text, bar, "Outside terms: " + terms), el("td", { text: value }));
-    notes.push(`Report ${order}. ${value} outside. Terms: ${terms}.`);
-    rows.push(row);
-    log.append(row);
+  return {
+    add(event: CollectionEvent, text: string) {
+      const r = event.report;
+      if (!r || !(r.oovRatio >= 0 && r.oovRatio <= 1)) throw new Error("Invalid drift report.");
+      const i = rows.length;
+      reports.push({ text, ratio: r.oovRatio, outside: r.newTerms });
+      rows.push({ key: i, place: String(i + 1), words: [{ text }], note: r.newTerms.length ? `outside: ${r.newTerms.join(", ")}` : "nothing outside", bar: [{ share: r.oovRatio, hue: 5 }], score: percent(r.oovRatio) });
+      list.show(rows, 0);
+    },
+    tell(words: Stemmed[][], lines: number) {
+      const [known, ...texts] = words;
+      const doc: DriftDoc = { list: known, lines, arrivals: reports.map((r, i) => ({ ...r, words: texts[i] })) };
+      // The words are marked by their stems. If those did not add up to the report, the marks would be wrong.
+      if (!doc.arrivals.every(agrees)) throw new Error("The marked words do not add up to the report.");
+      panel.replaceChildren(rankFigure({
+        frames: driftStory(doc),
+        heads: ["#", "document", "outside"],
+        label: "Drift reports in arrival order",
+        plays: "The documents coming in, one after another",
+        idle: "Point at a document to see which of its words are on the list.",
+        reads: (i) => driftReads(doc, i),
+        above: shelfView(doc),
+        caption: "The report for each document, in the order they came",
+        columns: ["#", "document", "outside terms", "outside"],
+        rows: driftRows(doc),
+        numbers: 3,
+      }));
+    },
   };
 }
 
 // Wait for the subscription to open before submitting anything. A timer
 // cannot establish that a server stream is listening.
-async function reports(ctx: Context, request: WatchCollectionRequest, texts: string[], add: ReturnType<typeof timeline>) {
+async function reports(ctx: Context, request: WatchCollectionRequest, texts: string[], add: ReturnType<typeof timeline>["add"]) {
   const close = new AbortController();
   const signal = AbortSignal.any([ctx.signal, close.signal]);
   const indexName = request.collectionName;
@@ -146,7 +171,11 @@ async function watch(box: HTMLElement, request: WatchCollectionRequest, settings
     });
     collection = true;
     signal.throwIfAborted();
-    await reports(ctx, request, settings.all("text"), timeline(box, baselineTerms));
+    const [seed, texts] = [settings.all("seed"), settings.all("text")];
+    const told = timeline(box, "Baseline: " + baselineTerms.join(", "));
+    const words = await stemmed(ctx, [baselineTerms.join(" "), ...texts]);
+    await reports(ctx, request, texts, told.add);
+    told.tell(words, seed.length);
   } finally {
     const errors: string[] = [];
     if (index) await search.deleteIndex({ indexName }, { timeoutMs }).catch(() => errors.push("index " + indexName));
@@ -186,5 +215,5 @@ export const drift = recipe<WatchCollectionRequest, CollectionEvent>({
   },
   watch,
   async call() { throw new Error("Use a live watch for the complete stream."); },
-  draw(box, event) { timeline(box, [])(event, "Recorded document"); },
+  draw(box, event) { timeline(box, "One recorded report").add(event, "Recorded document"); },
 });

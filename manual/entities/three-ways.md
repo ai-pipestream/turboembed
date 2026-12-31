@@ -1,105 +1,119 @@
 ---
 title: Named entities three ways
-summary: Compare the names, dates and prices three programs find in two sentences.
-time: 10 min
+summary: Rules, a tagger and a model you can give your own words to. One of them finds the vehicle Fogg bought in Bombay.
+time: 12 min
 ---
 
 # Named entities three ways
 
-Which words name a person? Which say how much he paid?
-Click **Run** to see what a set of rules finds.
+Phileas Fogg buys an elephant. Who, where, when and how much? Count what
+you'd want a program to find in the text below. Then click **Run** and see
+how three programs do.
 
 ```turbo run entities
-method: rules
+method: all
+labels: person, city, date, price
 text: Phileas Fogg left London on October 2, 1872. In Bombay, Fogg paid £2,000 for an elephant.
-caption: The rules mark the date of departure and the price of the elephant.
-image: figures/entities-rules.png
+caption: The rules see dates and money, the tagger sees one person, and the model with your labels finds the most.
+image: figures/entities-ways.webp
 ```
 
-## A rule knows what a date looks like
+A stretch of text with a label on it is called a **mention**, and what it
+names is an **entity**. You need no model for the first way. For the other
+two you need one each, and without them their lines stay empty. The
+picture shows what I got.
 
-The rules find *October 2, 1872* and *£2,000*. Pick either mark to
-read its label. The rule for money took the pound sign with the number.
-Would you have included it? Before comparing two answers, decide where
-you want a name or an amount to begin and end.
+## Rules know what a date looks like
 
-A stretch of text with a label is a **mention**. The two sentences
-mention Fogg twice. Neither mention is marked. These rules look for
-dates, times, money and percentages. There is no rule here for people.
+A month, a day, a year: you can write down what a date looks like, and
+what a sum of money looks like, and that's what the first program does. It
+finds *October 2, 1872* and *£2,000*, with the pound sign. It's fast, and
+when it's wrong you can find out why.
 
-A dot below the text stands for a name or a value. The more often it
-appears with the same label, the larger the dot. A dotted line joins
-two that occur in the same sentence. Here there is no line. Try moving
-the date to the second sentence and run the block again.
+Now write down what a *person* looks like. A capital letter? *London* has
+one too, and so does *October*. Rules stop where the spelling stops
+helping.
 
-## A model with a fixed list of labels
+## A tagger has a fixed list
 
-A **tagger** gives each word a tag. One tag can say that a person's name
-starts here, another that it continues here. The list is fixed when the
-model is trained.
+A **tagger** has seen texts in which people marked the names, and learned
+to do the same. It gives every word a tag, such as *a person's name starts
+here* or *it goes on here*. What it can mark was fixed when it was
+trained.
 
-This button needs a loaded model with the step `turbo-tagger:entities`.
-The picture uses a tagger trained on [WNUT-17](../../trainer/recipes/wnut17.md)
-with the English MiniLM model. The tagger is a small part added to
-the model, called a **head**. You can [make this one
-locally](../../docs/manual.md#checking-named-entities-three-ways).
-If a **Model** menu appears, choose `wnut17-minilm` to follow along.
+Ours is a small part, called a **head**, on top of the English MiniLM
+model. It was trained on [WNUT-17](../../trainer/recipes/wnut17.md), which
+is mostly posts from the web. It finds *Phileas Fogg* and nothing else.
+It has a tag for places and still walks past *London* and *Bombay*. The
+date is another matter: there is no tag for dates on its list, so it isn't
+even trying.
 
-```turbo run entities
-method: head
-text: Phileas Fogg left London on October 2, 1872. In Bombay, Fogg paid £2,000 for an elephant.
-caption: The WNUT-17 tagger marks Phileas Fogg as a person and misses Fogg on his own.
-image: figures/entities-head.png
-```
+A miss and a missing label look the same in the output. When you compare
+two programs, look at their lists first.
 
-The tagger finds *Phileas Fogg*. It misses *Fogg* in the next sentence.
-It also misses *London* and *Bombay*, though it has a tag for places.
-That is a different sort of miss from the date and price. There are no
-tags for those in its list.
+## A model that takes your words
 
-## Give the model the labels
+The third program gets the text and your labels together. Nobody trained
+it for these four in particular. It reads the word *price* as it reads the
+text, and looks for a stretch that goes with it. That's called an
+**open-label** model, and this one is GLiNER.
 
-What if you want a city instead of any place? An **open-label** model
-takes the names of the things to find with the text. Look at the labels
-in the box before you click **Run**.
+It finds both cities, the date and Fogg. For the price it marks *2,000*
+and leaves out the pound sign. Is that wrong? It depends on what you do
+next. If you want to convert the sum, you need the sign, as
+[the money lesson](../values/currencies.md) shows. Two programs can agree
+on what they found and still not agree on where it ends.
 
-This button needs a loaded GLiNER package. Choose GLiNER small v2.1
-if you have a choice. Check its terms and those
-of its training data before accepting them and fetching the package.
-This page downloads no model and accepts no terms. If the model is
-missing, the picture stays in place.
+The fun is in the labels. Here is only this model, with a box for them.
+What do you think it does with *vehicle*?
 
 ```turbo run entities
 method: open
-labels: person, city, date, price
+labels: person, vehicle, price
 text: Phileas Fogg left London on October 2, 1872. In Bombay, Fogg paid £2,000 for an elephant.
-caption: GLiNER small v2.1 finds both cities, the date, the full name and the digits of the price.
-image: figures/entities-open.png
+caption: Asked for a vehicle, the model marks the elephant.
+image: figures/entities-open.webp
 ```
 
-With GLiNER small v2.1, *London* and *Bombay* are cities. *Phileas
-Fogg* is a person. Both models missed the second *Fogg*. The price is
-*2,000*. The pound sign is outside the mark. If you mean to convert the
-price, keep the sign too, as [the money lesson](../values/currencies.md)
-does.
+It marks the elephant. If you know the book, you'll find that hard to
+argue with: the railway had stopped, and Fogg bought the animal to ride
+on. Put `animal` in the box too and see which label wins.
 
-The line between *Phileas Fogg* and *London* says only that they occur
-together. It cannot tell you whether Fogg arrived in London or left it.
-For that you need the verb and how the words go together, the subject
-of [Dependency parsing](../syntax/dependency-parsing.md).
+Try a few of your own. Nothing is trained, so a new label costs you one
+run.
 
-## Make the call
+## Who paid for the elephant?
 
-Each button sends the two sentences to `AnalyzeDocumentProgressive`.
-The first two steps find sentences and words. Then the first button
-asks for `turbo-namefind:rule-entities`, the second for
-`turbo-tagger:entities`. The third asks for `turbo:subwords` and
-`turbo:gliner` with the labels you give it and a score threshold of 0.5.
-That threshold is a cutoff for this model. A mark is no guarantee that
-the answer is right.
+Did you notice the last frame? *Fogg* stands in the second sentence, all
+by himself, and nobody marks him. Three programs out of three. You read
+the first sentence, and you know who he is. They read *Fogg paid* and see
+a word.
 
-The three calls return the same kind of annotation. Look for `kind`,
-the label, and `token_start` and `token_end`, the range of words.
+Take *Phileas* out of the first sentence and run the first block again.
+Now the model with your labels marks *Fogg* both times. I'd have expected
+the full name to help.
+
+A mark also comes with a score, and we ask for at least 0.5. That's a
+cutoff that suits this model. It's no promise that the mark is right.
+And no mark says that Fogg *left* London or arrived there. For that you
+need the verb, which is the subject of
+[Dependency parsing](../syntax/dependency-parsing.md), or arrows between
+the names, as in [Relations](relations.md).
+
+## Show the call
+
+All three are steps of the same call, `AnalyzeDocumentProgressive`. Each
+run of the first block makes it three times.
+
+| way | steps after sentences and words | needs |
+| --- | --- | --- |
+| rules | `turbo-namefind:rule-entities` | nothing |
+| tagger | `turbo-tagger:entities` | a model with a head for it |
+| your labels | `turbo:subwords`, `turbo:gliner` | a GLiNER package |
+
+They return the same kind of annotation, so your program can swap one for
+another. Look for `kind`, the label, and `token_start` and `token_end`,
+the range of words.
 
 ```proto source=server/proto/turbo_typed_annotations.proto item=EntityAnnotation
 message EntityAnnotation
@@ -121,8 +135,7 @@ message EntityAnnotation
 }
 ```
 
-In **Show the call** you can copy the command for any block that runs.
-Here is the first one with the server on its usual port.
+From a terminal, the rules alone need no model at all.
 
 ```sh
 cargo run -p turbo-manual-examples --example entities -- \
@@ -141,11 +154,25 @@ zero and stopping just before the second number. The price takes seven
 bytes for six characters because *£* takes two. See
 [Views and offsets](../start/views-and-offsets.md).
 
-## Try it
+## Setting up
 
-- Put *Fogg* in place of *Phileas Fogg* in each box. Which mentions
-  does each method miss now?
-- In the last box replace *price* with *animal*. Does the elephant
-  get a mark? Do any other marks change?
-- Read [the steps and the models they need](../../docs/grpc-analysis.md)
-  and [how to load a GLiNER package](../../docs/gliner.md).
+The tagger is the one you train in
+[Checking named entities three ways](../../docs/manual.md#checking-named-entities-three-ways).
+Load it as `wnut17-minilm`.
+
+For the label model, look at GLiNER small v2.1 in
+[how to load a GLiNER package](../../docs/gliner.md). Check its terms and
+those of its training data before you accept them and fetch the package.
+This page downloads no model and accepts no terms.
+
+## Where to go next
+
+1. Take two sentences from your own mail. Which labels would you want?
+   Write them down first, and only then run them.
+2. Ask for `thing`. How much do you get? What does that tell you about
+   choosing a label?
+3. Spell a date in a way the rules might not know. Does the model with
+   your labels still find it?
+
+See [the steps and the models they need](../../docs/grpc-analysis.md) and
+[named entities in a graph](relations.md).

@@ -15,12 +15,12 @@ const extra = new Map<string, number[]>([
   ["vectors/centroids", [3]],
   ["vectors/prompts-pooling-widths", [1]],
   ["devices/precision-and-devices", [3, 4]],
-  ["chunking/single-pass-vectors", [1]],
-  ["entities/three-ways", [2, 3]],
+  ["chunking/single-pass-vectors", [1, 2]],
+  ["entities/three-ways", [2]],
   ["syntax/dependency-parsing", [1, 2, 3, 4]],
   ["entities/relations", [1]],
   ["retrieval/keywords-and-sparse", [2]],
-  ["retrieval/rerank-and-answers", [1]],
+  ["retrieval/rerank-and-answers", [1, 2]],
   ["models/train-static", [1]],
 ]);
 

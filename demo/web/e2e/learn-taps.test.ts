@@ -35,8 +35,7 @@ const LESSONS = [...new TextDecoder().decode(readFileSync("manual/SUMMARY.md")).
 // Only learn-answers.test.ts supplies the local reranker and answer model.
 // The catalog has its own admin listener and tab handoff check.
 // The training test taps its live stream on a separate admin server.
-// Clients prints one line, with no table or picture. Its test taps Run.
-const ELSEWHERE = ["integration/clients", "models/train-static", "models/bundles-zoo-licences", "start/loading-models", "retrieval/rerank-and-answers"];
+const ELSEWHERE = ["models/train-static", "models/bundles-zoo-licences", "start/loading-models", "retrieval/rerank-and-answers"];
 
 /** How many marks of a block's pictures are tapped. */
 const TAPS = 6;
@@ -212,7 +211,7 @@ after(async () => {
 
 for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
   const title = path === "entities/relations"
-    ? "on a phone entities/relations explains why its graph is a still picture"
+    ? "on a phone entities/relations explains why its picture is a still one"
     : `on a phone a tap in ${path} reads what a mouse reads there, and the words are on the screen`;
   test(title, { skip: !BUNDLES }, async () => {
     const { stack, browser } = await start();
@@ -237,7 +236,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");
     const count = await blocks.count();
     assert.ok(count > 0, "the lesson has a block to run");
-    // Only the server in learn-relations.test.ts has both models for the live graph.
+    // Only the server in learn-relations.test.ts has both models for the live picture.
     if (path === "entities/relations") {
       assert.equal(count, 1);
       assert.ok(await blocks.first().locator("button.turbo-run").isDisabled());
@@ -251,8 +250,8 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     for (let n = 0; n < count; n++) {
       const name = `run ${await blocks.nth(n).getAttribute("data-turbo-name")}, block ${n + 1}`;
       const answer = blocks.nth(n).locator(".turbo-answer");
-      // The first two pictures are live. This server has no GLiNER model for the third.
-      if (path === "entities/three-ways" && n === 2) {
+      // The first block runs its rules here. This server has no GLiNER model for the second.
+      if (path === "entities/three-ways" && n === 1) {
         const block = blocks.nth(n);
         assert.ok(await block.locator("button.turbo-run").isDisabled());
         assert.match(await block.locator(".turbo-off").innerText(), /GLiNER.*terms.*turbo:gliner/);

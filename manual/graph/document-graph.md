@@ -7,7 +7,8 @@ needs: task embed, profile default-v1
 
 # The document graph
 
-What can you keep from one analysis of a document?
+You analyzed a document yesterday. Today somebody asks which cities are
+in it. Do you have to run everything again?
 
 You need a workbench with an embedding model loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
@@ -86,7 +87,7 @@ An annotation points at the text, and it also points at annotations in
 other layers, by number. Numbers start at 0, as in most programming
 languages, so the first sentence is sentence 0.
 
-Point at `Hong Kong` in the row of place names. That row comes from a
+Point at `Hong Kong` in the row `turbo:entities`. That row comes from a
 list of cities built into the server, which is why `India` and
 `the Red Sea` are not in it. The line under the picture follows the
 links of that one annotation:
@@ -328,7 +329,8 @@ the graph, and this table has no column for them. Every format here
 leaves something out, because each was made for one use. Only the graph
 holds everything, so the graph is the file to keep.
 
-Try the sentence about Kevin Windsor again. The graph and the brat
+Run the first block with the sentence about Kevin Windsor, then run this
+one. The graph and the brat
 file keep both readings of the second *Windsor*. In the TSV file,
 that word has `O` because both scores fall below the cutoff of 0.80
 for this step. Even if both scored higher, the table has room for

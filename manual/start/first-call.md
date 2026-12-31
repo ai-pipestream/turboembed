@@ -52,23 +52,25 @@ because switching the order of the sentences gives the same score.
 
 Is 0.400 a good match? It's easier to tell if you have something to
 compare it with. Keep the first sentence and replace the second with
-`Interest rates rose again in March.` Click **Run** again.
+`Interest rates rose again in March.` Click **Run** again. Your first pair
+stays on the page, with the new one under it.
 
-With the same model, the score drops to about -0.03. Both original
-sentences describe a cat resting on something. The new sentence changes
-the subject. The model puts the two cat sentences closer together, even
-though they use different words for the animal and the surface.
-
-Try a sentence of your own. Before you run it, predict which pair will
-score higher. What happens if you use the same sentence twice?
+With the same model, the score drops to about -0.03. So 0.400 was a lot,
+for two sentences that share no word but *the* and *on*. A cat and a
+kitten, a mat and a rug: the model has seen them in the same kind of
+places. Interest rates turn up somewhere else.
 
 Now swap two words. Compare `The cat sat on the mat.` with
-`The mat sat on the cat.` With `potion-base-8M` the score is 1.000, the
-same as a sentence compared with itself. This model builds a sentence's
-vector from the vectors of its words and ignores their order, so two
-sentences made of the same words get the same vector even when they
-mean different things. Models that read the whole sentence, such as
-transformer models, can tell them apart.
+`The mat sat on the cat.` What do you expect?
+
+With `potion-base-8M` it's 1.000, the same as a sentence compared with
+itself. Poor cat. This model has a vector for each word and takes their
+average, and an average doesn't care about the order. Put the same words
+in and you get the same vector out.
+
+A model that reads the whole sentence sees the difference. With
+`all-minilm-l6-v2` the pair scores 0.972, and that's still high. So don't
+take a high score for proof that two sentences say the same.
 
 To compare models, choose **Open in the Embed tab** below the example.
 This replaces the text in that tab with your

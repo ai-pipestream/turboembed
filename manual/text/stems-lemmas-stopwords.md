@@ -6,8 +6,10 @@ time: 15 min
 
 # Stemming, lemmas and stopwords
 
-[Start a workbench](../start/first-call.md#start-a-local-workbench)
-and click **Run**. Only the last example needs a model.
+You search a text for *travels*. It only says *travel*, *traveller* and
+*travelled*. Should the search come back empty?
+[Start a workbench](../start/first-call.md#start-a-local-workbench), click
+**Run** and watch the words.
 
 ```turbo run stems
 text: Phileas Fogg bet that he could travel around the world in eighty days. No traveller had ever travelled so fast. In London people were betting on him, and every day the papers counted the days of his journey.
@@ -17,21 +19,15 @@ caption: The words of a text lose their endings and are filed under their stems,
 image: figures/stems-travels.webp
 ```
 
-Before stemming, a search for *travels* finds nothing.
-The text says *travel*, *traveller* and *travelled*. How did the
-search find all three?
-
 Use **Back** and **Step** to go through the picture at your own pace.
 The cards at the end are a small search index. Each card has a stem at
 the top, which is what the rules leave of a word, and below it the words
 of the text with that stem. Point at a word to see its stem and what else
 is on its card.
 
-The first frame compares whole words. It ignores capital letters
-and, in some languages, accents. Try *cafe* against *café* with
-**French** selected. Even before stemming, the two match. If you
-enter several words, the picture counts every occurrence of any of
-them, in any order. At this point even words like *the* count.
+The first frame compares whole words, capital letters aside, and finds
+nothing. The last one finds all three. No model did that. Only the last
+example on this page needs one.
 
 ## What a stemmer does
 
@@ -61,6 +57,10 @@ comes with the Snowball stemmers too, and so does Lucene, the library
 that Elasticsearch is built on.
 
 ## Every language has its own endings
+
+Some languages have accents too. Try *cafe* against *café* with **French**
+selected in the block above: they match in the first frame already,
+before any stemming.
 
 The text above retells Jules Verne's *Around the World in Eighty Days*.
 Verne wrote in French, and these are four of his own sentences about
@@ -237,12 +237,11 @@ that never looks at the sentence gets 95.0%: give every word the edit it
 had most often in the training data, and leave a word you have never seen
 as it is.
 
-A separate training run on the same texts gives a closer look at
-words missing from the training data. In that run the model was
-better on those words: it gets three out of four of them right, and the simple rule fewer
-than two out of three. On all the others the rule is slightly ahead, so
-some programs look a word up in a list first and ask a model only when it
-isn't there.
+A separate training run on the same texts shows where the model earns its
+place. For words that weren't in the training data it gets 76.8% right,
+and the simple rule 64.3%. For all the others the rule is slightly ahead,
+98.1% to 97.3%. So some programs look a word up in a list first and ask a
+model only when it isn't there.
 
 ## Which one should you use?
 

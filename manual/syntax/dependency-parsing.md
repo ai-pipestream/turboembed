@@ -7,13 +7,12 @@ needs: step turbo-tagger:dependencies
 
 # Dependency parsing
 
-Who arrested whom?
+*The detective who followed Fogg arrested him.* Who did the arresting? The
+word in front of *arrested* is *Fogg*, and he's the one who got caught.
 
-Use the card **Dependencies** in
-[Loading models](../start/loading-models.md). It is 574.0 MiB, and first
-you agree to the licence of its training data. If a **Model** menu
-appears, choose `turbo-en-ewt-deps-modernbert-base-lora16-1`. Then click
-**Run**.
+To see how a program can tell, install the card **Dependencies** in
+[Loading models](../start/loading-models.md). It's 574.0 MiB, and first you
+agree to the licence of its training data. Then click **Run**.
 
 ```turbo run parse
 text: The detective who followed Fogg arrested him in Liverpool.
@@ -21,8 +20,12 @@ caption: The sentence hangs from its verb, arrested, whose subject is the detect
 image: figures/parse-detective.webp
 ```
 
-*The detective followed Fogg. Fogg followed the detective.* The same
-four words tell two different stories.
+If a **Model** menu appears, choose
+`turbo-en-ewt-deps-modernbert-base-lora16-1`. It finds the subject of
+*arrested*. It's *detective*, with three words between the two.
+
+Now a harder pair. *The detective followed Fogg. Fogg followed the
+detective.* The same four words tell two different stories.
 A search for the words finds both sentences.
 The small model from
 [Embeddings and similarity](../vectors/embeddings-and-similarity.md),
@@ -33,10 +36,6 @@ order changed.
 To know who followed whom, a program has to find out how the words of a
 sentence belong together. A model that does this is called a
 **dependency parser**.
-
-Who arrested him? The word right in front of *arrested* is *Fogg*.
-The parser finds the subject, *detective*, with three words between it
-and *arrested*.
 
 Use **Back** and **Step** to go through the picture at your own pace. On
 a narrow screen, and for a long sentence, the words stand one to a line,
@@ -251,9 +250,8 @@ to the row.
 
 Use one when the answer depends on how the words of a sentence belong
 together. `Fogg bought the ship.` and `The ship was bought by Fogg.` give
-the same buyer and the same purchase. The capital letter on *The*
-moves and the arcs change. You can still collect who bought what,
-whether the sentence is active or passive. In
+two different trees, and the buyer and the purchase are the same in both.
+In
 `The screen is great but the battery died after two days.`, *screen* is
 the subject of *great* and *battery* is the subject of *died*, so a
 program that reads reviews knows which of the two the praise is about.

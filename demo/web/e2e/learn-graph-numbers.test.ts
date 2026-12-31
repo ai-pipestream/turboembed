@@ -307,7 +307,7 @@ test("Nine layers over one text: four chunks, the whole text of 87 tokens over t
 test("Why it is called a graph: pointing at Hong Kong reads entity 5 at bytes 283 to 292, tokens 53 and 54, sentence 6, chunk 3 under Across the Pacific, vector 3", { skip: !BUNDLES }, async () => {
   await onLesson(async (page, { graph }) => {
     const { complete } = await graphRun(page, graph);
-    says("Point at `Hong Kong` in the row of place names.");
+    says("Point at `Hong Kong` in the row `turbo:entities`.");
     says("The line under the picture follows the links of that one annotation:");
     const hk = marks(graph, LANE.entities).nth(5);
     await page.mouse.move(1, 1);

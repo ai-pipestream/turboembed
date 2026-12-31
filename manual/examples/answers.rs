@@ -1,7 +1,6 @@
 //! Compare the score for a passage with the answer found inside it.
 use turbo_client::proto::result::{
-    AnalyzeQueryRequest, OffsetMode, QueryFieldProfileProto, QueryTermFormProto, RerankAndHighlightRequest,
-    RerankAndHighlightResponse, RerankCandidateInputProto, RerankHighlightMode,
+    OffsetMode, RerankAndHighlightRequest, RerankAndHighlightResponse, RerankCandidateInputProto, RerankHighlightMode,
     analysis_service_client::AnalysisServiceClient,
 };
 use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
@@ -90,22 +89,6 @@ pub async fn run(settings: &Settings) -> Answer {
         ..Default::default()
     };
     let mut client = AnalysisServiceClient::connect(settings.server()).await?;
-    let words = client
-        .analyze_query(AnalyzeQueryRequest {
-            query: query.into(),
-            offsets: OffsetMode::CodePoint as i32,
-            field_profiles: vec![QueryFieldProfileProto {
-                field: "words".into(),
-                language: "en".into(),
-                term_form: QueryTermFormProto::QueryTermFormFolded as i32,
-                ..Default::default()
-            }],
-            ..Default::default()
-        })
-        .await?
-        .into_inner();
-    let field = words.fields.iter().find(|f| f.field == "words").ok_or("missing question terms")?;
-    let terms = field.bm25_terms.iter().map(|t| cell(&t.term)).collect::<Vec<_>>().join(" ");
     let reply = client.rerank_and_highlight(request.clone()).await?.into_inner();
-    Ok(format!("Folded words: {terms}\n{}", report(&request, &reply)?))
+    report(&request, &reply)
 }

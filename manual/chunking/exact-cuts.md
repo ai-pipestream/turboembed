@@ -130,9 +130,9 @@ next to each other, and next to the size penalty.
 ## The size penalty
 
 Two splits between paragraphs cost 800, less than one split in the
-middle of a paragraph. But the boundary costs alone wouldn't mind a
-chunk of one short sentence next to a chunk filled to the limit. So every chunk also has a
-**size penalty**.
+middle of a paragraph. But boundary costs alone would allow a chunk of
+one short sentence next to a chunk filled to the limit. So every chunk
+also has a **size penalty**.
 
 The budget has a maximum and a **target**. The target is half the
 maximum unless the request sets another, so it is 32 tokens here. A

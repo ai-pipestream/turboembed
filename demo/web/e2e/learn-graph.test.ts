@@ -654,7 +654,7 @@ test("on a touch screen at 390 px a tap on a mark holds its reading after the fi
       await page.touchscreen.tap(x, y);
       await page.waitForTimeout(100);
     };
-    LESSON.says("Point at `Hong Kong` in the row of place names.");
+    LESSON.says("Point at `Hong Kong` in the row `turbo:entities`.");
     const hk = marks(graph, 4).nth(5);
     await centre(hk);
     const box = await hk.boundingBox();
