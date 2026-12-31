@@ -4,9 +4,13 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
+mod page;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/pooled.rs"]
 mod pooled;
+use page::Page;
+
+const LESSON: Page = Page(include_str!("../../../manual/chunking/single-pass-vectors.md"));
 
 async fn serve(bundle: &Path) -> (Server, String) {
     let model =
@@ -46,16 +50,23 @@ async fn the_repeated_sentence_has_different_vectors_in_context() {
         return;
     };
     let (server, at) = serve(&turbo_pins::require(PathBuf::from(dir).join("all-minilm-l6-v2"))).await;
-    let lesson = include_str!("../../../manual/chunking/single-pass-vectors.md");
-    let settings = lesson.split_once("```turbo run pooled\n").unwrap().1.split_once("```").unwrap().0;
-    let mut args = vec![("server", at.as_str())];
-    args.extend(
-        settings
+    // The lesson has two blocks: a question first, then the pairs.
+    let settings = |nth: usize| {
+        let mut args = vec![("server", at.as_str())];
+        args.extend(LESSON.block("pooled", nth));
+        Settings::of(&args)
+    };
+    let asked = pooled::run(&settings(0)).await.unwrap();
+    let place = |chunk: &str| {
+        let row = asked
             .lines()
-            .filter_map(|l| l.split_once(": "))
-            .filter(|(k, _)| pooled::SETTINGS.contains(k) || *k == "text"),
-    );
-    let got = pooled::run(&Settings::of(&args)).await.unwrap();
+            .map(|l| l.split_whitespace().collect::<Vec<_>>())
+            .find(|c| c.len() == 5 && c[0] == chunk && c[2].starts_with("(#"));
+        row.map(|c| (c[2], c[4])).unwrap()
+    };
+    assert_eq!((place("1").0, place("2").1), ("(#1)", "(#1)"), "{asked}");
+    assert_eq!(asked.matches("(#1)").count(), 2, "{asked}");
+    let got = pooled::run(&settings(1)).await.unwrap();
     assert!(got.starts_with("23 pieces in one window"), "{got}");
     assert_eq!(got.matches("We left the bank.").count(), 2);
     assert_eq!(got.matches(" and ").count(), 6);
@@ -63,6 +74,12 @@ async fn the_repeated_sentence_has_different_vectors_in_context() {
     // Allow one unit in the last displayed place for Together only.
     let cells: Vec<_> = line.split_whitespace().collect();
     assert!(matches!(cells.as_slice(), ["2", "and", "4", "0.9775" | "0.9776" | "0.9777", "1.0000"]), "{got}");
+    // The copy nearer to the ducks is chunk 2, against the story one would like to tell.
+    let together = |pair: &str| got.lines().find(|l| l.starts_with(pair)).unwrap().split_whitespace().nth(3).unwrap();
+    let said = LESSON.says(
+        "The copy nearer to the ducks is chunk 2, with 0.7791. Chunk 4, which comes right after them, has 0.7690.",
+    );
+    assert_eq!((together("2 and 3"), together("3 and 4")), ("0.7791", "0.7690"), "{said} {got}");
     let why = compare(&at, "The bank approved a loan.", "3").await.unwrap_err().to_string();
     assert!(why.contains("shorten the sentences"), "{why}");
     let long = ("The ".to_owned() + &"red ".repeat(40) + "cat. ").repeat(7);

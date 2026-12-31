@@ -20036,7 +20036,7 @@ function listMoves(root, table3, body2) {
 
 // demo/web/src/learn/contextlist.ts
 var barOf = (cosine3) => `${(100 * Math.min(1, Math.max(0, cosine3))).toFixed(1)}%`;
-function contextList(passages, rows6, followed3, label) {
+function contextList(passages, rows6, followed4, label) {
   const body2 = el("tbody", {});
   const table3 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "cx-place", text: "#" }), el("th", { scope: "col", text: "passage" }), el("th", { scope: "col", class: "cx-score", text: "cosine" }))), body2);
   const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows6}` }, table3);
@@ -20054,7 +20054,7 @@ function contextList(passages, rows6, followed3, label) {
     const own4 = context2 ? partsOf2(passage).map((p) => el("span", { class: p.context ? "cx-name" : void 0, text: p.text })) : [el("span", { text: passage.alone })];
     const tr = el(
       "tr",
-      { class: row3.passage === followed3 ? "cx-followed" : void 0 },
+      { class: row3.passage === followed4 ? "cx-followed" : void 0 },
       el("td", { class: "cx-place", text: String(row3.place) }),
       el("td", { class: "cx-text" }, around3, el("span", { class: "cx-own" }, own4)),
       el("td", { class: "cx-score" }, el("span", { text: f33(row3.cosine) }), el("span", { class: "cx-bar", "aria-hidden": "true" }, bar5))
@@ -21441,20 +21441,20 @@ function onGlobe(polar, longitude) {
   return [s2 * Math.cos(longitude), Math.cos(polar), s2 * Math.sin(longitude)];
 }
 var NONE3 = 1e-9;
-function placement(query, texts3, ranking = rank2(query, texts3)) {
-  const rest2 = texts3.map((v, i) => v.map((x, d) => x - ranking.cosines[i] * query[d]));
+function placement(query, texts3, ranking2 = rank2(query, texts3)) {
+  const rest2 = texts3.map((v, i) => v.map((x, d) => x - ranking2.cosines[i] * query[d]));
   const [u1, u2] = directions(rest2, 2);
   const along2 = (u) => rest2.map((r) => u ? dot4(r, u) : 0);
   let [a2, b] = [along2(u1), along2(u2)];
   const sign2 = (parts4, from2) => {
-    const first3 = ranking.order.slice(from2).find((i) => Math.abs(parts4[i]) > NONE3);
+    const first3 = ranking2.order.slice(from2).find((i) => Math.abs(parts4[i]) > NONE3);
     return first3 !== void 0 && parts4[first3] < 0 ? -1 : 1;
   };
   const [s1, s2] = [sign2(a2, 0), sign2(b, 1)];
   a2 = a2.map((x) => x * s1);
   b = b.map((x) => x * s2);
   const longitude = texts3.map((_, i) => Math.hypot(a2[i], b[i]) > NONE3 ? Math.atan2(b[i], a2[i]) : 0);
-  const at7 = texts3.map((_, i) => unit3(onGlobe(angle(ranking.cosines[i]) * Math.PI / 180, longitude[i]), POLE));
+  const at7 = texts3.map((_, i) => unit3(onGlobe(angle(ranking2.cosines[i]) * Math.PI / 180, longitude[i]), POLE));
   return { at: at7, longitude };
 }
 var CLEAR2 = 0.12;
@@ -22147,9 +22147,9 @@ function strip2(text, labels2) {
     parts4.rows.best.marksG.classList.toggle("off", !bestOn);
     parts4.rows.best.costs.classList.toggle("off", !bestOn);
     const [f, b] = [plansOf.fill?.total, plansOf.best?.total];
-    const both3 = fillOn && shown5.costs && bestOn && f !== void 0 && b !== void 0;
-    parts4.rows.fill.total.classList.toggle("lower", both3 && f < b);
-    parts4.rows.best.total.classList.toggle("lower", both3 && b < f);
+    const both4 = fillOn && shown5.costs && bestOn && f !== void 0 && b !== void 0;
+    parts4.rows.fill.total.classList.toggle("lower", both4 && f < b);
+    parts4.rows.best.total.classList.toggle("lower", both4 && b < f);
     if (still) {
       void root.getBoundingClientRect();
       requestAnimationFrame(() => root.classList.remove("still"));
@@ -22641,15 +22641,15 @@ var embedding = {
   draw(box6, answer3, request, ctx) {
     const decoder = new TextDecoder();
     const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b2) => decoder.decode(b2));
-    const figure30 = el("div", {});
+    const figure31 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts3, vectors);
     requireDirections(vectors);
-    similarity(figure30, texts3, vectors);
+    similarity(figure31, texts3, vectors);
     const on = where(ctx.served, request.modelName);
     const [a2, b] = texts3;
     const pairs3 = texts3.length === 2 ? pairList(box6, { model: request.modelName, texts: [a2, b], cosine: cosine(vectors[0], vectors[1]) }) : null;
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), ...pairs3 ? [pairs3] : [], figure30);
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), ...pairs3 ? [pairs3] : [], figure31);
   }
 };
 var embed2 = recipe(embedding);
@@ -28862,10 +28862,10 @@ init_open_inference_grpc_pb();
 
 // demo/web/src/viz/neareststory.ts
 function nearPlan(query, queryVector, texts3, textVectors) {
-  const ranking = rank2(queryVector, textVectors);
-  const placed2 = placement(queryVector, textVectors, ranking);
-  const first3 = ranking.order[0];
-  return { query, texts: texts3, ranking, at: placed2.at, camera: camera(placed2.at, first3 === void 0 ? 0 : placed2.longitude[first3]) };
+  const ranking2 = rank2(queryVector, textVectors);
+  const placed2 = placement(queryVector, textVectors, ranking2);
+  const first3 = ranking2.order[0];
+  return { query, texts: texts3, ranking: ranking2, at: placed2.at, camera: camera(placed2.at, first3 === void 0 ? 0 : placed2.longitude[first3]) };
 }
 var QUERY_HUE = 5;
 var TEXT_HUE = 0;
@@ -29166,8 +29166,8 @@ function hueOf(kind) {
 var chars = (s2) => [...s2];
 function kindOf6(sent5, view, folded) {
   if (view === "" && sent5 !== "" && chars(sent5).every(invisible)) return "invisible";
-  const both3 = sent5 + view;
-  if (both3 !== "" && chars(both3).every(white)) return "space";
+  const both4 = sent5 + view;
+  if (both4 !== "" && chars(both4).every(white)) return "space";
   if (sent5.normalize("NFC") === view) return "composed";
   if (sent5.normalize("NFKC") === view) return "compatible";
   if (folded && sent5.toLowerCase() === view.toLowerCase()) return "case";
@@ -31016,7 +31016,7 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
   let lineH = 0;
   let bandEls = [];
   let cellEls = [];
-  let figure30 = null;
+  let figure31 = null;
   const layout3 = () => {
     const width = Math.max(280, Math.floor(box6.clientWidth || 640));
     drawn3 = width;
@@ -31044,7 +31044,7 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
       return a2 + Math.max(0, Math.min(b - a2, Math.floor((x - left) / size2)));
     };
     const fig = s("svg", { class: "turbo-ladder", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": count8 });
-    figure30 = fig;
+    figure31 = fig;
     valueAt(place6);
     cellEls = [];
     bandEls = rows6.map(() => []);
@@ -31136,8 +31136,8 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
     }, () => root.isConnected);
   };
   function valueAt(at7) {
-    figure30?.setAttribute("aria-valuenow", String(at7));
-    if (reads8) figure30?.setAttribute("aria-valuetext", reads8(at7));
+    figure31?.setAttribute("aria-valuenow", String(at7));
+    if (reads8) figure31?.setAttribute("aria-valuetext", reads8(at7));
   }
   const go2 = (at7, ms2, byReader) => {
     const next = Math.max(0, Math.min(count8, at7));
@@ -31427,8 +31427,8 @@ function pairReads(doc2, i, k) {
   const { a: a2, b, equalAt } = doc2.pairs[i];
   const long = (w) => plural6(w.bytes[k], "byte", "bytes");
   if (equalAt >= 0 && equalAt <= k) {
-    const both3 = a2.texts[k] === "" ? "Nothing is left of either word." : `Both are "${aside(a2.texts[k])}" in this view, ${long(a2)} long.`;
-    return equalAt === 0 ? [`${both3} You sent them equal.`] : say2`${both3} ${code(doc2.names[equalAt])} made them equal.`;
+    const both4 = a2.texts[k] === "" ? "Nothing is left of either word." : `Both are "${aside(a2.texts[k])}" in this view, ${long(a2)} long.`;
+    return equalAt === 0 ? [`${both4} You sent them equal.`] : say2`${both4} ${code(doc2.names[equalAt])} made them equal.`;
   }
   const size2 = a2.bytes[k] === b.bytes[k] ? `${long(a2)} on both sides, but not the same ${a2.bytes[k] === 1 ? "one" : "ones"}.` : `${long(a2)} on the left, ${b.bytes[k]} on the right.`;
   return [`${size2} ${difference(a2.texts[k], b.texts[k])}`];
@@ -32469,8 +32469,8 @@ function repeated(doc2, { edits: edits2 }) {
   return ` ${first3.now} stands in ${words3(n3)} places, because the same ${one(doc2.found[first3.found[0]].kind)} was in ${n3 === 2 ? "both" : "each of them"}.`;
 }
 function covered2(doc2, { edits: edits2 }) {
-  const both3 = edits2.find((e) => e.found.length > 1 && e.found.some((i) => doc2.found[i].kind === "card") && !/\d/.test(e.now));
-  return both3 ? ` Here ${theKinds(doc2, both3.found)} overlap, so every digit in them becomes a star.` : "";
+  const both4 = edits2.find((e) => e.found.length > 1 && e.found.some((i) => doc2.found[i].kind === "card") && !/\d/.test(e.now));
+  return both4 ? ` Here ${theKinds(doc2, both4.found)} overlap, so every digit in them becomes a star.` : "";
 }
 function masking(doc2, masked) {
   const { found: found3, risk } = doc2;
@@ -33977,8 +33977,278 @@ var catalog3 = recipe({
 // demo/web/src/learn/runs/pooled.ts
 init_dom();
 init_turbo_analysis_pb();
+
+// demo/web/src/viz/rankrow.ts
+var placesOf2 = (scores) => scores.map((s2) => 1 + scores.filter((o) => o > s2).length);
+var orderOf = (scores) => scores.map((_, i) => i).sort((a2, b) => scores[b] - scores[a2] || a2 - b);
+function firsts(scores) {
+  const top2 = Math.max(...scores);
+  return scores.flatMap((s2, i) => s2 === top2 ? [i] : []);
+}
+function lead(scores) {
+  const top2 = Math.max(...scores);
+  const lower = scores.filter((s2) => s2 < top2);
+  return lower.length ? top2 - Math.max(...lower) : null;
+}
+var shareOf = (value, full) => full > 0 ? Math.min(1, Math.max(0, value / full)) : 0;
+var fixed2 = (v, digits) => (Number(v.toFixed(digits)) === 0 ? 0 : v).toFixed(digits);
+
+// demo/web/src/viz/widthstory.ts
+var SETTINGS = ["Plain 768", "Prompt 768", "Prompt 256", "Mean 768"];
+var PLAN = [
+  { prompt: false, width: 768, mean: false },
+  { prompt: true, width: 768, mean: false },
+  { prompt: true, width: 256, mean: false },
+  { prompt: true, width: 768, mean: true }
+];
+var f4 = (v) => fixed2(v, 4);
+var name = (doc2, i) => quoted2(short2(doc2.docs[i], 48));
+function top(doc2, k, still) {
+  const [col, tops] = [doc2.columns[k], firsts(doc2.columns[k])];
+  if (tops.length > 1) return say2`${listed2(tops.map((i) => name(doc2, i)))} tie for first with ${f4(col[tops[0]])}.`;
+  const ahead = lead(col);
+  return say2`${name(doc2, tops[0])} ${still ? "still comes" : "comes"} first with ${f4(col[tops[0]])}${ahead === null ? "" : `, ${f4(ahead)} ahead of the next`}.`;
+}
+function passed(doc2, from2, to2) {
+  const [was, now] = [firsts(doc2.columns[from2]), firsts(doc2.columns[to2])];
+  if (was.length > 1 || now.length > 1 || was[0] === now[0]) return say2``;
+  const went = (i) => `from ${f4(doc2.columns[from2][i])} to ${f4(doc2.columns[to2][i])}`;
+  const fell = (i) => doc2.columns[from2][i] - doc2.columns[to2][i];
+  if (fell(now[0]) > 0 && fell(was[0]) > fell(now[0])) return say2` Its cosine fell, ${went(now[0])}. But ${name(doc2, was[0])} fell further, ${went(was[0])}.`;
+  return say2` Its cosine went ${went(now[0])}, and ${name(doc2, was[0])} went ${went(was[0])}.`;
+}
+var same7 = (doc2, a2, b) => firsts(doc2.columns[a2]).join() === firsts(doc2.columns[b]).join();
+function widthStory(doc2) {
+  const says2 = [
+    say2`The question goes to the model as you wrote it. ${top(doc2, 0, false)}`,
+    say2`Now the server puts the model's prompt in front of the question. The passages stay as they were. ${top(doc2, 1, same7(doc2, 0, 1))}${passed(doc2, 0, 1)}`,
+    say2`Keep the first 256 of the 768 numbers and scale what is left to length 1 again. ${top(doc2, 2, same7(doc2, 1, 2))}`,
+    say2`Back to 768 numbers. This time each vector is the average over every token, not the one at the front. ${top(doc2, 3, same7(doc2, 2, 3))}`
+  ];
+  const told2 = new Set(doc2.columns.flatMap(firsts));
+  return says2.map((sentence5, k) => {
+    const [col, places] = [doc2.columns[k], placesOf2(doc2.columns[k])];
+    return {
+      says: sentence5,
+      rows: orderOf(col).map((i) => ({
+        key: i,
+        place: String(places[i]),
+        words: [{ text: doc2.docs[i] }],
+        note: k === 0 ? "" : moved(placesOf2(doc2.columns[k - 1])[i], places[i]),
+        bar: [{ share: shareOf(col[i], 1), hue: 0 }],
+        score: f4(col[i]),
+        told: told2.size < doc2.docs.length && told2.has(i)
+      }))
+    };
+  });
+}
+function moved(was, now) {
+  if (was === now) return "";
+  return now < was ? `up from place ${was}` : `down from place ${was}`;
+}
+function widthReads(doc2, i) {
+  const at7 = SETTINGS.map((label, k) => `${label} ${f4(doc2.columns[k][i])}, place ${placesOf2(doc2.columns[k])[i]}`);
+  return say2`${name(doc2, i)}: ${at7.join("; ")}.`;
+}
+var widthRows = (doc2) => doc2.docs.map((text, i) => ({ key: i, cells: [text, ...doc2.columns.map((col) => `${f4(col[i])} (#${placesOf2(col)[i]})`)] }));
+
+// demo/web/src/viz/pooledstory.ts
+var f42 = (v) => fixed2(v, 4);
+var both = (p) => `Chunks ${p.a + 1} and ${p.b + 1}`;
+function followed3(doc2) {
+  const twin = doc2.pairs.findIndex((p) => doc2.chunks[p.a].text === doc2.chunks[p.b].text);
+  if (twin >= 0) return { pair: twin, twins: true };
+  const by = doc2.pairs.map((p) => Math.abs(p.together - p.apart));
+  return { pair: by.indexOf(Math.max(...by)), twins: false };
+}
+function windowStory(doc2) {
+  const { pair: pair2, twins } = followed3(doc2);
+  const p = doc2.pairs[pair2];
+  const far = doc2.pairs.reduce((low, x) => x.apart < low.apart ? x : low);
+  const closer = doc2.pairs.filter((x) => x.together > x.apart).length;
+  const one3 = twins ? say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have the same words, so the model does the same work twice and gives the same vector twice. Their cosine is ${f42(p.apart)}.` : say2`Apart: each chunk goes to the model as a text of its own. ${both(p)} have a cosine of ${f42(p.apart)}.`;
+  const four = twins ? say2`${both(p)} still have the same words, but not the same neighbours or the same place in the window. Their cosine is ${f42(p.together)} now.` : say2`${both(p)} went from ${f42(p.apart)} to ${f42(p.together)}. No other pair changed more.`;
+  const five = say2`The window rubs off on everybody. ${closer === doc2.pairs.length ? "Every pair is" : `${closer} of the ${count2(doc2.pairs.length, "pair")} are`} closer than apart: chunks ${far.a + 1} and ${far.b + 1} go from ${f42(far.apart)} to ${f42(far.together)}. Compare a score only with others made the same way.`;
+  return [
+    { says: one3, stage: "apart", pair: pair2 },
+    { says: say2`Together: the model reads all ${doc2.pieces} pieces in one window. While it reads, any piece can look at any other, across the full stops.`, stage: "window", pair: null },
+    { says: say2`Only now come the cuts. The vector of a chunk is the average of the pieces between two cuts, so one pass gives ${count2(doc2.chunks.length, "vector")}.`, stage: "cut", pair: null },
+    { says: four, stage: "pair", pair: pair2 },
+    { says: five, stage: "pair", pair: doc2.pairs.indexOf(far) }
+  ];
+}
+var pairReads2 = (doc2, i) => {
+  const p = doc2.pairs[i];
+  return say2`${both(p)}, ${quoted2(short2(doc2.chunks[p.a].text, 50))} and ${quoted2(short2(doc2.chunks[p.b].text, 50))}: ${f42(p.apart)} apart, ${f42(p.together)} together.`;
+};
+var chunkReads2 = (doc2, i) => say2`Chunk ${i + 1}, ${quoted2(short2(doc2.chunks[i].text, 80))}, is ${count2(doc2.chunks[i].pieces.length, "piece")}. Its vector is their average.`;
+var pairRows2 = (doc2) => doc2.pairs.map((p) => [`${p.a + 1} and ${p.b + 1}`, f42(p.apart), f42(p.together)]);
+function askedStory(doc2) {
+  const name2 = (i) => quoted2(short2(doc2.chunks[i], 60));
+  const [was, now] = [firsts(doc2.apart)[0], firsts(doc2.together)[0]];
+  const [before2, after2] = [placesOf2(doc2.apart), placesOf2(doc2.together)];
+  const two = was === now ? say2`Now the same chunks from one pass over the whole text. ${name2(now)} still comes first, with ${f42(doc2.together[now])}.` : say2`Now the same chunks from one pass over the whole text. ${name2(now)} comes up from place ${before2[now]} to first with ${f42(doc2.together[now])}, and ${name2(was)} has ${f42(doc2.together[was])}.`;
+  const rows6 = (scores, places, old) => orderOf(scores).map((i) => ({ key: i, place: String(places[i]), words: [{ text: doc2.chunks[i] }], note: old ? moved(old[i], places[i]) : "", bar: [{ share: shareOf(scores[i], 1), hue: 0 }], score: f42(scores[i]), told: was !== now && (i === was || i === now) }));
+  return [
+    { says: say2`Each chunk was embedded by itself, as if nothing stood around it. ${name2(was)} comes first with ${f42(doc2.apart[was])}.`, rows: rows6(doc2.apart, before2, null) },
+    { says: two, rows: rows6(doc2.together, after2, before2) }
+  ];
+}
+var askedReads = (doc2, i) => say2`Chunk ${i + 1}, ${quoted2(short2(doc2.chunks[i], 80))}: ${f42(doc2.apart[i])} and place ${placesOf2(doc2.apart)[i]} apart, ${f42(doc2.together[i])} and place ${placesOf2(doc2.together)[i]} together.`;
+var askedRows = (doc2) => doc2.chunks.map((text, i) => ({ key: i, cells: [text, ...[doc2.apart, doc2.together].map((s2) => `${f42(s2[i])} (#${placesOf2(s2)[i]})`)] }));
+
+// demo/web/src/learn/ranklist.ts
+init_dom();
+var percent = (share5) => `${(100 * share5).toFixed(2)}%`;
+function rankList(heads, label) {
+  const body2 = el("tbody", {});
+  const head2 = el("tr", {}, heads.map((text, i) => el("th", { scope: "col", class: ["rk-place", "rk-text", "rk-score"][i], text })));
+  const table3 = el("table", {}, el("thead", {}, head2), body2);
+  const root = el("div", { class: "rk-list", tabindex: "0", role: "group", "aria-label": label }, table3);
+  let tell = () => {
+  };
+  let shown5 = [];
+  const put3 = listMoves(root, table3, body2);
+  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.key, by));
+  const build = (row3) => {
+    const bars = row3.bar.map((b) => el("i", { style: `width: ${percent(b.share)}; background: var(--hue-${b.hue})` }));
+    const words4 = row3.words.map((w) => w.mark ? el("mark", { text: w.text }) : w.text);
+    const tr = el(
+      "tr",
+      { class: row3.told ? "rk-told" : void 0 },
+      el("td", { class: "rk-place", text: row3.place }),
+      el("td", { class: "rk-text" }, el("span", { class: "rk-words" }, row3.tag === void 0 ? null : [el("b", { text: row3.tag }), " "], words4), el("span", { class: "rk-bar", "aria-hidden": "true" }, bars), el("span", { class: "rk-note", text: row3.note || "\xA0" })),
+      el("td", { class: "rk-score", text: row3.score })
+    );
+    return { row: row3, tr, bars };
+  };
+  return {
+    root,
+    show(rows6, ms2) {
+      const widths2 = new Map(shown5.map((s2) => [s2.row.key, s2.bars.map((b) => b.style.width)]));
+      shown5 = rows6.map(build);
+      put3(shown5.map(({ row: row3, tr }) => ({ key: row3.key, tr })), ms2);
+      walk2.moved(shown5.map((s2) => s2.tr));
+      if (!(ms2 > 0)) return;
+      for (const { row: row3, bars } of shown5) {
+        const was = widths2.get(row3.key);
+        if (was === void 0) continue;
+        bars.forEach((bar5, i) => {
+          const width = was[i] ?? "0%";
+          if (width !== bar5.style.width) bar5.animate([{ width }, { width: bar5.style.width }], { duration: ms2, easing: EASING });
+        });
+      }
+    },
+    light(key4) {
+      for (const { row: row3, tr } of shown5) tr.classList.toggle("lit", row3.key === key4);
+    },
+    onPoint(f) {
+      tell = f;
+    }
+  };
+}
+function holdsHeight(inner) {
+  const root = el("div", { class: "rk-hold" }, inner);
+  let [width, height] = [0, 0];
+  new ResizeObserver(() => {
+    const now = root.clientWidth;
+    height = now === width ? Math.max(height, inner.offsetHeight) : inner.offsetHeight;
+    width = now;
+    root.style.minHeight = `${height}px`;
+  }).observe(inner);
+  return root;
+}
+var FRAME_MS19 = 4600;
+var MOVE_MS19 = 1400;
+var figures12 = 0;
+function rankFigure(story20) {
+  const { frames, above } = story20;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const id = `rk-${++figures12}`;
+  const list7 = rankList(story20.heads, story20.label);
+  if (frames.every((f) => f.rows.every((r) => !r.note))) list7.root.classList.add("rk-noteless");
+  if (story20.dense) list7.root.classList.add("rk-dense");
+  const from2 = story20.numbers ?? 1;
+  const rows6 = story20.rows.map((r) => el("tr", {}, r.cells.map((text, i) => i === 0 ? el("th", { scope: "row", text }) : el("td", { class: i >= from2 ? "num" : void 0, "data-head": story20.columns[i], text }))));
+  const table3 = el("table", { class: `turbo-matrix vt-table rk-table${story20.rows.some((r) => r.cells.some((c) => c.length > 24)) ? " rk-cards" : ""}`, "aria-labelledby": id }, el("thead", {}, el("tr", {}, story20.columns.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, rows6));
+  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": story20.caption }, table3);
+  const keys = [...new Set(frames.flatMap((f) => f.rows.map((r) => r.key)))];
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: FRAME_MS19,
+      moveMs: MOVE_MS19,
+      label: story20.plays,
+      idle: story20.idle,
+      readings: keys.flatMap((key4) => frames.map((_, frame2) => story20.reads(key4, frame2))),
+      reads: story20.reads,
+      show(frame2, ms2) {
+        above?.show?.(frame2, ms2);
+        list7.show(frames[frame2].rows, ms2);
+      },
+      light(key4) {
+        list7.light(key4);
+        above?.light?.(key4);
+        rows6.forEach((tr, i) => tr.classList.toggle("lit", story20.rows[i].key === key4));
+      }
+    },
+    reduced
+  );
+  list7.onPoint((key4, by) => told2.point(key4, howOf(by)));
+  rowWalk(box6, rows6, (i, by) => told2.point(i === null ? null : story20.rows[i].key, howOf(by)));
+  return el(
+    "div",
+    { class: "rc-figure" },
+    el("div", { class: "turbo-stage rk-stage" }, told2.says, above?.root, holdsHeight(list7.root), story20.below, told2.clock, told2.line),
+    el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: story20.caption }), box6)
+  );
+}
+
+// demo/web/src/learn/windowview.ts
+init_dom();
+function windowView(doc2) {
+  const chunks = doc2.chunks.map(
+    (c, i) => el(
+      "div",
+      { class: "pw-chunk", "data-chunk": String(i) },
+      el("b", { class: "pw-number", text: String(i + 1) }),
+      el("span", { class: "pw-pieces" }, c.pieces.map((p) => el("i", { text: p }))),
+      el("span", { class: "pw-average", "aria-hidden": "true" }, "average")
+    )
+  );
+  const root = el("div", { class: "pw-window", tabindex: "0", role: "group", "aria-label": "The pieces of the text, chunk by chunk" }, chunks);
+  let tell = () => {
+  };
+  const under = (e) => {
+    const at7 = e.target?.closest?.("[data-chunk]");
+    return at7 && root.contains(at7) ? Number(at7.getAttribute("data-chunk")) : null;
+  };
+  const last4 = chunks.length - 1;
+  pictureWalk(root, under, (from2, key4) => {
+    if (key4 === "Escape") return from2 === null ? void 0 : null;
+    const go2 = { ArrowRight: from2 === null ? 0 : Math.min(last4, from2 + 1), ArrowLeft: from2 === null ? 0 : Math.max(0, from2 - 1), Home: 0, End: last4 };
+    return go2[key4];
+  }, (chunk, by) => tell(chunk, by));
+  return {
+    root,
+    show(frame2) {
+      root.dataset.stage = frame2.stage;
+    },
+    light(lit) {
+      chunks.forEach((c, i) => c.classList.toggle("paired", lit.includes(i)));
+    },
+    onPoint(f) {
+      tell = f;
+    }
+  };
+}
+
+// demo/web/src/learn/runs/pooled.ts
 var steps2 = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:chunk-vectors"];
+var FRAME_MS20 = 5200;
+var MOVE_MS20 = 900;
 var got2 = /* @__PURE__ */ new WeakMap();
+var questions2 = /* @__PURE__ */ new WeakMap();
 function compared2(items, together4, separate) {
   const n3 = items.length;
   if (together4.length !== n3 * (n3 - 1) / 2 || separate.length !== n3 || !together4.every(Number.isFinite)) {
@@ -34001,18 +34271,21 @@ var pooled = recipe({
     return cutOff(settings, ctx) ? "This comparison needs all-minilm-l6-v2. Follow Setting up below to import MiniLM and start the workbench." : "";
   },
   lead: true,
-  picks: cutPicks,
+  picks: (settings, ctx) => [...settings.one("query") === void 0 ? [] : [{ kind: "line", key: "query", label: "The question", value: settings.one("query") ?? "" }], ...cutPicks(settings, ctx)],
   request(settings, ctx) {
     const request = cutRequest(settings, ctx);
     request.profile = "";
     request.steps = [...steps2];
     request.typedResult.chunkText = true;
+    const query = settings.one("query")?.trim();
+    if (query === "") throw new Error("there is no question: write one in the box");
+    if (query) questions2.set(request, query);
     return request;
   },
   async call(request, ctx) {
     const event2 = await analyzed(request, ctx);
     const typed2 = typedOf(event2);
-    const pieces5 = annotationsOf(typed2, "turbo:subwords").length;
+    const pieces5 = annotationsOf(typed2, "turbo:subwords").map((a2) => ({ ...spanOf(a2), text: a2.value.case === "subword" ? a2.value.value.surface : "" }));
     const chunks = [];
     const items = [];
     for (const [i, annotation] of annotationsOf(typed2, "turbo:chunks").entries()) {
@@ -34020,55 +34293,89 @@ var pooled = recipe({
       const c = annotation.value.value;
       if (c.level !== 0) continue;
       if (c.overBudget || !c.text) throw new Error("Shorten the sentences to fit the chunk budget.");
-      chunks.push(c);
+      const { start: start4, end: end2 } = spanOf(annotation);
+      chunks.push({ text: c.text, pieces: pieces5.filter((p) => p.start >= start4 && p.end <= end2).map((p) => p.text) });
       items.push(i);
     }
     if (items.length < 2 || items.length > 8) throw new Error("Use a document that makes two to eight chunks.");
     const bundle = ctx.served?.bundles.find((b) => b.name === request.model);
-    if (!bundle || request.model !== "all-minilm-l6-v2" || pieces5 + 2 > bundle.contextLimit) {
+    if (!bundle || request.model !== "all-minilm-l6-v2" || pieces5.length + 2 > bundle.contextLimit) {
       throw new Error("Use all-minilm-l6-v2 and a document that fits in one window.");
     }
-    const { pairwise } = await ctx.clients.analysis.projectChunks({ graph: finalOf(event2).graph, pairwise: { level: 0 } }, { signal: ctx.signal });
+    const query = questions2.get(request);
+    const { pairwise, projection, query: near } = await ctx.clients.analysis.projectChunks({ graph: finalOf(event2).graph, pairwise: { level: 0 }, query }, { signal: ctx.signal });
     if (!pairwise || pairwise.items.length !== items.length || items.some((item2, i) => item2 !== pairwise.items[i])) {
       throw new Error("Each chunk needs a nonzero vector.");
     }
-    const separate = await embedded(request.model, chunks.map((c) => c.text), ctx);
-    got2.set(event2, { chunks, pieces: pieces5, pairs: compared2(items, pairwise.cosines, separate) });
+    const vectors = await embedded(request.model, [...chunks.map((c) => c.text), ...query ? [query] : []], ctx);
+    const [separate, question] = [vectors.slice(0, chunks.length), vectors[chunks.length]];
+    const pairs3 = compared2(items, pairwise.cosines, separate);
+    let asked9 = null;
+    if (query) {
+      const at7 = new Map(projection?.points.map((p, i) => [p.item, near?.cosines[i]]));
+      const together4 = items.map((item2) => at7.get(item2));
+      if (!together4.every((c) => c !== void 0 && Number.isFinite(c))) throw new Error("The server did not place the question among the chunks.");
+      asked9 = { query, chunks: chunks.map((c) => c.text), apart: separate.map((v) => cosine(question, v)), together: together4 };
+    }
+    got2.set(event2, { pooled: { chunks, pieces: pieces5.length, pairs: pairs3 }, asked: asked9 });
     return event2;
   },
   draw(box6, event2, request, ctx) {
     const result2 = got2.get(event2);
     if (!result2) throw new Error("The comparison needs the live replies.");
-    const { pieces: pieces5, chunks, pairs: pairs3 } = result2;
-    const idle = "Point at a pair or walk the rows with the arrow keys to see the chunks.";
-    const reading5 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-    const blocks3 = chunks.map((c, i) => el("li", {}, el("strong", { text: String(i + 1) }), " ", c.text));
-    const rows6 = pairs3.map((p) => el(
-      "tr",
-      {},
-      el("th", { scope: "row", text: `${p.a + 1} and ${p.b + 1}` }),
-      ...[p.together, p.apart].map((score) => el("td", { class: "cell", text: score.toFixed(4), style: `background-color:rgba(65,157,161,${Math.max(0, score) * 0.32})` }))
-    ));
-    const head2 = el("thead", {}, el("tr", {}, ["Chunks", "Together", "Apart"].map((text) => el("th", { scope: "col", text }))));
-    const matrix2 = el("table", { class: "turbo-matrix", "aria-label": "Cosines of chunk pairs" }, head2, el("tbody", {}, rows6));
-    const scroll2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": "Chunk pairs" }, matrix2);
-    rowWalk(scroll2, rows6, (k) => {
-      const p = k === null ? null : pairs3[k];
-      blocks3.forEach((b, i) => b.classList.toggle("paired", i === p?.a || i === p?.b));
-      rows6.forEach((r, i) => r.classList.toggle("lit", i === k));
-      readIn(reading5, p ? `Chunks ${p.a + 1} and ${p.b + 1}. Together ${p.together.toFixed(4)}, apart ${p.apart.toFixed(4)}.` : idle, idle);
-    });
+    const { pooled: doc2, asked: asked9 } = result2;
     const model5 = [request.model, where(ctx.served, request.model)].filter(Boolean).join(" on ");
-    box6.replaceChildren(el(
-      "div",
-      { class: "pooled-result" },
-      el("p", { class: "turbo-note", text: `${model5}. ${pieces5} pieces in one window, ${chunks.length} chunks.` }),
-      el("ol", { class: "pooled-cuts" }, blocks3),
-      reading5,
-      scroll2
-    ));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: `${model5}. ${doc2.pieces} pieces in one window, ${doc2.chunks.length} chunks.` }), asked9 ? ranking(asked9) : figure20(doc2));
   }
 });
+var ranking = (doc2) => el("div", {}, el("p", { class: "cx-query" }, "Question: ", el("q", { text: doc2.query })), rankFigure({
+  frames: askedStory(doc2),
+  heads: ["#", "chunk", "cosine"],
+  label: "The chunks, in the order of their cosine to the question",
+  plays: "Two rankings of the same chunks",
+  idle: "Point at a chunk to read both of its cosines and places.",
+  reads: (i) => askedReads(doc2, i),
+  caption: "The cosine of each chunk to the question, and its place, both ways",
+  columns: ["chunk", "apart", "together"],
+  rows: askedRows(doc2)
+}));
+var figures13 = 0;
+function figure20(doc2) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const id = `pw-${++figures13}`;
+  const frames = windowStory(doc2);
+  const view = windowView(doc2);
+  const rows6 = pairRows2(doc2).map(([name2, ...scores]) => el("tr", {}, el("th", { scope: "row", text: name2 }), scores.map((text) => el("td", { class: "num", text }))));
+  const head2 = el("thead", {}, el("tr", {}, ["chunks", "apart", "together"].map((text) => el("th", { scope: "col", text }))));
+  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The cosine of each pair of chunks" }, el("table", { class: "turbo-matrix vt-table", "aria-labelledby": id }, head2, el("tbody", {}, rows6)));
+  const pairOf = (i) => i === null ? [] : [doc2.pairs[i].a, doc2.pairs[i].b];
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: FRAME_MS20,
+      moveMs: MOVE_MS20,
+      label: "Chunks apart, then in one window",
+      idle: "Point at a chunk to count its pieces, or at a pair in the table to find its two chunks.",
+      readings: [...doc2.pairs.map((_, i) => pairReads2(doc2, i)), ...doc2.chunks.map((_, i) => chunkReads2(doc2, i))],
+      reads: (focus) => "pair" in focus ? pairReads2(doc2, focus.pair) : chunkReads2(doc2, focus.chunk),
+      show: (frame2) => view.show(frames[frame2]),
+      light(focus, frame2) {
+        const pair2 = focus === null ? frames[frame2].pair : "pair" in focus ? focus.pair : null;
+        view.light(focus !== null && "chunk" in focus ? [focus.chunk] : pairOf(pair2));
+        rows6.forEach((tr, i) => tr.classList.toggle("lit", i === pair2));
+      }
+    },
+    reduced
+  );
+  view.onPoint((chunk, by) => told2.point(chunk === null ? null : { chunk }, howOf(by)));
+  rowWalk(box6, rows6, (pair2, by) => told2.point(pair2 === null ? null : { pair: pair2 }, howOf(by)));
+  return el(
+    "div",
+    { class: "rc-figure pooled-result" },
+    el("div", { class: "turbo-stage rk-stage" }, told2.says, view.root, told2.clock, told2.line),
+    el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: `The cosine of each of the ${doc2.pairs.length} pairs of chunks, both ways` }), box6)
+  );
+}
 
 // demo/web/src/learn/runs/quantize.ts
 init_dom();
@@ -34098,7 +34405,7 @@ function dimensionOf(doc2, at7) {
 }
 var dimensions = (doc2) => Array.from({ length: doc2.values.length }, (_, d) => dimensionOf(doc2, d));
 var PARTS2 = ["vector", "range", "code", "back", "codes", "outside", "bits"];
-var f4 = (v) => {
+var f43 = (v) => {
   const text = v.toFixed(4);
   return text === "-0.0000" ? "0.0000" : text;
 };
@@ -34106,21 +34413,21 @@ var readBack = (dims2) => Float64Array.from(dims2, (d) => d.back);
 var single = (d) => d.low === d.high;
 function follows(d, samples2) {
   const take2 = `Take dimension ${d.at + 1}.`;
-  const error2 = `The error is ${f4(d.off)}.`;
+  const error2 = `The error is ${f43(d.off)}.`;
   if (single(d)) {
     const where2 = samples2 === 1 ? "In the one calibration sentence" : `In all ${grouped(samples2)} calibration sentences`;
     return {
-      range: say2`${take2} ${where2} its value is ${f4(d.low)}, so its range has only that value.`,
-      code: say2`A range with one value has no steps, and ${f4(d.value)} gets the code ${d.code}.`,
-      back: say2`Read back, ${d.code} stands for that one value, ${f4(d.back)}. ${error2}`
+      range: say2`${take2} ${where2} its value is ${f43(d.low)}, so its range has only that value.`,
+      code: say2`A range with one value has no steps, and ${f43(d.value)} gets the code ${d.code}.`,
+      back: say2`Read back, ${d.code} stands for that one value, ${f43(d.back)}. ${error2}`
     };
   }
   const steps3 = `The range is divided into ${STEPS6} steps, numbered from ${LOWEST} up.`;
   const inside4 = d.side === "inside";
   return {
-    range: say2`${take2} In the ${grouped(samples2)} calibration sentences its lowest value is ${f4(d.low)} and its highest is ${f4(d.high)}. That is its range.`,
-    code: inside4 ? say2`${steps3} ${f4(d.value)} is in step ${d.code}, and that number is its int8 code.` : say2`${steps3} ${f4(d.value)} is ${d.side} all of them, so its int8 code is ${d.code}.`,
-    back: say2`Read back, ${d.code} stands for ${inside4 ? "the middle of its step, " : ""}${f4(d.back)}. ${error2}`
+    range: say2`${take2} In the ${grouped(samples2)} calibration sentences its lowest value is ${f43(d.low)} and its highest is ${f43(d.high)}. That is its range.`,
+    code: inside4 ? say2`${steps3} ${f43(d.value)} is in step ${d.code}, and that number is its int8 code.` : say2`${steps3} ${f43(d.value)} is ${d.side} all of them, so its int8 code is ${d.code}.`,
+    back: say2`Read back, ${d.code} stands for ${inside4 ? "the middle of its step, " : ""}${f43(d.back)}. ${error2}`
   };
 }
 function quantStory(doc2, dims2 = dimensions(doc2)) {
@@ -34141,19 +34448,19 @@ function quantStory(doc2, dims2 = dimensions(doc2)) {
   if (worst) {
     const name2 = `dimension ${worst.at + 1}`;
     const count8 = out.length === 1 ? `1 of the ${n3} values is outside its range, in ${name2}` : `${out.length} of the ${n3} values are outside their range. The worst is ${name2}`;
-    const end2 = worst.side === "above" ? say2`is above ${f4(worst.high)}, so it gets the highest code, ${HIGHEST}` : say2`is below ${f4(worst.low)}, so it gets the lowest code, ${LOWEST}`;
-    const how = single(worst) ? say2`is ${worst.side} ${f4(worst.low)}, the one value of its range` : end2;
-    frames.push({ part: "outside", dim: worst.at, says: say2`${count8}: ${f4(worst.value)} ${how}, and reads back as ${f4(worst.back)}.` });
+    const end2 = worst.side === "above" ? say2`is above ${f43(worst.high)}, so it gets the highest code, ${HIGHEST}` : say2`is below ${f43(worst.low)}, so it gets the lowest code, ${LOWEST}`;
+    const how = single(worst) ? say2`is ${worst.side} ${f43(worst.low)}, the one value of its range` : end2;
+    frames.push({ part: "outside", dim: worst.at, says: say2`${count8}: ${f43(worst.value)} ${how}, and reads back as ${f43(worst.back)}.` });
   }
   frames.push({ part: "bits", dim: one3.at, says: say2`Binary gives each number one bit: 1 when it is above zero, and 0 when it isn't. The ${n3} bits take ${grouped(Math.ceil(n3 / 8))} bytes.` });
   return frames;
 }
 function dimensionReads(d) {
-  const range2 = single(d) ? `its range has only ${f4(d.low)}` : `is ${d.side} its range, ${f4(d.low)} to ${f4(d.high)}`;
-  return say2`Dimension ${d.at + 1}: ${f4(d.value)}${single(d) ? ", and " : " "}${range2}. Its code is ${d.code}, which reads back as ${f4(d.back)}. Its bit is ${d.bit}.`;
+  const range2 = single(d) ? `its range has only ${f43(d.low)}` : `is ${d.side} its range, ${f43(d.low)} to ${f43(d.high)}`;
+  return say2`Dimension ${d.at + 1}: ${f43(d.value)}${single(d) ? ", and " : " "}${range2}. Its code is ${d.code}, which reads back as ${f43(d.back)}. Its bit is ${d.bit}.`;
 }
 var HEADINGS5 = ["dimension", "float32", "lowest", "highest", "int8", "reads back", "off by", "bit"];
-var quantRow = (d) => [String(d.at + 1), f4(d.value), f4(d.low), f4(d.high), String(d.code), f4(d.back), f4(d.off), String(d.bit)];
+var quantRow = (d) => [String(d.at + 1), f43(d.value), f43(d.low), f43(d.high), String(d.code), f43(d.back), f43(d.off), String(d.bit)];
 function tableSays3(dims2) {
   const out = dims2.filter((d) => d.side !== "inside").length;
   const marked3 = out === 0 ? "No value is outside its range." : out === 1 ? "The value marked \u25B2 or \u25BC is outside its range." : `The ${out} values marked \u25B2 or \u25BC are outside their range.`;
@@ -34392,7 +34699,7 @@ function quantView(doc2, dims2, reads8) {
     set3(walls[0], { x1: low, x2: low });
     set3(walls[1], { x1: high, x2: high });
     for (const e of [range2, ...walls]) fade(e, at7.range > 0 ? 1 : 0);
-    const says2 = [`lowest ${f4(d.low)}`, `highest ${f4(d.high)}`];
+    const says2 = [`lowest ${f43(d.low)}`, `highest ${f43(d.high)}`];
     const lefts = labels(low, high, says2[0].length * 6.3, says2[1].length * 6.3, width - 12);
     ends2.forEach((e, k) => {
       e.textContent = says2[k];
@@ -34405,7 +34712,7 @@ function quantView(doc2, dims2, reads8) {
     zero.classList.toggle("near", !clear);
     const x = mix3((q2) => q2.value);
     pin.setAttribute("transform", `translate(${n(x)} 0)`);
-    pinSays.textContent = f4(d.value);
+    pinSays.textContent = f43(d.value);
     set3(pinSays, { x: Math.min(width - 26, Math.max(26, x)), y: PIN - 1 });
     const comb = (high - low) / STEPS6;
     set3(ruled, { x1: low, x2: high });
@@ -34428,7 +34735,7 @@ function quantView(doc2, dims2, reads8) {
     if (m.ring !== null) {
       const to2 = inner(m.ring);
       set3(ring, { cx: lerp5(m.dot === null ? to2 : inner(m.dot), to2, read), cy: spot2 });
-      ringSays.textContent = f4(d.back);
+      ringSays.textContent = f43(d.back);
       const after2 = m.dot === null ? to2 + 62 < width : m.ring >= m.dot;
       set3(ringSays, { x: to2 + (after2 ? 10 : -10), y: spot2 + 4 });
       ringSays.setAttribute("text-anchor", after2 ? "start" : "end");
@@ -34546,8 +34853,8 @@ function quantView(doc2, dims2, reads8) {
 }
 
 // demo/web/src/learn/runs/quantize.ts
-var FRAME_MS19 = 4200;
-var MOVE_MS19 = 1700;
+var FRAME_MS21 = 4200;
+var MOVE_MS21 = 1700;
 var IDLE14 = "Point at a column of the strips, or walk them with the arrow keys, to see any other dimension.";
 var asked5 = /* @__PURE__ */ new WeakMap();
 var came2 = /* @__PURE__ */ new WeakMap();
@@ -34584,20 +34891,20 @@ var quantize = recipe({
     if (!want || !calibration) throw new Error("this answer came without the ranges its codes were made with");
     const forms = formsOf(answer3, 1);
     const doc2 = { text: want.text, values: forms.float32[0], codes: forms.int8[0], bits: forms.binary[0], ranges: calibration.ranges, samples: calibration.vectors };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc2, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) + (Number(answer3.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0 ? " The model cut the text to its token limit." : "") }), figure20(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc2, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) + (Number(answer3.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0 ? " The model cut the text to its token limit." : "") }), figure21(doc2));
   }
 });
 var CHIPS = [
-  { name: "float32", size: "4 bytes", mark: "qz-is-value", from: "vector", value: (d) => f4(d.value), note: () => "" },
+  { name: "float32", size: "4 bytes", mark: "qz-is-value", from: "vector", value: (d) => f43(d.value), note: () => "" },
   { name: "int8", size: "1 byte", from: "code", value: (d) => String(d.code), note: (d) => d.side === "inside" ? "" : `${d.side} its range` },
-  { name: "read back", size: "", mark: "qz-is-back", from: "back", value: (d) => f4(d.back), note: (d) => `off by ${f4(d.off)}` },
+  { name: "read back", size: "", mark: "qz-is-back", from: "back", value: (d) => f43(d.back), note: (d) => `off by ${f43(d.off)}` },
   { name: "binary", size: "1 bit", from: "bits", value: (d) => String(d.bit), note: () => "" }
 ];
 var ARRIVES = 0.6;
-var figures12 = 0;
-function figure20(doc2) {
+var figures14 = 0;
+function figure21(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `qz-${++figures12}`;
+  const id = `qz-${++figures14}`;
   const dims2 = dimensions(doc2);
   const frames = quantStory(doc2, dims2);
   const view = quantView(doc2, dims2, (d) => plain3(dimensionReads(dims2[d])));
@@ -34624,8 +34931,8 @@ function figure20(doc2) {
   const told2 = narrated(
     {
       frames,
-      frameMs: FRAME_MS19,
-      moveMs: MOVE_MS19,
+      frameMs: FRAME_MS21,
+      moveMs: MOVE_MS21,
       label: "Quantizing a vector",
       idle: IDLE14,
       readings: dims2.map(dimensionReads),
@@ -34912,8 +35219,8 @@ function searchTabs(rows6, panel) {
 }
 
 // demo/web/src/learn/runs/recall.ts
-var FRAME_MS20 = 4200;
-var MOVE_MS20 = 1500;
+var FRAME_MS22 = 4200;
+var MOVE_MS22 = 1500;
 var MOST_QUERIES2 = 20;
 var IDLE15 = "Point at a sentence, or walk the list with the arrow keys, to see its place in each search.";
 var asked6 = /* @__PURE__ */ new WeakMap();
@@ -34964,13 +35271,13 @@ var recall3 = recipe({
       calibrated: got3.calibration.at.length,
       searches: searchesOf(want.queries, got3.sentences.length, got3.forms, got3.calibration.ranges)
     };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got3.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure21(doc2, want.candidates));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got3.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure22(doc2, want.candidates));
   }
 });
-var figures13 = 0;
-function figure21(doc2, candidates) {
+var figures15 = 0;
+function figure22(doc2, candidates) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rc-${++figures13}`;
+  const id = `rc-${++figures15}`;
   const n3 = doc2.sentences.length;
   const top2 = topOf(doc2);
   const squares = squaresOf(doc2);
@@ -35015,8 +35322,8 @@ function figure21(doc2, candidates) {
     {
       frames,
       later: saysLater(doc2, most2),
-      frameMs: FRAME_MS20,
-      moveMs: MOVE_MS20,
+      frameMs: FRAME_MS22,
+      moveMs: MOVE_MS22,
       label: "Searching with smaller vectors",
       idle: IDLE15,
       readings: doc2.searches.flatMap((s2) => s2.order.float32.slice(0, top2).map((i) => readsAt(doc2, s2, i))),
@@ -35103,7 +35410,7 @@ function grouped4(n3) {
   }
   return out;
 }
-function both(items) {
+function both2(items) {
   if (items.length < 2) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -35159,7 +35466,7 @@ function overLong(s2) {
 function withinWords(s2) {
   const over = overLong(s2).map((i) => i + 1);
   if (!over.length) return "within the budget";
-  const which = over.length === 1 ? `sentence ${over[0]}, which is over it by itself` : `sentences ${both(over.map(String))}, which are over it by themselves`;
+  const which = over.length === 1 ? `sentence ${over[0]}, which is over it by itself` : `sentences ${both2(over.map(String))}, which are over it by themselves`;
   return `with no chunk over the budget except ${which}`;
 }
 function countSays(s2, n3, plans3) {
@@ -35640,8 +35947,8 @@ function serverFigure(doc2) {
 }
 
 // demo/web/src/learn/runs/solve.ts
-var FRAME_MS21 = 3400;
-var MOVE_MS21 = 1500;
+var FRAME_MS23 = 3400;
+var MOVE_MS23 = 1500;
 function playable(doc2, s2) {
   return doc2.parents <= 1 && agrees2(s2, doc2.chunks);
 }
@@ -35680,12 +35987,12 @@ var solveRun = recipe({
       class: "turbo-note turbo-where",
       text: `${request.model} answered${on ? ` on ${on}` : ""}: ${n3} ${n3 === 1 ? "sentence" : "sentences"}, ${tokens2} tokens, a budget of ${max}.`
     });
-    box6.replaceChildren(note6, playable(doc2, s2) ? figure22(doc2, s2, plans(doc2.units, budget), max) : serverOnly(doc2, max));
+    box6.replaceChildren(note6, playable(doc2, s2) ? figure23(doc2, s2, plans(doc2.units, budget), max) : serverOnly(doc2, max));
   }
 });
 var swatch = (cls) => el("i", { class: `turbo-swatch ${cls}` });
 var scroll = (label, table3) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table3);
-function figure22(doc2, s2, ways, max) {
+function figure23(doc2, s2, ways, max) {
   const n3 = doc2.tokens.length;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = story15(s2, n3, ways, max);
@@ -35739,9 +36046,9 @@ function figure22(doc2, s2, ways, max) {
     frames.length,
     (frame2) => {
       at7 = frame2;
-      show4(MOVE_MS21);
+      show4(MOVE_MS23);
     },
-    { ms: FRAME_MS21, times: readingTimes(frames.map((f) => f.says), FRAME_MS21, MOVE_MS21), label: "Filling the table", reduced, autoplay: true }
+    { ms: FRAME_MS23, times: readingTimes(frames.map((f) => f.says), FRAME_MS23, MOVE_MS23), label: "Filling the table", reduced, autoplay: true }
   );
   filling.append(
     el("span", {}, swatch("solve-try"), "a candidate chunk"),
@@ -35966,8 +36273,8 @@ function stemCards(doc2, label) {
 }
 
 // demo/web/src/learn/runs/stems.ts
-var FRAME_MS22 = 3600;
-var MOVE_MS22 = 1700;
+var FRAME_MS24 = 3600;
+var MOVE_MS24 = 1700;
 var MOST_CHARS5 = 600;
 var LANGUAGES = [
   ["en", "English"],
@@ -36030,13 +36337,13 @@ var stems = recipe({
   draw(box6, answer3, request) {
     const search3 = alongside4.get(answer3);
     const doc2 = { language: named8(request.fieldProfiles[0]?.language ?? ""), text: request.query, words: wordsOf7(answer3), query: searches.get(request) ?? "", asked: search3 ? wordsOf7(search3) : [] };
-    box6.replaceChildren(figure23(doc2));
+    box6.replaceChildren(figure24(doc2));
   }
 });
-var figures14 = 0;
-function figure23(doc2) {
+var figures16 = 0;
+function figure24(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `st-${++figures14}`;
+  const id = `st-${++figures16}`;
   const frames = story3(doc2);
   const groups4 = groupsOf(doc2.words);
   const view = stemCards(doc2, "The text and the cards of its index. The left and right arrow keys walk the words of the text.");
@@ -36054,8 +36361,8 @@ function figure23(doc2) {
   const told2 = narrated(
     {
       frames,
-      frameMs: FRAME_MS22,
-      moveMs: MOVE_MS22,
+      frameMs: FRAME_MS24,
+      moveMs: MOVE_MS24,
       label: "From the text to the index",
       idle: IDLE17,
       readings: [...doc2.words.map((_, i) => wordReads(doc2, i)), ...groups4.map((g) => stemReads(doc2, g.stem))],
@@ -36089,7 +36396,7 @@ init_turbo_typed_annotations_pb();
 
 // demo/web/src/learn/timeline.ts
 init_dom();
-var FRAME_MS23 = 1600;
+var FRAME_MS25 = 1600;
 var LAND_MS = 320;
 var GROW_MS = 380;
 var HEAD_MS = 520;
@@ -36538,7 +36845,7 @@ function timeline3(run6, reduced) {
       rows6 = rowsOf(run6, k);
       fillTable();
       animate = false;
-      const times4 = readingTimes(frames.map((f) => f.says), FRAME_MS23, 0);
+      const times4 = readingTimes(frames.map((f) => f.says), FRAME_MS25, 0);
       const next = clock(frames.length, show4, { times: times4, label: "The events of the call", reduced, autoplay: false });
       const scrub = next.querySelector('input[type="range"]');
       if (scrub && scrub.value !== String(frames.length - 1)) {
@@ -36829,14 +37136,14 @@ function noGpu(served2) {
   const failed2 = built.find((b) => b.probeFailure);
   return failed2 ? `The server cannot use the GPU through ${backendName(failed2.backend)}: ${failed2.probeFailure}` : "The server found no GPU on this machine.";
 }
-var both2 = (names4) => names4.length < 2 ? names4.join() : `${names4.slice(0, -1).join(", ")} and ${names4[names4.length - 1]}`;
+var both3 = (names4) => names4.length < 2 ? names4.join() : `${names4.slice(0, -1).join(", ")} and ${names4[names4.length - 1]}`;
 function copiesOff(settings, ctx) {
   if (!ctx.served) return "";
   const gpu = settings.one("device") === "gpu" ? noGpu(ctx.served) : "";
   if (gpu) return gpu;
   const have = models3(ctx);
   const missing3 = namesOf5(settings).filter((n3) => !have.includes(n3));
-  return missing3.length ? `The server has no embedding model under the ${missing3.length > 1 ? "names" : "name"} ${both2(missing3)}. This lesson has the command that serves ${missing3.length > 1 ? "them" : "it"}.` : "";
+  return missing3.length ? `The server has no embedding model under the ${missing3.length > 1 ? "names" : "name"} ${both3(missing3)}. This lesson has the command that serves ${missing3.length > 1 ? "them" : "it"}.` : "";
 }
 function groupsOf2(ctx) {
   const have = models3(ctx);
@@ -36851,7 +37158,7 @@ function groupsOf2(ctx) {
 function copiesPick(settings, ctx) {
   const own4 = namesOf5(settings);
   const others = groupsOf2(ctx).filter((g) => !g.some((n3) => own4.includes(n3)));
-  return [{ kind: "choice", key: "models", label: "Models", options: [own4, ...others].map((names4) => ({ value: names4.join(", "), label: both2(names4) })) }];
+  return [{ kind: "choice", key: "models", label: "Models", options: [own4, ...others].map((names4) => ({ value: names4.join(", "), label: both3(names4) })) }];
 }
 function sameBundle(served2, names4) {
   const sums = names4.map((name2) => served2?.bundles.find((b) => b.name === name2)?.model?.sha256);
@@ -37061,8 +37368,8 @@ function watchRow(doc2) {
 }
 
 // demo/web/src/learn/runs/tiers.ts
-var FRAME_MS24 = 4600;
-var MOVE_MS23 = 3e3;
+var FRAME_MS26 = 4600;
+var MOVE_MS25 = 3e3;
 var IDLE18 = "Point at a watch, or at a row, to see the numbers behind it.";
 var asked7 = /* @__PURE__ */ new WeakMap();
 var came4 = /* @__PURE__ */ new WeakMap();
@@ -37106,13 +37413,13 @@ var tiers = recipe({
     const other = copies.find((c) => c.vectors[0].length !== copies[0].vectors[0].length);
     if (other) throw new Error(`${copies[0].name} answers with ${copies[0].vectors[0].length} numbers and ${other.name} with ${other.vectors[0].length}, so their vectors cannot be compared`);
     const doc2 = { texts: want.texts, copies, same: sameBundle(ctx.served, want.names) };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure24(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure25(doc2));
   }
 });
-var figures15 = 0;
-function figure24(doc2) {
+var figures17 = 0;
+function figure25(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tw-${++figures15}`;
+  const id = `tw-${++figures17}`;
   const frames = story16(doc2);
   const lines2 = linesOf2(doc2);
   const view = watchRow(doc2);
@@ -37130,8 +37437,8 @@ function figure24(doc2) {
   const told2 = narrated(
     {
       frames,
-      frameMs: FRAME_MS24,
-      moveMs: MOVE_MS23,
+      frameMs: FRAME_MS26,
+      moveMs: MOVE_MS25,
       label: "From the first vector to the second sentence",
       idle: IDLE18,
       readings: lines2.map((l) => reads5(doc2, l)),
@@ -37240,7 +37547,7 @@ function tokenRows(doc2, f, label) {
   };
   let wrapped2 = /* @__PURE__ */ new Set();
   let drawn3 = 0;
-  let figure30 = null;
+  let figure31 = null;
   let cellAt = () => null;
   let rowEls = { sentences: [], words: [], pieces: [] };
   let nameEls = { sentences: [], words: [], pieces: [] };
@@ -37300,7 +37607,7 @@ function tokenRows(doc2, f, label) {
       return { cell, row: row3 };
     };
     const fig = s("svg", { class: "tk-rows", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "group", "aria-label": label });
-    figure30 = fig;
+    figure31 = fig;
     const defs = s("defs", {});
     const hatch = s("pattern", { id: `${id}-hatch`, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, s("line", { class: "tk-hatch", x1: 0, y1: 0, x2: 0, y2: 4 }));
     defs.append(hatch);
@@ -37603,10 +37910,10 @@ var tokens = recipe({
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3, request) {
     const doc2 = tokenDoc(answer3, request.model);
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf3(doc2) }), figure25(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf3(doc2) }), figure26(doc2));
   }
 });
-var FRAME_MS25 = 3400;
+var FRAME_MS27 = 3400;
 var CUT_MS = 900;
 function modelName(typed2, asked9) {
   const refs2 = typed2.layers.find((l) => l.id === PIECES)?.modelRefs ?? [];
@@ -37664,7 +37971,7 @@ function closeUpOf(doc2, f, word) {
     )
   );
 }
-function figure25(doc2) {
+function figure26(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const f = factsOf2(doc2);
   const frames = story10(doc2, f);
@@ -37758,7 +38065,7 @@ function figure25(doc2) {
       first3 = false;
       render7();
     },
-    { ms: FRAME_MS25, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS25, CUT_MS, 0), label: "One text split three ways", reduced, autoplay: true }
+    { ms: FRAME_MS27, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS27, CUT_MS, 0), label: "One text split three ways", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -38125,8 +38432,8 @@ function trainLanes(doc2) {
 }
 
 // demo/web/src/learn/runs/trips.ts
-var FRAME_MS26 = 4600;
-var MOVE_MS24 = 3200;
+var FRAME_MS28 = 4600;
+var MOVE_MS26 = 3200;
 var ROUNDS = 20;
 var MOST_ROUNDS = 40;
 var IDLE19 = "Point at a dot to see its round, or at a train to see all of its round trips.";
@@ -38175,13 +38482,13 @@ var tripsRun = recipe({
     const [want, ms2] = [asked8.get(request), came5.get(answer3)];
     if (!want || !ms2) throw new Error("this answer has no round trips");
     const doc2 = { copies: want.names.map((name2, i) => ({ name: name2, ...runsOn(ctx.served, name2), ms: ms2[i] })) };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure26(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure27(doc2));
   }
 });
-var figures16 = 0;
-function figure26(doc2) {
+var figures18 = 0;
+function figure27(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tr-${++figures16}`;
+  const id = `tr-${++figures18}`;
   const { copies } = doc2;
   const frames = story17(doc2);
   const view = trainLanes(doc2);
@@ -38192,8 +38499,8 @@ function figure26(doc2) {
   const told2 = narrated(
     {
       frames,
-      frameMs: FRAME_MS26,
-      moveMs: MOVE_MS24,
+      frameMs: FRAME_MS28,
+      moveMs: MOVE_MS26,
       label: "From the first round trip to who was back first",
       idle: IDLE19,
       readings: [...copies.map((_, copy2) => reads6(doc2, { copy: copy2 })), ...copies[0].ms.map((_, round) => reads6(doc2, { round }))],
@@ -38387,8 +38694,8 @@ function tripleRows(parses, triples2, label) {
 }
 
 // demo/web/src/learn/runs/triples.ts
-var FRAME_MS27 = 4e3;
-var MOVE_MS25 = 1900;
+var FRAME_MS29 = 4e3;
+var MOVE_MS27 = 1900;
 var MOST_ROWS4 = 16;
 var MOST_WORDS2 = 250;
 var NONE6 = "None of the three patterns matched, so the table stays empty.";
@@ -38405,13 +38712,13 @@ var triples = recipe({
     if (size2 > MOST_WORDS2) throw new Error(`the text has ${size2} words, and this block draws at most ${MOST_WORDS2}`);
     const found3 = triplesOf(parses);
     if (found3.length > MOST_ROWS4) throw new Error(`the text has ${found3.length} verbs with a subject and an object, and this block draws at most ${MOST_ROWS4}`);
-    box6.replaceChildren(found3.length ? figure27(parses, found3) : el("p", { class: "turbo-note", text: NONE6 }));
+    box6.replaceChildren(found3.length ? figure28(parses, found3) : el("p", { class: "turbo-note", text: NONE6 }));
   }
 });
-var figures17 = 0;
-function figure27(parses, found3) {
+var figures19 = 0;
+function figure28(parses, found3) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `svo-${++figures17}`;
+  const id = `svo-${++figures19}`;
   const frames = story18(parses, found3);
   const view = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
   const rowEls = found3.map((t) => el("tr", {}, cells7(parses, t).map((text, k) => k === 0 ? el("td", { class: "num", text }) : k === 1 ? el("th", { scope: "row", text }) : el("td", { text }))));
@@ -38420,8 +38727,8 @@ function figure27(parses, found3) {
   const told2 = narrated(
     {
       frames,
-      frameMs: FRAME_MS27,
-      moveMs: MOVE_MS25,
+      frameMs: FRAME_MS29,
+      moveMs: MOVE_MS27,
       label: "From the text to the table",
       idle: IDLE20,
       readings: found3.map((t) => reads7(parses, t)),
@@ -38495,9 +38802,9 @@ function stamp(iso, id) {
     s("text", { class: "vl-stamp-star", x: 50, y: 80, "text-anchor": "middle" }, "\u2605")
   );
 }
-var figures18 = 0;
+var figures20 = 0;
 function ledger(doc2, mentions) {
-  const id = `vl-${++figures18}`;
+  const id = `vl-${++figures20}`;
   const bytes4 = enc7.encode(doc2.text);
   const cut5 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
@@ -38763,8 +39070,8 @@ function ledger(doc2, mentions) {
 
 // demo/web/src/learn/runs/values.ts
 var STEPS7 = ["turbo-numeric:numbers", "turbo-numeric:money", "turbo-numeric:quantities", "turbo-numeric:temporal", "turbo-numeric:document-date", "turbo-grammar:times"];
-var FRAME_MS28 = 3200;
-var MOVE_MS26 = TRAVEL_MS + 6 * STAGGER_MS;
+var FRAME_MS30 = 3200;
+var MOVE_MS28 = TRAVEL_MS + 6 * STAGGER_MS;
 var ORDER8 = ["vt-says-box", "vl-stage", "turbo-clock", "vl-legend", "vt-reads-box"];
 function valuesPick(settings) {
   return { kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true };
@@ -38777,7 +39084,7 @@ function valuesRequest(settings) {
     typedResult: { view: 0, offsets: 0 /* UTF8 */ }
   });
 }
-var figures19 = 0;
+var figures21 = 0;
 var values = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // The value steps need no model.
@@ -38789,10 +39096,10 @@ var values = recipe({
     const doc2 = valueDoc(typedOf(answer3));
     const mentions = mentionsOf(doc2);
     const note6 = el("p", { class: "turbo-note turbo-where", text: summaryLine(doc2, mentions) });
-    box6.replaceChildren(note6, figure28(doc2, mentions));
+    box6.replaceChildren(note6, figure29(doc2, mentions));
   }
 });
-function figure28(doc2, mentions) {
+function figure29(doc2, mentions) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = story8(doc2);
   const stage2 = ledger(doc2, mentions);
@@ -38803,7 +39110,7 @@ function figure28(doc2, mentions) {
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
   const kinds3 = KINDS6.filter((k) => kindsOf(mentions).includes(k) || k === "number" && doc2.annotations.some((r) => r.value.case === "number"));
   const legend2 = kinds3.length ? el("p", { class: "turbo-legend vl-legend" }, kinds3.map((k) => el("span", { class: "vl-key" }, sample(k), KIND_NAMES[k]))) : null;
-  const id = `vl-t-${++figures19}`;
+  const id = `vl-t-${++figures21}`;
   const mentionRows = [];
   const mentionTable = el(
     "table",
@@ -38883,11 +39190,11 @@ function figure28(doc2, mentions) {
       const forward = frame2 === at7 + 1;
       at7 = frame2;
       picked2 = null;
-      stage2.show(frames[frame2], first3 || reduced || !forward ? 0 : MOVE_MS26);
+      stage2.show(frames[frame2], first3 || reduced || !forward ? 0 : MOVE_MS28);
       first3 = false;
       render7();
     },
-    { ms: FRAME_MS28, times: readingTimes(frames.map((f) => f.says), FRAME_MS28, MOVE_MS26, 0), label: "Finding the values", reduced, autoplay: true }
+    { ms: FRAME_MS30, times: readingTimes(frames.map((f) => f.says), FRAME_MS30, MOVE_MS28, 0), label: "Finding the values", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -39142,7 +39449,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper3 = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures22 = ++count7;
+  const figures23 = ++count7;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper3, lower);
   root.append(ribbon);
@@ -39182,7 +39489,7 @@ function viewText(doc2, changes) {
     const rects = e.getClientRects();
     return rects.length ? rects[0] : e.getBoundingClientRect();
   };
-  const gradId = `vt-grad-${figures22}`;
+  const gradId = `vt-grad-${figures23}`;
   const stops3 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
   const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops3);
   const band = s("path", { class: "band", fill: `url(#${gradId})` });
@@ -39346,7 +39653,7 @@ var count7 = 0;
 
 // demo/web/src/learn/wordcard.ts
 init_dom();
-var MOVE_MS27 = 600;
+var MOVE_MS29 = 600;
 var bytesWord = (s2) => s2.start === s2.end ? `byte ${s2.start}` : `bytes ${s2.start} to ${s2.end}`;
 var sentAs2 = sentName;
 function cardReads(doc2, focus) {
@@ -39509,7 +39816,7 @@ function wordCard(host, options2 = {}) {
     if (only) {
       root2.append(rowGroups[1], rowGroups[0]);
       const reducedNow = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      moving = move(animate && !reducedNow ? MOVE_MS27 / 2 : 0, (t) => {
+      moving = move(animate && !reducedNow ? MOVE_MS29 / 2 : 0, (t) => {
         const a2 = ease(clamp01(t));
         rowGroups[0].style.opacity = n(a2);
         rowGroups[0].setAttribute("transform", `translate(0 ${n((1 - a2) * -8)})`);
@@ -39552,7 +39859,7 @@ function wordCard(host, options2 = {}) {
       }
     };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    moving = move(animate && !reduced ? MOVE_MS27 : 0, step2, () => root2.isConnected);
+    moving = move(animate && !reduced ? MOVE_MS29 : 0, step2, () => root2.isConnected);
   };
   new ResizeObserver(() => {
     if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown5?.doc ?? null, shown5?.focus ?? null, shown5?.part ?? "both", false);
@@ -39576,9 +39883,9 @@ function sameFocus2(a2, b) {
 }
 
 // demo/web/src/learn/runs/views.ts
-var figures20 = 0;
-var FRAME_MS29 = 3400;
-var MOVE_MS28 = 1100;
+var figures22 = 0;
+var FRAME_MS31 = 3400;
+var MOVE_MS30 = 1100;
 var IDLE21 = "Point at a word in either text to see where it is in the other.";
 var ORDER9 = ["vt-says-box", "vt-pair", "turbo-clock", "vt-legend", "vt-reads-box", "vt-card"];
 var WORD_ROWS = 60;
@@ -39632,7 +39939,7 @@ var views = recipe({
     const doc2 = viewDoc(answer3);
     const changes = changesOf(doc2);
     const note6 = el("p", { class: "turbo-note turbo-where", text: noteSays(doc2, changes.length) });
-    box6.replaceChildren(note6, figure29(doc2, changes));
+    box6.replaceChildren(note6, figure30(doc2, changes));
   }
 });
 function chips2(text) {
@@ -39645,7 +39952,7 @@ function chips2(text) {
 }
 var span4 = (s2) => `${s2.start}..${s2.end}`;
 var moreRow = (says2, cols) => says2 ? el("tr", { class: "vt-more" }, el("td", { colspan: String(cols), text: says2 })) : null;
-function figure29(doc2, changes) {
+function figure30(doc2, changes) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = story19(doc2);
   const text = viewText(doc2, changes);
@@ -39661,7 +39968,7 @@ function figure29(doc2, changes) {
   const line2 = el("p", { class: "turbo-pointed vt-reads", "aria-live": "off" });
   const longest = [IDLE21, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a2, b) => b.length > a2.length ? b : a2);
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
-  const id = `vt-${++figures20}`;
+  const id = `vt-${++figures22}`;
   const changeRows = /* @__PURE__ */ new Map();
   const wordRows = /* @__PURE__ */ new Map();
   const changeTable = el(
@@ -39746,11 +40053,11 @@ function figure29(doc2, changes) {
     (frame2) => {
       at7 = frame2;
       picked2 = null;
-      text.show(frames[frame2], first3 || reduced ? 0 : MOVE_MS28);
+      text.show(frames[frame2], first3 || reduced ? 0 : MOVE_MS30);
       first3 = false;
       render7();
     },
-    { ms: FRAME_MS29, times: readingTimes(frames.map((f) => f.says), FRAME_MS29, MOVE_MS28, 0), label: "Normalizing the text", reduced, autoplay: true }
+    { ms: FRAME_MS31, times: readingTimes(frames.map((f) => f.says), FRAME_MS31, MOVE_MS30, 0), label: "Normalizing the text", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -39777,187 +40084,6 @@ function figure29(doc2, changes) {
 init_esm();
 init_dom();
 init_open_inference_grpc_pb();
-
-// demo/web/src/viz/rankrow.ts
-var placesOf2 = (scores) => scores.map((s2) => 1 + scores.filter((o) => o > s2).length);
-var orderOf = (scores) => scores.map((_, i) => i).sort((a2, b) => scores[b] - scores[a2] || a2 - b);
-function firsts(scores) {
-  const top2 = Math.max(...scores);
-  return scores.flatMap((s2, i) => s2 === top2 ? [i] : []);
-}
-function lead(scores) {
-  const top2 = Math.max(...scores);
-  const lower = scores.filter((s2) => s2 < top2);
-  return lower.length ? top2 - Math.max(...lower) : null;
-}
-var shareOf = (value, full) => full > 0 ? Math.min(1, Math.max(0, value / full)) : 0;
-var fixed2 = (v, digits) => (Number(v.toFixed(digits)) === 0 ? 0 : v).toFixed(digits);
-
-// demo/web/src/viz/widthstory.ts
-var SETTINGS = ["Plain 768", "Prompt 768", "Prompt 256", "Mean 768"];
-var PLAN = [
-  { prompt: false, width: 768, mean: false },
-  { prompt: true, width: 768, mean: false },
-  { prompt: true, width: 256, mean: false },
-  { prompt: true, width: 768, mean: true }
-];
-var f42 = (v) => fixed2(v, 4);
-var name = (doc2, i) => quoted2(short2(doc2.docs[i], 48));
-function top(doc2, k, still) {
-  const [col, tops] = [doc2.columns[k], firsts(doc2.columns[k])];
-  if (tops.length > 1) return say2`${listed2(tops.map((i) => name(doc2, i)))} tie for first with ${f42(col[tops[0]])}.`;
-  const ahead = lead(col);
-  return say2`${name(doc2, tops[0])} ${still ? "still comes" : "comes"} first with ${f42(col[tops[0]])}${ahead === null ? "" : `, ${f42(ahead)} ahead of the next`}.`;
-}
-function passed(doc2, from2, to2) {
-  const [was, now] = [firsts(doc2.columns[from2]), firsts(doc2.columns[to2])];
-  if (was.length > 1 || now.length > 1 || was[0] === now[0]) return say2``;
-  const went = (i) => `from ${f42(doc2.columns[from2][i])} to ${f42(doc2.columns[to2][i])}`;
-  const fell = (i) => doc2.columns[from2][i] - doc2.columns[to2][i];
-  if (fell(now[0]) > 0 && fell(was[0]) > fell(now[0])) return say2` Its cosine fell, ${went(now[0])}. But ${name(doc2, was[0])} fell further, ${went(was[0])}.`;
-  return say2` Its cosine went ${went(now[0])}, and ${name(doc2, was[0])} went ${went(was[0])}.`;
-}
-var same7 = (doc2, a2, b) => firsts(doc2.columns[a2]).join() === firsts(doc2.columns[b]).join();
-function widthStory(doc2) {
-  const says2 = [
-    say2`The question goes to the model as you wrote it. ${top(doc2, 0, false)}`,
-    say2`Now the server puts the model's prompt in front of the question. The passages stay as they were. ${top(doc2, 1, same7(doc2, 0, 1))}${passed(doc2, 0, 1)}`,
-    say2`Keep the first 256 of the 768 numbers and scale what is left to length 1 again. ${top(doc2, 2, same7(doc2, 1, 2))}`,
-    say2`Back to 768 numbers. This time each vector is the average over every token, not the one at the front. ${top(doc2, 3, same7(doc2, 2, 3))}`
-  ];
-  const told2 = new Set(doc2.columns.flatMap(firsts));
-  return says2.map((sentence5, k) => {
-    const [col, places] = [doc2.columns[k], placesOf2(doc2.columns[k])];
-    return {
-      says: sentence5,
-      rows: orderOf(col).map((i) => ({
-        key: i,
-        place: String(places[i]),
-        words: [{ text: doc2.docs[i] }],
-        note: k === 0 ? "" : moved(placesOf2(doc2.columns[k - 1])[i], places[i]),
-        bar: [{ share: shareOf(col[i], 1), hue: 0 }],
-        score: f42(col[i]),
-        told: told2.size < doc2.docs.length && told2.has(i)
-      }))
-    };
-  });
-}
-function moved(was, now) {
-  if (was === now) return "";
-  return now < was ? `up from place ${was}` : `down from place ${was}`;
-}
-function widthReads(doc2, i) {
-  const at7 = SETTINGS.map((label, k) => `${label} ${f42(doc2.columns[k][i])}, place ${placesOf2(doc2.columns[k])[i]}`);
-  return say2`${name(doc2, i)}: ${at7.join("; ")}.`;
-}
-var widthRows = (doc2) => doc2.docs.map((text, i) => ({ key: i, cells: [text, ...doc2.columns.map((col) => `${f42(col[i])} (#${placesOf2(col)[i]})`)] }));
-
-// demo/web/src/learn/ranklist.ts
-init_dom();
-var percent = (share5) => `${(100 * share5).toFixed(2)}%`;
-function rankList(heads, label) {
-  const body2 = el("tbody", {});
-  const head2 = el("tr", {}, heads.map((text, i) => el("th", { scope: "col", class: ["rk-place", "rk-text", "rk-score"][i], text })));
-  const table3 = el("table", {}, el("thead", {}, head2), body2);
-  const root = el("div", { class: "rk-list", tabindex: "0", role: "group", "aria-label": label }, table3);
-  let tell = () => {
-  };
-  let shown5 = [];
-  const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.key, by));
-  const build = (row3) => {
-    const bars = row3.bar.map((b) => el("i", { style: `width: ${percent(b.share)}; background: var(--hue-${b.hue})` }));
-    const words4 = row3.words.map((w) => w.mark ? el("mark", { text: w.text }) : w.text);
-    const tr = el(
-      "tr",
-      { class: row3.told ? "rk-told" : void 0 },
-      el("td", { class: "rk-place", text: row3.place }),
-      el("td", { class: "rk-text" }, el("span", { class: "rk-words" }, row3.tag === void 0 ? null : [el("b", { text: row3.tag }), " "], words4), el("span", { class: "rk-bar", "aria-hidden": "true" }, bars), el("span", { class: "rk-note", text: row3.note || "\xA0" })),
-      el("td", { class: "rk-score", text: row3.score })
-    );
-    return { row: row3, tr, bars };
-  };
-  return {
-    root,
-    show(rows6, ms2) {
-      const widths2 = new Map(shown5.map((s2) => [s2.row.key, s2.bars.map((b) => b.style.width)]));
-      shown5 = rows6.map(build);
-      put3(shown5.map(({ row: row3, tr }) => ({ key: row3.key, tr })), ms2);
-      walk2.moved(shown5.map((s2) => s2.tr));
-      if (!(ms2 > 0)) return;
-      for (const { row: row3, bars } of shown5) {
-        const was = widths2.get(row3.key);
-        if (was === void 0) continue;
-        bars.forEach((bar5, i) => {
-          const width = was[i] ?? "0%";
-          if (width !== bar5.style.width) bar5.animate([{ width }, { width: bar5.style.width }], { duration: ms2, easing: EASING });
-        });
-      }
-    },
-    light(key4) {
-      for (const { row: row3, tr } of shown5) tr.classList.toggle("lit", row3.key === key4);
-    },
-    onPoint(f) {
-      tell = f;
-    }
-  };
-}
-function holdsHeight(inner) {
-  const root = el("div", { class: "rk-hold" }, inner);
-  let [width, height] = [0, 0];
-  new ResizeObserver(() => {
-    const now = root.clientWidth;
-    height = now === width ? Math.max(height, inner.offsetHeight) : inner.offsetHeight;
-    width = now;
-    root.style.minHeight = `${height}px`;
-  }).observe(inner);
-  return root;
-}
-var FRAME_MS30 = 4600;
-var MOVE_MS29 = 1400;
-var figures21 = 0;
-function rankFigure(story20) {
-  const { frames, above } = story20;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rk-${++figures21}`;
-  const list7 = rankList(story20.heads, story20.label);
-  if (frames.every((f) => f.rows.every((r) => !r.note))) list7.root.classList.add("rk-noteless");
-  if (story20.dense) list7.root.classList.add("rk-dense");
-  const from2 = story20.numbers ?? 1;
-  const rows6 = story20.rows.map((r) => el("tr", {}, r.cells.map((text, i) => i === 0 ? el("th", { scope: "row", text }) : el("td", { class: i >= from2 ? "num" : void 0, "data-head": story20.columns[i], text }))));
-  const table3 = el("table", { class: `turbo-matrix vt-table rk-table${story20.rows.some((r) => r.cells.some((c) => c.length > 24)) ? " rk-cards" : ""}`, "aria-labelledby": id }, el("thead", {}, el("tr", {}, story20.columns.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, rows6));
-  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": story20.caption }, table3);
-  const keys = [...new Set(frames.flatMap((f) => f.rows.map((r) => r.key)))];
-  const told2 = narrated(
-    {
-      frames,
-      frameMs: FRAME_MS30,
-      moveMs: MOVE_MS29,
-      label: story20.plays,
-      idle: story20.idle,
-      readings: keys.flatMap((key4) => frames.map((_, frame2) => story20.reads(key4, frame2))),
-      reads: story20.reads,
-      show(frame2, ms2) {
-        above?.show?.(frame2, ms2);
-        list7.show(frames[frame2].rows, ms2);
-      },
-      light(key4) {
-        list7.light(key4);
-        above?.light?.(key4);
-        rows6.forEach((tr, i) => tr.classList.toggle("lit", story20.rows[i].key === key4));
-      }
-    },
-    reduced
-  );
-  list7.onPoint((key4, by) => told2.point(key4, howOf(by)));
-  rowWalk(box6, rows6, (i, by) => told2.point(i === null ? null : story20.rows[i].key, howOf(by)));
-  return el(
-    "div",
-    { class: "rc-figure" },
-    el("div", { class: "turbo-stage rk-stage" }, told2.says, above?.root, holdsHeight(list7.root), story20.below, told2.clock, told2.line),
-    el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: story20.caption }), box6)
-  );
-}
 
 // demo/web/src/learn/widthstrip.ts
 init_dom();
@@ -40166,16 +40292,16 @@ async function start2(asks2 = 0) {
   const bring = async (block) => {
     const [kind, name2] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
     const recipe2 = kind === "run" ? RUNS[name2] : void 0;
-    const figure30 = kind === "figure" ? FIGURES[name2] : void 0;
+    const figure31 = kind === "figure" ? FIGURES[name2] : void 0;
     if (recipe2) {
       if (!unmet2.length) await recipe2.ready?.(settingsOf(block.attributes), { ...context2, signal: new AbortController().signal }).catch(() => void 0);
       mount(block, recipe2, page2);
-    } else if (figure30 && !silent) {
+    } else if (figure31 && !silent) {
       block.querySelector(":scope > .turbo-live")?.remove();
       const box6 = el("div", { class: "turbo-live" });
       block.prepend(box6);
       block.dataset.turboLive = "on";
-      await figure30(box6, settingsOf(block.attributes), { ...context2, signal: new AbortController().signal });
+      await figure31(box6, settingsOf(block.attributes), { ...context2, signal: new AbortController().signal });
     }
   };
   await each(blocks3, bring, broken);
