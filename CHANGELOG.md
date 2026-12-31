@@ -293,10 +293,18 @@ commit before them must be regenerated where a line says
   runs in a private temporary folder (#5164).
 
 - `turbo-kserve` serves GLiNER and GLiNER2 packages with the encoder on
-  an Intel NPU (`device=npu`). `turbo-bundle npu-encoder` adds the
+  an Intel NPU (`device=npu`, or `device=select` when no accelerator
+  ranked before it loads the package). `turbo-bundle npu-encoder` adds the
   encoder's OpenVINO IR to a package, after checking the export's measured
   error and that it holds the package's own weights. A GLiREL package is
   refused there (#5237, docs/gliner.md).
+
+- A bundle may hold the same OpenVINO IR at several frames, and a run
+  takes the shortest one its rows fit. `turbo-bundle npu-encoder` adds one
+  length a run. On an Arrow Lake NPU a served GLiNER call over 74 words
+  takes 31 ms and not 55, one over 8 words 15 ms and not 47, and GLiNER2
+  relations over short texts 28 ms and not 90 (#2922, docs/bundle.md,
+  docs/gliner.md).
 
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
@@ -1470,6 +1478,9 @@ In what a release holds:
   that is down) (#5022). In `turbo-analysis-embed`,
   `SessionRuns::with_admitted_run` gives its closure a second argument,
   which the closure tells how its forward pass ended.
+- When GLiNER's encoder runs on a device and its heads on the host, the
+  heads read one window while the device encodes the next. On an Arrow
+  Lake NPU a served call over two windows takes 104 ms and not 124 (#2922).
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with

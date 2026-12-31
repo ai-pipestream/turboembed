@@ -75,7 +75,7 @@ impl Receipt {
         let bytes = read(&export.join("cpu.json"), RECEIPT_BYTES)?;
         let r: Receipt = serde_json::from_slice(&bytes).map_err(|e| format!("cpu.json: {e}"))?;
         if r.fixed_batch != 1 || r.fixed_seq < 2 {
-            return Err(format!("cpu.json: a frame of {} rows of {} tokens", r.fixed_batch, r.fixed_seq));
+            return Err(format!("cpu.json: a batch of {} frames of {} tokens", r.fixed_batch, r.fixed_seq));
         }
         if r.f16_cases.is_empty() || r.f16_cases.len() != r.cases.len() {
             return Err("cpu.json: no F16 check of every case; export the encoder with deberta_stream.py \
@@ -193,14 +193,38 @@ fn copy_package(src: &Path, dst: &Path) -> Result<()> {
     walk(src, dst, &shared).map_err(|e| format!("copy {} to {}: {e}", src.display(), dst.display()))
 }
 
+/// Where an encoder of `seq` tokens for `arch` goes among `artifacts`, longest
+/// first: a load takes the first that fits the device, which gives the model
+/// its length, and the shorter ones after it for the rows that fit them.
+fn place(artifacts: &[Value], arch: &str, seq: u32) -> Result<usize> {
+    let mut at = artifacts.len();
+    for (i, a) in artifacts.iter().enumerate().rev() {
+        let target = a["target"].as_str().unwrap_or_default();
+        if !a["backends"].as_array().is_some_and(|b| b.iter().any(|b| b == "npu")) || !["", arch].contains(&target) {
+            continue;
+        }
+        // One that no length of this tool's would stand beside.
+        if target.is_empty() || a["fixed_seq"].as_u64() == Some(seq.into()) {
+            return Err(format!("the package already has an encoder of {seq} tokens for {arch}: {}", a["name"]));
+        }
+        if a["fixed_seq"].as_u64() < Some(seq.into()) {
+            at = i;
+        }
+    }
+    Ok(at)
+}
+
 /// Writes `out`, a new directory: the package at `package` with the export at
 /// `export` as its encoder on the Intel NPUs of the architecture `arch` (the
 /// `arch` label the device lists, such as `arl-npu`), and seals it again. The
-/// other artifacts and every other file stay as they are. Gives the largest
-/// difference between the package's encoder and the rows the export was
-/// checked against.
+/// other artifacts and every other file stay as they are, and a package may
+/// be given an encoder of each length. Gives the largest difference between
+/// the package's encoder and the rows the export was checked against.
 pub fn write_npu_package(package: &Path, export: &Path, arch: &str, out: &Path) -> Result<f32> {
-    if !(arch.ends_with("-npu") || arch.starts_with("intel-npu-")) {
+    // It names a directory of the package, so nothing but the label's own
+    // characters.
+    let label = arch.strip_suffix("-npu").or_else(|| arch.strip_prefix("intel-npu-")).unwrap_or_default();
+    if label.is_empty() || !label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
         return Err(format!("{arch:?} is not an arch label of the npu backend, such as arl-npu"));
     }
     let verify = verifier(package)?;
@@ -234,21 +258,14 @@ pub fn write_npu_package(package: &Path, export: &Path, arch: &str, out: &Path) 
             .map_err(|e| format!("encoder-bundle/manifest.json: {e}"))?;
     manifest.as_object_mut().ok_or("encoder-bundle/manifest.json: not an object")?.remove("files");
     let artifacts = manifest["artifacts"].as_array_mut().ok_or("encoder-bundle/manifest.json: no artifacts")?;
-    // A load takes the first artifact that fits, so it would never reach a second.
-    let taken = |a: &&Value| {
-        a["backends"].as_array().is_some_and(|b| b.iter().any(|b| b == "npu"))
-            && a["target"].as_str().is_none_or(|t| t.is_empty() || t == arch)
-    };
-    if let Some(a) = artifacts.iter().find(taken) {
-        return Err(format!("the package already has an encoder for {arch}: {}", a["name"]));
-    }
+    let at = place(artifacts, arch, receipt.fixed_seq)?;
     let weights = artifacts
         .iter()
         .find(|a| a["format"] == "FORMAT_SAFETENSORS")
         .ok_or("encoder-bundle/manifest.json: no raw weights")?["name"]
         .clone();
-    let dir = format!("npu/{arch}");
-    artifacts.push(json!({
+    let dir = format!("npu/{arch}-s{}", receipt.fixed_seq);
+    let encoder = json!({
         "name": format!("openvino-{arch}-s{}", receipt.fixed_seq),
         "format": "FORMAT_OPENVINO_IR",
         "files": [format!("{dir}/model.xml"), format!("{dir}/model.bin")],
@@ -267,7 +284,8 @@ pub fn write_npu_package(package: &Path, export: &Path, arch: &str, out: &Path) 
             "args": [format!("cpu.json sha256 {receipt_sha256}")],
             "reproducible": false
         }
-    }));
+    });
+    artifacts.insert(at, encoder);
 
     if out.exists() {
         return Err(format!("{}: exists; the output directory must be new", out.display()));

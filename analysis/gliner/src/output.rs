@@ -252,7 +252,7 @@ impl BatchDriver for DebertaBatch<'_, '_> {
     }
 
     fn batch_limit(&self) -> usize {
-        self.model.batch_limit()
+        self.model.call_limit()
     }
 
     fn pack(&mut self, doc: usize) -> Result<Vec<Window>, Error> {

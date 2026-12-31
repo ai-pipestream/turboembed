@@ -3,11 +3,13 @@
 //! artifact the device loads, its files read once and verified, and every
 //! tensor a BERT encoder needs checked against the architecture.
 
+mod frames;
 mod heads;
 mod place;
 mod roles;
 mod rotary;
 
+pub use frames::shorter_frames;
 pub use heads::{classifier_tensors, mlm_tensors, projection_tensors};
 pub use roles::{
     BERT_EMBEDDING_ROLES, BERT_LAYER_ROLES, DEBERTA_EMBEDDING_ROLES, Expected, bert_tensors, embedding_tensors,

@@ -479,8 +479,9 @@ fn stats(mut ms: Vec<f64>) -> String {
 }
 
 /// score_packed, and the encoder alone (states), on the package's CPU
-/// encoder and on the device, interleaved, GLINER_REPS runs each (default
-/// 50) after one untimed.
+/// encoder and on the device, GLINER_REPS runs each (default 50) after one
+/// untimed. One device after the other: taken in turns, an Intel NPU that
+/// waits for the CPU's calls answers at about half its speed.
 #[test]
 #[ignore = "needs GLINER_PACKAGE and GLINER_ENCODER_BUNDLE; see docs/gliner.md"]
 fn real_checkpoint_timing() {
@@ -495,8 +496,8 @@ fn real_checkpoint_timing() {
             // The full call, and the encoder alone (the rows the heads read),
             // on each side: the difference is the heads' share.
             let mut times = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-            for run in 0..=reps {
-                for (i, m) in [&cpu, &device].into_iter().enumerate() {
+            for (i, m) in [&cpu, &device].into_iter().enumerate() {
+                for run in 0..=reps {
                     let t = Instant::now();
                     std::hint::black_box(m.score_packed(&p, &s).unwrap());
                     let full = t.elapsed().as_secs_f64() * 1e3;
