@@ -212,7 +212,7 @@ after(async () => {
 
 for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
   const title = path === "entities/relations"
-    ? "on a phone entities/relations explains why its graph is a still picture"
+    ? "on a phone entities/relations explains why its picture is a still one"
     : `on a phone a tap in ${path} reads what a mouse reads there, and the words are on the screen`;
   test(title, { skip: !BUNDLES }, async () => {
     const { stack, browser } = await start();
@@ -237,7 +237,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");
     const count = await blocks.count();
     assert.ok(count > 0, "the lesson has a block to run");
-    // Only the server in learn-relations.test.ts has both models for the live graph.
+    // Only the server in learn-relations.test.ts has both models for the live picture.
     if (path === "entities/relations") {
       assert.equal(count, 1);
       assert.ok(await blocks.first().locator("button.turbo-run").isDisabled());

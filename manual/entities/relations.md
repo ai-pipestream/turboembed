@@ -1,72 +1,94 @@
 ---
 title: Relations and the entity graph
-summary: Who founded the company? Ask for two kinds of arrows between the names in a story.
+summary: Two sentences, five names, two arrows. Follow them and you know something that neither sentence says.
 time: 15 min
 needs: task open-span, task relation
 ---
 
 # Relations and the entity graph
 
-Try **Run** with GLiNER small v2.1 and GLiNER2 base v1.
-Check the [terms](#setting-up) before getting either model.
-This page fetches neither.
+*Maya Chen founded Birch Labs in London. Birch Labs is based in Paris.*
+
+In which city is the company that Maya Chen founded? You knew it before I
+asked. You went from Maya to Birch Labs, from there to the next sentence,
+and on to Paris. Neither sentence says it by itself.
+
+Let's have the server make the same walk. **Run** needs two models,
+GLiNER small v2.1 and GLiNER2 base v1. This page fetches neither, so check
+the [terms](#setting-up) first, or step through the picture.
 
 ```turbo run relations
 labels: founded, based in
 text: Maya Chen founded Birch Labs in London. Birch Labs is based in Paris.
-caption: Follow the arrows from Maya Chen to Birch Labs and from Birch Labs to Paris. London occurs in the first sentence too.
+caption: From Maya Chen to Birch Labs and on to Paris, over two arrows from two sentences.
 image: figures/relations.webp
 ```
 
-## Read an arrow
+## Names first, then arrows
 
-Start with the first sentence. GLiNER marks a person, an
-organization and a location. A dotted line means two names
-appeared in the same sentence. It says nothing about which
-person started which company.
+The first model finds the names, as in
+[Named entities three ways](three-ways.md). It gets five: one person, two
+places and an organization that comes up twice. Each **mention** has a
+number, starting at 0. After that step we know who is there and nothing
+of what goes on between them.
 
-Give the second model the labels “founded” and “based in”.
-The arrow points from the subject to the object. Read it
-as a sentence. **Maya Chen founded Birch Labs.** Where is
-Birch Labs based? Check the second sentence against the
-second arrow.
+The second model gets your labels, *founded* and *based in*. It takes two
+names of one sentence at a time and asks whether a label fits, and which
+way round. If it does, you get an arrow, called a **relation**. Read it as
+a sentence: the arrow starts at the one that does it. *Maya Chen, founded,
+Birch Labs.* The other way round it would be nonsense, and the model has
+to know that.
 
-## Count the company twice
+Look at **London**. It stands right there in the first sentence and gets no
+arrow. The model tried it and found neither label good enough.
 
-Read the numbers in brackets, starting at zero. The first
-arrow ends at mention 1. The second starts at mention 3.
-Both say “Birch Labs”. The picture puts them at one dot.
-Point at the dot or use Tab to see both relations. On a phone
-you can scroll the drawing sideways.
+## Two names, one company
 
-The list keeps every prediction. The drawing groups names and
-combines repeated arrows with the same label and endpoints.
-It omits arrows from a dot to itself. Two companies might
-share a name, so check the mentions before you follow a chain.
+The first arrow ends at mention 1. The second starts at mention 3. Both
+say *Birch Labs*, but for the server they are two places in a text. If we
+leave it at that, the walk ends before it starts.
 
-## Take a sentence away
+So the page puts equal names in one row. The names and arrows together
+are now a **graph**, and in a graph you can walk: Maya Chen, Birch Labs,
+Paris. That's an answer nobody wrote down.
 
-Remove the second sentence. Where is the company based now?
-All we know is where Maya started it. On my CPU the second
-arrow now pointed to London, with a score that rounded to
-1.000. That conclusion goes beyond the sentence.
+It's also a bet. Same name, same thing? There are plenty of people called
+Maya Chen. If the next document has another one, the graph will give her
+this company as well. The server keeps the numbers of the mentions, so you
+can always go back and look.
 
-Now change “founded” in the text to “did not found”.
-Keep both labels. I still got the “founded” arrow, with a
-score of 0.935. The model missed the negation. A high score
-alone won't tell you whether to trust an arrow. These two
-edits test this passage. They tell us little about how often
-this happens in other writing.
+## Make it fall over
+
+Both arrows score 1.000. That looks like certainty. Let's test it.
+
+**Say the opposite.** Change *founded* to *did not found* and leave the
+labels as they are. I still got the *founded* arrow, with 0.968. The model
+saw the two names and the word between them, and *not* didn't stop it.
+
+**Take the second sentence away.** Now the text says only that Maya
+founded the company in London. The arrow *based in* appears all the same,
+from Birch Labs to London, with 1.000. A minute ago London had no arrow.
+
+**Ask for something odd.** Try the labels `based in, left` on *Phileas Fogg
+left London. Passepartout works for Phileas Fogg.* The first model takes
+Passepartout for a place. The second one tells you, with 0.954, that he's
+based in Phileas Fogg. (Anyone who has read the book may see its point.)
+
+The second mistake began in the first model. Two models in a row don't
+check each other. The second believes what it's told.
+
+So treat a score as a way to sort the arrows, not as proof. Before you
+trust them, take fifty of your own sentences and count how many arrows are
+right.
 
 ## Show the call
 
 `AnalyzeDocumentProgressive` runs `turbo-sentdetect:rules`,
-`turbo-tokenize:uax29-untyped`, `turbo:subwords` and
-`turbo:gliner` to find the names. It asks for person,
-organization and location, with a cutoff of 0.5. Then
-`turbo:zero-shot-relations` tries the labels you supplied
-on mentions in the same sentence. If either mention is
-missing, there's no pair to score.
+`turbo-tokenize:uax29-untyped`, `turbo:subwords` and `turbo:gliner` to
+find the names. It asks for person, organization and location, with a
+cutoff of 0.5. Then `turbo:zero-shot-relations` tries your labels on the
+mentions of each sentence. A name the first model missed can't get an
+arrow.
 
 Here is how the [Rust program](../examples/relations.rs)
 asks for those relations. The two models each have their own
@@ -136,12 +158,12 @@ cargo run -p turbo-manual-examples --example relations -- \
 
 ## Where to go next
 
-1. Restore the text. Ask only for “founded”. Which names and
-   which arrows stayed?
-2. Try a sentence with no names. How can you tell whether there
-   were names to pair?
-3. Write two sentences that use the same name for two people.
-   Where would the drawing lead you astray?
+1. Write a third sentence that takes the walk one step further, such as
+   what Paris is the capital of. Which label do you need for it?
+2. Write two sentences about two people with the same name. What does the
+   graph make of them?
+3. Take a sentence from your own mail and one label. Does the arrow point
+   the way you'd read it?
 
 See [named entities](three-ways.md), [analysis steps](../../docs/grpc-analysis.md)
 and [the document graph](../graph/document-graph.md).

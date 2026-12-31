@@ -11097,9 +11097,9 @@ function constellation(v, info, light, onLight) {
 }
 function strips(v, info, light, onLight) {
   const GUTTER2 = 150;
-  const ROW4 = 18;
+  const ROW5 = 18;
   const top2 = v.chunks.length ? 26 : 8;
-  const H4 = top2 + v.entities.length * ROW4 + 6;
+  const H4 = top2 + v.entities.length * ROW5 + 6;
   const x = scale(0, Math.max(1, v.text.length), GUTTER2, W - 12);
   const svg = figure(W, H4, `Mention strips for ${count(v.entities.length, "entity", "entities")}`);
   if (v.chunks.length) {
@@ -11107,16 +11107,16 @@ function strips(v, info, light, onLight) {
     v.chunks.forEach((c, i) => svg.append(s("rect", { x: n(x(c.start) + 1), y: 6, width: n(Math.max(1, x(c.end) - x(c.start) - 2)), height: 12, rx: 3, class: "band plain" }, s("title", {}, `Chunk ${i + 1}`))));
   }
   const rows6 = v.entities.map((e, i) => {
-    const y = top2 + i * ROW4;
+    const y = top2 + i * ROW5;
     const g = s(
       "g",
       { class: "strip" },
       s("text", { x: GUTTER2 - 8, y: y + 12, class: "row-name", "text-anchor": "end" }, short(e.name, 22), s("title", {}, `${e.name} (${e.kind})`)),
-      s("rect", { x: GUTTER2, y: y + 2, width: W - 12 - GUTTER2, height: ROW4 - 6, rx: 3, class: "barcode" })
+      s("rect", { x: GUTTER2, y: y + 2, width: W - 12 - GUTTER2, height: ROW5 - 6, rx: 3, class: "barcode" })
     );
     for (const mi of e.mentions) {
       const m = v.mentions[mi];
-      const mark2 = s("rect", { x: n(Math.min(x(m.start), W - 16)), y: y + 1, width: n(Math.max(4, x(m.end) - x(m.start))), height: ROW4 - 4, rx: 2, class: "mention", tabindex: 0, role: "button", "aria-label": `${e.name} at ${m.start}`, style: `fill: var(--m${v.slots.get(e.kind) ?? KINDS - 1})` });
+      const mark2 = s("rect", { x: n(Math.min(x(m.start), W - 16)), y: y + 1, width: n(Math.max(4, x(m.end) - x(m.start))), height: ROW5 - 4, rx: 2, class: "mention", tabindex: 0, role: "button", "aria-label": `${e.name} at ${m.start}`, style: `fill: var(--m${v.slots.get(e.kind) ?? KINDS - 1})` });
       const show4 = () => {
         light(i);
         info.replaceChildren(el("b", { text: `${e.name} (${e.kind})` }), ` at ${m.start}: `, el("span", { class: "quote", text: short(sentenceAt(v.text, v.sentences, m.start), 200) }));
@@ -13081,12 +13081,12 @@ async function rerank(model5, query, passages) {
     const { dv } = output(r, "scores");
     part6.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
-  const scored2 = logits.map((s2, i) => ({ i, s: s2 })).sort((a2, b) => b.s - a2.s);
+  const scored3 = logits.map((s2, i) => ({ i, s: s2 })).sort((a2, b) => b.s - a2.s);
   $("sem-rerank-out").replaceChildren(
     el("h3", { text: `Reranked (${model5})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
-    table(["rank", "passage", "logit", "sigmoid"], scored2.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model5}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored2.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    table(["rank", "passage", "logit", "sigmoid"], scored3.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
+    take(`Reranked ${model5}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored3.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
 async function answer2(model5, question, context2) {
@@ -14652,14 +14652,14 @@ var circle = (box6, settings) => {
   const svg = s("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "group", "aria-label": "Points on a circle, their average and the centroid" }, defs, disc, ticks, rim, axes, spoke, rays, links, centre, centroid, mean2, handles);
   const says2 = el("p", { class: "turbo-says", "aria-live": "off" });
   const button = (text) => el("button", { type: "button", text });
-  const [close, round, apart3, add2, remove2, back] = ["Close together", "All the way round", "Opposite", "Add a point", "Remove a point", "The lesson's own"].map(button);
+  const [close, round, apart4, add2, remove2, back] = ["Close together", "All the way round", "Opposite", "Add a point", "Remove a point", "The lesson's own"].map(button);
   const body2 = el("tbody");
   const table3 = el("table", { class: "turbo-matrix turbo-circle-table" }, el("caption", { text: "Each point, their average and the centroid: angles in degrees" }), el("thead", {}, el("tr", {}, ["", "angle", "x", "y", "length"].map((h) => el("th", { scope: "col", text: h })))), body2);
   box6.append(
     el(
       "div",
       { class: "turbo-circle-figure" },
-      el("div", { class: "turbo-stage" }, says2, el("div", { class: "turbo-circle" }, svg), el("div", { class: "turbo-controls turbo-circle-buttons" }, close, round, apart3, add2, remove2, back)),
+      el("div", { class: "turbo-stage" }, says2, el("div", { class: "turbo-circle" }, svg), el("div", { class: "turbo-controls turbo-circle-buttons" }, close, round, apart4, add2, remove2, back)),
       el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The points and their average, as numbers" }, table3)
     )
   );
@@ -14849,7 +14849,7 @@ var circle = (box6, settings) => {
   }
   close.addEventListener("click", () => glideTo(together2(angles.length)));
   round.addEventListener("click", () => glideTo(around(angles.length)));
-  apart3.addEventListener("click", () => glideTo(opposite(angles.length)));
+  apart4.addEventListener("click", () => glideTo(opposite(angles.length)));
   add2.addEventListener("click", () => {
     if (angles.length < MOST2) glideTo([...angles.map(whole), 90]);
   });
@@ -16389,15 +16389,15 @@ function fitOf(layers, width) {
   const room = Math.max(1, width - 4);
   const flat = extentOf(layers, { turn: TURN, apart: 0 });
   const gaps = Math.max(1, layers.levels) * Math.sin(TURN * Math.PI / 180);
-  const apart3 = Math.min(APART[0], Math.max(APART[1], (room - (flat.right - flat.left)) / gaps));
+  const apart4 = Math.min(APART[0], Math.max(APART[1], (room - (flat.right - flat.left)) / gaps));
   let [wide2, up, down2] = [0, 0, 0];
   for (let turn3 = 0; turn3 <= MOST_TURN; turn3 += 2) {
-    const e = extentOf(layers, { turn: turn3, apart: apart3 });
+    const e = extentOf(layers, { turn: turn3, apart: apart4 });
     if (turn3 <= TURN) wide2 = Math.max(wide2, e.right - e.left);
     up = Math.max(up, -e.top);
     down2 = Math.max(down2, e.bottom);
   }
-  return { apart: apart3, scale: Math.min(1.12, room / wide2), top: up + 1, height: up + down2 + 2 };
+  return { apart: apart4, scale: Math.min(1.12, room / wide2), top: up + 1, height: up + down2 + 2 };
 }
 
 // demo/web/src/learn/analysis.ts
@@ -16544,9 +16544,9 @@ var walking = null;
 var walkedRow = () => walking?.row();
 if (typeof document !== "undefined") {
   const scrolled = (e) => {
-    const walk2 = walking;
-    if (walk2 === null || !rests(e) || walk2.box.contains(e.target)) return;
-    e.target?.addEventListener(e.type, walk2.again, { once: true });
+    const walk3 = walking;
+    if (walk3 === null || !rests(e) || walk3.box.contains(e.target)) return;
+    e.target?.addEventListener(e.type, walk3.again, { once: true });
   };
   document.addEventListener("pointerenter", scrolled, true);
   document.addEventListener("pointerleave", scrolled, true);
@@ -19803,10 +19803,10 @@ function sentAs(text) {
   const some3 = short2(text, SENT);
   return say2`Sent to the model: ${code(some3)}${/[.!?\u2026\u3002]$/.test(some3) ? "" : "."}`;
 }
-function passageReads(doc2, i, context2, scored2 = true) {
+function passageReads(doc2, i, context2, scored3 = true) {
   const [passage, alone3, within3, total] = [doc2.passages[i], doc2.alone[i], doc2.within[i], grouped(doc2.passages.length)];
   if (!context2) return say2`${sentAs(passage.alone)} Its cosine to the question is ${f33(alone3.cosine)}, and it comes ${ordinal(alone3.place)} of ${total}.`;
-  if (!scored2) return say2`${sentAs(inContext(passage))} By itself it came ${ordinal(alone3.place)} of ${total}, with a cosine of ${f33(alone3.cosine)}.`;
+  if (!scored3) return say2`${sentAs(inContext(passage))} By itself it came ${ordinal(alone3.place)} of ${total}, with a cosine of ${f33(alone3.cosine)}.`;
   return say2`${sentAs(inContext(passage))} Its cosine is ${f33(within3.cosine)}, and it comes ${ordinal(within3.place)} of ${total}. By itself it came ${ordinal(alone3.place)}, with ${f33(alone3.cosine)}.`;
 }
 function contextRows(doc2) {
@@ -20045,7 +20045,7 @@ function contextList(passages, rows6, followed4, label) {
   let shown5 = [];
   let before2 = false;
   const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.passage, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.passage, by));
   const rowOf5 = (row3, context2) => {
     if (row3 === "gap") return el("tr", { class: "cx-gap" }, el("td", { class: "cx-place", text: "\u22EE" }), el("td", {}), el("td", {}));
     const passage = passages[row3.passage];
@@ -20072,7 +20072,7 @@ function contextList(passages, rows6, followed4, label) {
       root.classList.toggle("bare", !frame2.context);
       root.classList.toggle("old", frame2.context && !frame2.scored);
       put3(frame2.rows.map((row3) => ({ key: row3 === "gap" ? row3 : row3.passage, tr: rowOf5(row3, frame2.context) })), ms2);
-      walk2.moved(shown5.map((s2) => s2.tr));
+      walk3.moved(shown5.map((s2) => s2.tr));
       if (!(ms2 > 0)) return;
       for (const { row: row3, tr, bar: bar5 } of shown5) {
         const width = widths2.get(row3.passage);
@@ -20109,20 +20109,20 @@ function u322(bytes4, at7) {
   return (bytes4[at7] | bytes4[at7 + 1] << 8 | bytes4[at7 + 2] << 16) + bytes4[at7 + 3] * 16777216;
 }
 function tapeOf(bytes4) {
-  const walk2 = walkGraph(bytes4);
+  const walk3 = walkGraph(bytes4);
   const segments2 = [];
   const head2 = (name2, kind, hue2, label) => {
-    const p = sub(walk2, name2);
+    const p = sub(walk3, name2);
     if (p) segments2.push({ name: name2, kind, hue: hue2, label, at: p.at, len: p.len });
   };
-  const version = sub(walk2, "format version")?.value ?? "";
+  const version = sub(walk3, "format version")?.value ?? "";
   head2("magic", "head", "soft", "TGRF");
   head2("format version", "head", "soft", `version ${version}`);
   head2("source bytes", "source", "3", "text");
   head2("source text", "source", "3", "");
   head2("source alignment", "source", "3", "");
   head2("views", "views", "4", "views");
-  const layersPart = sub(walk2, "layers");
+  const layersPart = sub(walk3, "layers");
   const records = layersPart?.parts ?? [];
   if (layersPart) segments2.push({ name: "layer count", kind: "layer", hue: "soft", label: "", at: layersPart.at, len: 4 });
   records.forEach((r, i) => {
@@ -20146,16 +20146,16 @@ function tapeOf(bytes4) {
     pieces5.push({ segment: k, part: "header", ...s2.layer.header, name: `the header of ${s2.name}` });
     if (s2.layer.body.len) pieces5.push({ segment: k, part: "body", ...s2.layer.body, name: `the body of ${s2.name}` });
   });
-  const source2 = sub(walk2, "source bytes");
+  const source2 = sub(walk3, "source bytes");
   return {
     total: bytes4.length,
     segments: segments2,
     pieces: pieces5,
     layerCount: { at: layersPart?.at ?? bytes4.length, len: layersPart ? 4 : 0 },
     textBytes: source2 ? source2.len - 4 : 0,
-    views: sub(walk2, "views")?.parts?.length ?? 0,
+    views: sub(walk3, "views")?.parts?.length ?? 0,
     layers: records.length,
-    walk: walk2
+    walk: walk3
   };
 }
 function share3(len, total) {
@@ -22339,7 +22339,7 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     const table3 = el("table", { class: "turbo-matrix turbo-cut-table" }, caption, head2, body2, foot);
     let rows6 = [];
     const root2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `${row3 === "fill" ? "Greedy chunking" : covered3 ? "Optimal chunking" : "The server's chunks"}, chunk by chunk` }, table3);
-    const walk2 = rowWalk(root2, [], (k) => aim(k === null ? null : { kind: "chunk", row: row3, k }));
+    const walk3 = rowWalk(root2, [], (k) => aim(k === null ? null : { kind: "chunk", row: row3, k }));
     return {
       root: root2,
       fillRows(c, words4, split2) {
@@ -22354,7 +22354,7 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
           return el("tr", {}, el("th", { scope: "row", text: String(k + 1) }), el("td", { text: spanWords(chunk.start, chunk.end).replace(/^sentences? /, "") }), cells8.map((v) => el("td", { class: "cell", text: v })));
         });
         body2.replaceChildren(...rows6);
-        walk2.rows(rows6);
+        walk3.rows(rows6);
         const sum3 = (f) => String(c.chunks.reduce((t, x) => t + f(x), 0));
         const totals = split2 ? [sum3((x) => x.tokens), sum3((x) => x.closing ?? 0), sum3((x) => x.size ?? 0), sum3((x) => x.cost)] : [sum3((x) => x.tokens), sum3((x) => x.cost)];
         foot.replaceChildren(el("tr", {}, el("th", { scope: "row", colspan: "2", text: "total" }), totals.map((v) => el("td", { class: "cell", text: v }))));
@@ -23966,7 +23966,7 @@ function figure10(s2, save) {
   const body2 = el("tbody");
   const itemsTable = el("table", { class: "turbo-matrix sc-table sc-items" }, caption, el("thead", {}, el("tr", {}, ITEMS_HEAD.map((h) => el("th", { scope: "col", text: h })))), body2);
   const itemsBox = el("div", { class: "turbo-scroll sc-scroll", tabindex: "0", role: "group" }, itemsTable);
-  const walk2 = rowWalk(itemsBox, [], (k) => stage2.point(k === null ? null : { lane: chosen, i: k }));
+  const walk3 = rowWalk(itemsBox, [], (k) => stage2.point(k === null ? null : { lane: chosen, i: k }));
   const fillItems = () => {
     const lane2 = s2.lanes[chosen];
     caption.replaceChildren("The annotations of ", codeOf(lane2.id), ", one per row.");
@@ -23975,7 +23975,7 @@ function figure10(s2, save) {
       (cells8) => el("tr", {}, el("th", { scope: "row", text: cells8[0] }), el("td", { class: "cell", text: cells8[1] }), el("td", { class: "sc-cut", text: cells8[2] }), el("td", { text: cells8[3] }), el("td", { class: "sc-holds", text: cells8[4] }))
     );
     body2.replaceChildren(...itemTr.length ? itemTr : [el("tr", {}, el("td", { colspan: String(ITEMS_HEAD.length), text: lane2.status ? notWritten(lane2) : NO_ITEMS }))]);
-    walk2.rows(itemTr);
+    walk3.rows(itemTr);
     stage2.chosen(chosen);
   };
   fillItems();
@@ -25483,15 +25483,15 @@ function treeOf(words4, arcs) {
   const root = under.get(null)?.[0];
   if (!root) return null;
   const lines2 = [];
-  const walk2 = (w, branch, rest2) => {
+  const walk3 = (w, branch, rest2) => {
     lines2.push({ branch, word: w.text, label: arcs.get(w.n - 1)?.relation ?? "" });
     const next = under.get(w.n - 1) ?? [];
     next.forEach((d, i) => {
       const last4 = i === next.length - 1;
-      walk2(d, `${rest2}${last4 ? "\u2514\u2500 " : "\u251C\u2500 "}`, `${rest2}${last4 ? "   " : "\u2502  "}`);
+      walk3(d, `${rest2}${last4 ? "\u2514\u2500 " : "\u251C\u2500 "}`, `${rest2}${last4 ? "   " : "\u2502  "}`);
     });
   };
-  walk2(root, "", "");
+  walk3(root, "", "");
   return lines2.length === words4.length ? lines2 : null;
 }
 function treeText(lines2) {
@@ -27069,7 +27069,7 @@ function callLog(rows6) {
   const box6 = el("div", { class: "turbo-scroll ms-log-box", tabindex: "0", role: "group", "aria-label": LOG_TITLE });
   const root = el("details", { class: "ms-log" }, summary2, box6);
   const drawn3 = [];
-  const walk2 = rowWalk(box6, [], (k) => drawn3.forEach((r, i) => r.classList.toggle("lit", i === k)));
+  const walk3 = rowWalk(box6, [], (k) => drawn3.forEach((r, i) => r.classList.toggle("lit", i === k)));
   const cell = (cls, ...parts4) => el("td", { class: cls, role: "cell" }, ...parts4);
   const newest = () => {
     if (root.open) box6.scrollTop = box6.scrollHeight;
@@ -27087,7 +27087,7 @@ function callLog(rows6) {
     };
     drawn3.push(row3);
     body2.append(row3);
-    walk2.rows(drawn3);
+    walk3.rows(drawn3);
     summary2.textContent = logSummary(drawn3.length);
     fill2();
     return fill2;
@@ -27195,7 +27195,7 @@ function drawSample(found3) {
     text.append(...inner);
   }
   const rows6 = rowsOf4(found3);
-  const walk2 = [];
+  const walk3 = [];
   const table3 = el(
     "table",
     { class: "ms-found" },
@@ -27211,7 +27211,7 @@ function drawSample(found3) {
             "td",
             {},
             r.items.length ? r.items.map((item2, i) => {
-              walk2.push(item2.mark ?? -1);
+              walk3.push(item2.mark ?? -1);
               return [spot2(el("span", { class: "ms-find", text: item2.text }), item2.mark), i < r.items.length - 1 ? ", " : null];
             }) : NONE4
           )
@@ -27259,7 +27259,7 @@ function drawSample(found3) {
     return best3;
   };
   const inText = [-1, ...found3.marks.keys()].filter((k) => spots.has(k));
-  for (const [area, order] of [[text, inText], [box6, walk2]]) {
+  for (const [area, order] of [[text, inText], [box6, walk3]]) {
     const hover = (hit) => {
       over = hit ? Number(hit.dataset.m) : null;
       light();
@@ -32873,13 +32873,13 @@ function piiText(doc2) {
     root.toggleAttribute("data-found", FOUND.includes(to2.stage));
     root.toggleAttribute("data-now", to2.stage === "masked" || to2.stage === "again");
     root.classList.toggle("pi-refused", to2.wrong !== void 0);
-    const scored2 = to2.stage === "score" || to2.stage === "masked" || to2.stage === "again";
-    root.toggleAttribute("data-scored", scored2);
+    const scored3 = to2.stage === "score" || to2.stage === "masked" || to2.stage === "again";
+    root.toggleAttribute("data-scored", scored3);
     light();
     if (rows6.length) {
       if (ms2 > 0 && to2.stage === "score") counting2 = move(ms2 * 0.85, (s2) => score(doc2.risk, s2 * s2 * (3 - 2 * s2)), () => root.isConnected, () => score(doc2.risk, 1));
       else if (ms2 > 0 && to2.stage === "again" && !after2.score) counting2 = move(ms2 * READ, (s2) => score(doc2.risk, 1 - s2 * s2 * (3 - 2 * s2)), () => root.isConnected, () => score(after2, 1));
-      else score(to2.stage === "again" ? after2 : doc2.risk, scored2 ? 1 : 0);
+      else score(to2.stage === "again" ? after2 : doc2.risk, scored3 ? 1 : 0);
     }
     if (!(ms2 > 0)) return;
     if (to2.stage === "found") read(ms2);
@@ -33160,7 +33160,7 @@ function atlasWalk(doc2) {
   const place6 = (d) => [sx(d.x), sy(d.y)];
   const at7 = doc2.chunks.map(place6);
   const of2 = doc2.chunks.map((_, i) => groups4.findIndex((g) => g.includes(i)));
-  const homes = groups4.length ? doc2.sections.dots.map(place6) : [];
+  const homes2 = groups4.length ? doc2.sections.dots.map(place6) : [];
   const hue2 = (s2) => `--hue: var(--hue-${Math.max(0, s2) % 6})`;
   const label = labelSpots(at7, at7.map((_, i) => [9 * String(i + 1).length, 13]), DOT, [W6, H4]);
   const steps3 = at7.slice(1).map(([x, y], i) => s("line", { class: "aw-step", x1: n(at7[i][0]), y1: n(at7[i][1]), x2: n(x), y2: n(y), pathLength: 1 }));
@@ -33170,7 +33170,7 @@ function atlasWalk(doc2) {
     g.style.transform = `translate(${n(x)}px, ${n(y)}px)`;
     return g;
   });
-  const names4 = homes.map(
+  const names4 = homes2.map(
     ([x, y], s2) => s("g", { class: "aw-section", style: hue2(s2) }, s("circle", { cx: n(x), cy: n(y), r: 11 }), s("text", { x: n(x + (x > W6 / 2 ? -18 : 18)), y: n(y + 5), class: x > W6 / 2 ? "aw-left" : "aw-right" }, heading(doc2, s2).replaceAll(/[“”]/g, "")))
   );
   const picture = s("svg", { class: "aw-map", viewBox: `0 0 ${W6} ${H4}`, "aria-hidden": "true" }, ...steps3, bridge, ...dots, ...names4);
@@ -33198,7 +33198,7 @@ function atlasWalk(doc2) {
         const f = frames[k];
         steps3.forEach((step2, i) => step2.classList.toggle("on", i + 1 < f.reached && !f.gathered));
         dots.forEach((dot7, i) => {
-          const [x, y] = f.gathered && of2[i] >= 0 ? homes[of2[i]] : at7[i];
+          const [x, y] = f.gathered && of2[i] >= 0 ? homes2[of2[i]] : at7[i];
           dot7.style.transform = `translate(${n(x)}px, ${n(y)}px)`;
           dot7.classList.toggle("aw-later", k > 0 && i >= f.reached);
           dot7.classList.toggle("aw-past", f.section !== null && of2[i] !== f.section && !f.pair?.includes(i));
@@ -33332,8 +33332,8 @@ var atlas = recipe({
     const controls = el("div", { class: "atlas-choose" }, ...buttons);
     if (levels2.length === 1) controls.append("Only level zero has pairs here. Try two headings on lines starting with # and a space.");
     const [chunks, sections] = levels2.map((reply, level) => ({ dots: reply.projection.points.filter((p) => p.level === level), upper: reply.pairwise.cosines }));
-    const walk2 = atlasWalk({ text: request.text, chunks: chunks.dots, upper: chunks.upper, sections: sections ?? null });
-    box6.replaceChildren(el("div", { class: "atlas-result" }, walk2, controls, panel));
+    const walk3 = atlasWalk({ text: request.text, chunks: chunks.dots, upper: chunks.upper, sections: sections ?? null });
+    box6.replaceChildren(el("div", { class: "atlas-result" }, walk3, controls, panel));
     show4(0);
   }
 });
@@ -33343,6 +33343,141 @@ init_esm();
 init_dom();
 init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
+
+// demo/web/src/learn/arrowladder.ts
+init_dom();
+
+// demo/web/src/viz/relationstory.ts
+var ONE_BY_ONE = 4;
+function homes(doc2) {
+  const { entities: entities2, of: of2 } = gather([...doc2.mentions]);
+  return of2.map((e, i) => e < 0 ? i : entities2[e].mentions[0]);
+}
+function walk(doc2) {
+  const home = homes(doc2);
+  for (const [i, a2] of doc2.arrows.entries()) {
+    for (const [j, b] of doc2.arrows.entries()) {
+      if (i !== j && home[a2.object] === home[b.subject] && home[a2.subject] !== home[b.object] && a2.object !== b.subject) return [i, j];
+    }
+  }
+  return null;
+}
+function apart2(doc2) {
+  const home = homes(doc2);
+  const used = new Set(doc2.arrows.flatMap((a2) => [home[a2.subject], home[a2.object]]));
+  return [...new Set(home)].filter((h) => !used.has(h)).map((h) => doc2.mentions[h].text);
+}
+var numbered2 = (doc2, i) => `[${i}] ${doc2.mentions[i].text}`;
+var scored2 = (r) => r.score === void 0 ? "no score" : r.score.toFixed(3);
+function relationStory(doc2) {
+  const { mentions, arrows } = doc2;
+  const home = homes(doc2);
+  const twice = mentions.flatMap((_, i) => home[i] === i && home.filter((h) => h === i).length > 1 ? [home.flatMap((h, k) => h === i ? [k] : [])] : []);
+  const frames = [
+    { says: mentions.length ? say2`The first model finds ${count2(mentions.length, "name")} and says what each one is. It knows nothing yet of who did what.` : say2`The first model finds no names here, so there is nothing to join.`, arrows: 0, now: null, joined: false, walk: [] }
+  ];
+  if (mentions.length && !arrows.length) frames.push({ says: say2`The second model tries your labels on every two names of a sentence, and none of them scores 0.5.`, arrows: 0, now: null, joined: false, walk: [] });
+  if (arrows.length > ONE_BY_ONE) frames.push({ says: say2`The second model tries your labels on every two names of a sentence and draws ${arrows.length} arrows.`, arrows: arrows.length, now: null, joined: false, walk: [] });
+  else
+    arrows.forEach((a2, k) => {
+      const lead2 = k === 0 ? "The second model tries your labels on every two names of a sentence. " : "";
+      frames.push({ says: say2`${lead2}${numbered2(doc2, a2.subject)}, ${a2.kind}, ${numbered2(doc2, a2.object)}. It scores ${scored2(a2)}.`, arrows: k + 1, now: k, joined: false, walk: [] });
+    });
+  if (twice.length && arrows.length) frames.push({ says: say2`${listed2(twice.map((t) => `${listed2(t.map((i) => `[${i}]`))} are both ${quoted2(mentions[t[0]].text)}`))}. The page takes equal names for one thing and gives them one row. Nobody checked that they are.`, arrows: arrows.length, now: null, joined: true, walk: [] });
+  const way = walk(doc2);
+  if (way) {
+    const [a2, b] = way.map((i) => arrows[i]);
+    const rest2 = apart2(doc2);
+    frames.push({ says: say2`Now you can walk: ${mentions[a2.subject].text}, ${a2.kind}, ${mentions[a2.object].text}, ${b.kind}, ${mentions[b.object].text}. No sentence says that in one go.${rest2.length ? ` ${listed2(rest2.map(quoted2))} ${rest2.length === 1 ? "has" : "have"} no arrow at all.` : ""}`, arrows: arrows.length, now: null, joined: true, walk: way });
+  }
+  return frames;
+}
+var arrowReads = (doc2, i) => {
+  const a2 = doc2.arrows[i];
+  return say2`${numbered2(doc2, a2.subject)}, ${a2.kind}, ${numbered2(doc2, a2.object)}. Score ${scored2(a2)}, both in sentence ${doc2.sentences[a2.subject] + 1}.`;
+};
+var arrowRows = (doc2) => doc2.arrows.map((a2) => [numbered2(doc2, a2.subject), a2.kind, numbered2(doc2, a2.object), scored2(a2)]);
+
+// demo/web/src/learn/arrowladder.ts
+var ROW3 = 44;
+var figures14 = 0;
+function arrowLadder(doc2) {
+  const frames = relationStory(doc2);
+  const home = homes(doc2);
+  const id = `al-${++figures14}`;
+  const names4 = doc2.mentions.map((m, i) => el("div", { class: "al-name" }, el("span", { class: "al-number", text: `[${i}]` }), " ", el("b", { text: m.text }), " ", el("small", { text: m.kind })));
+  const drawn3 = s("svg", { class: "al-arrows", "aria-hidden": "true" });
+  const root = el("div", { class: "al-ladder", role: "group", "aria-label": "The names in the order of the text, with the arrows between them" }, names4, drawn3);
+  let frame2 = frames[0];
+  let lit = null;
+  const rowsNow = () => {
+    const own4 = doc2.mentions.flatMap((_, i) => !frame2.joined || home[i] === i ? [i] : []);
+    return doc2.mentions.map((_, i) => own4.indexOf(frame2.joined ? home[i] : i));
+  };
+  const draw2 = () => {
+    const rows6 = rowsNow();
+    root.style.height = `${doc2.mentions.length * ROW3}px`;
+    names4.forEach((n3, i) => {
+      n3.style.top = `${rows6[i] * ROW3}px`;
+      n3.classList.toggle("al-merged", frame2.joined && home[i] !== i);
+    });
+    const wide2 = root.clientWidth;
+    const from2 = Math.max(0, ...names4.map((n3) => n3.offsetWidth)) + 10;
+    const room = Math.max(60, wide2 - from2 - 8);
+    const shown5 = doc2.arrows.slice(0, frame2.arrows);
+    drawn3.setAttribute("width", String(wide2));
+    drawn3.setAttribute("height", String(doc2.mentions.length * ROW3));
+    drawn3.replaceChildren(
+      ...shown5.flatMap((a2, k) => {
+        const [y1, y2] = [a2.subject, a2.object].map((i, end2) => rows6[i] * ROW3 + ROW3 / 2 + (end2 ? 5 : -5) * Math.sign(rows6[a2.subject] - rows6[a2.object] || 1) * -1);
+        const depth = Math.min(room - 4, 34 + k % 4 * room / 9);
+        const x = from2 + depth;
+        const on = lit === null ? frame2.walk.length ? frame2.walk.includes(k) : frame2.now === null || frame2.now === k : lit === k;
+        const cls = `al-arrow${on ? " on" : ""}`;
+        const line2 = s("path", { class: cls, d: `M${from2},${y1} C${x},${y1} ${x},${y2} ${from2 + 9},${y2}` });
+        const head2 = s("path", { class: `${cls} al-head`, d: `M${from2},${y2} l10,-5 v10 z` });
+        const label = s("text", { class: cls, x: String(from2 + depth * 0.75 + 8), y: String((y1 + y2) / 2 + 4) }, a2.kind);
+        return [line2, head2, label];
+      })
+    );
+  };
+  new ResizeObserver(draw2).observe(root);
+  const heads = ["from", "label", "to", "score"];
+  const cells8 = arrowRows(doc2);
+  const lines2 = cells8.map((c) => el("tr", {}, c.map((text, k) => k ? el("td", { class: k === 3 ? "num" : void 0, "data-head": heads[k], text }) : el("th", { scope: "row", text }))));
+  const table3 = el("table", { class: "turbo-matrix vt-table rk-table rk-cards", "aria-labelledby": id }, el("thead", {}, el("tr", {}, heads.map((text) => el("th", { scope: "col", text })))), el("tbody", {}, lines2));
+  const box6 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Every arrow with its score" }, table3);
+  const told2 = narrated(
+    {
+      frames,
+      frameMs: 5e3,
+      moveMs: 900,
+      label: "The names, then the arrows one by one",
+      idle: "Point at a row of the table to find its arrow.",
+      readings: doc2.arrows.map((_, i) => arrowReads(doc2, i)),
+      reads: (i) => arrowReads(doc2, i),
+      show(k) {
+        frame2 = frames[k];
+        draw2();
+      },
+      light(i) {
+        lit = i;
+        lines2.forEach((tr, k) => tr.classList.toggle("lit", k === i));
+        draw2();
+      }
+    },
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  rowWalk(box6, lines2, (i, by) => told2.point(i, howOf(by)));
+  return el(
+    "div",
+    { class: "rc-figure relations-result" },
+    el("div", { class: "turbo-stage rk-stage" }, told2.says, root, told2.clock, told2.line),
+    doc2.arrows.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: "Every arrow with its score" }), box6) : null
+  );
+}
+
+// demo/web/src/learn/runs/relations.ts
 var entity = "turbo:gliner";
 var relation = "turbo:zero-shot-relations";
 var got = /* @__PURE__ */ new WeakMap();
@@ -33357,59 +33492,30 @@ function display(box6, doc2) {
   };
   const text = doc2.rawText;
   const source2 = layer3("turbo:entities");
-  const scored2 = layer3("turbo:relations");
+  const scored3 = layer3("turbo:relations");
   const mentions = source2.annotations.map((a2) => {
     if (a2.value.case !== "entity") throw new Error("Expected a mention.");
     const { start: start4, end: end2 } = spanOf(a2);
     if (start4 >= end2 || end2 > text.length) throw new Error("The mention lies outside the text.");
     return { start: start4, end: end2, text: text.slice(start4, end2), kind: a2.value.value.kind, canonical: a2.value.value.canonical };
   });
-  const bound = scored2.indexesLayer.find((l) => l.layer === source2.id && !l.instance)?.bound ?? 0;
+  const bound = scored3.indexesLayer.find((l) => l.layer === source2.id && !l.instance)?.bound ?? 0;
   if (bound > mentions.length) {
     throw new Error("The relations do not index these mentions.");
   }
-  const rows6 = scored2.annotations.map((a2) => {
+  const rows6 = scored3.annotations.map((a2) => {
     if (a2.value.case !== "relation") throw new Error("Expected a relation.");
     const { subjectEntity: subject, objectEntity: object, kind } = a2.value.value;
     if (Math.max(subject, object) >= bound || !mentions[subject] || !mentions[object]) throw new Error("A relation refers to a missing mention.");
     return { subject, object, kind, score: a2.probability };
   });
-  const report = el("div", { class: "relations-result" });
-  const mention = (i) => `[${i}] ${mentions[i].text}`;
-  report.append(el("p", { text: mentions.length ? mentions.map((m, i) => `${mention(i)} (${m.kind})`).join(", ") : "No mentions found." }));
-  if (!rows6.length) report.append(el("p", { text: "No relation was returned for these mentions and labels. Check the names and try another label." }));
-  const { entities: entities2, of: of2 } = gather(mentions);
-  if (entities2.length && entities2.length <= 16 && rows6.length <= 24) {
-    const edges = link(rows6, of2);
-    const sentences3 = layer3("turbo:sentences").annotations.map(spanOf);
-    const pairs3 = together(mentions, of2, sentences3);
-    const slots = kindSlots(mentions.map((m) => m.kind), 8);
-    const info = el("p", { class: "info", role: "status", text: "Point to a name or use Tab. A dotted line joins names in the same sentence." });
-    const listeners3 = [];
-    const listParallel = new Set(edges.map((e) => [Math.min(e.from, e.to), Math.max(e.from, e.to)].join("/"))).size < edges.length;
-    if (listParallel) report.append(el("p", { text: "Several arrows join the same two names. Read their labels and directions in the list below." }));
-    const chart = constellation(
-      { listParallel, entities: entities2, mentions, edges, pairs: pairs3, slots, text, sentences: sentences3, chunks: [] },
-      info,
-      (i) => listeners3.forEach((fn) => fn(i)),
-      (fn) => listeners3.push(fn)
-    );
-    chart.tabIndex = 0;
-    chart.setAttribute("role", "group");
-    chart.setAttribute("aria-label", "Relations from subject to object");
-    report.append(el("p", { class: "entity-pan", text: "Scroll the picture sideways to see every name." }), chart, info);
-  } else if (entities2.length) {
-    report.append(el("p", { text: "Use at most 16 names and 24 predictions for the drawing." }));
+  if (mentions.length > 16 || rows6.length > 24) {
+    box6.replaceChildren(el("p", { text: "Use at most 16 names and 24 predictions for the drawing." }));
+    return;
   }
-  if (rows6.length) {
-    const list7 = el("ol", { class: "relation-list" });
-    for (const r of rows6) {
-      const score = r.score === void 0 ? "unreported" : r.score.toFixed(3);
-      list7.append(el("li", {}, mention(r.subject), " \u2192 ", el("strong", { text: r.kind }), " \u2192 ", mention(r.object), ` (score ${score})`));
-    }
-    report.append(list7);
-  }
-  box6.replaceChildren(report);
+  const ends2 = layer3("turbo:sentences").annotations.map((a2) => spanOf(a2).end);
+  const sentences3 = mentions.map((m) => ends2.filter((end2) => end2 <= m.start).length);
+  box6.replaceChildren(arrowLadder({ mentions, sentences: sentences3, arrows: rows6 }));
 }
 var relations = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
@@ -34413,7 +34519,7 @@ function rankList(heads, label) {
   };
   let shown5 = [];
   const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.key, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].row.key, by));
   const build = (row3) => {
     const bars = row3.bar.map((b) => el("i", { style: `width: ${percent(b.share)}; background: var(--hue-${b.hue})` }));
     const words4 = row3.words.map((w) => w.mark ? el("mark", { text: w.text }) : w.text);
@@ -34432,7 +34538,7 @@ function rankList(heads, label) {
       const widths2 = new Map(shown5.map((s2) => [s2.row.key, s2.bars.map((b) => b.style.width)]));
       shown5 = rows6.map(build);
       put3(shown5.map(({ row: row3, tr }) => ({ key: row3.key, tr })), ms2);
-      walk2.moved(shown5.map((s2) => s2.tr));
+      walk3.moved(shown5.map((s2) => s2.tr));
       if (!(ms2 > 0)) return;
       for (const { row: row3, bars } of shown5) {
         const was = widths2.get(row3.key);
@@ -34464,11 +34570,11 @@ function holdsHeight(inner) {
 }
 var FRAME_MS19 = 4600;
 var MOVE_MS19 = 1400;
-var figures14 = 0;
+var figures15 = 0;
 function rankFigure(story20) {
   const { frames, above } = story20;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rk-${++figures14}`;
+  const id = `rk-${++figures15}`;
   const list7 = rankList(story20.heads, story20.label);
   if (frames.every((f) => f.rows.every((r) => !r.note))) list7.root.classList.add("rk-noteless");
   if (story20.dense) list7.root.classList.add("rk-dense");
@@ -34643,10 +34749,10 @@ var ranking = (doc2) => el("div", {}, el("p", { class: "cx-query" }, "Question: 
   columns: ["chunk", "apart", "together"],
   rows: askedRows(doc2)
 }));
-var figures15 = 0;
+var figures16 = 0;
 function figure20(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `pw-${++figures15}`;
+  const id = `pw-${++figures16}`;
   const frames = windowStory(doc2);
   const view = windowView(doc2);
   const rows6 = pairRows2(doc2).map(([name2, ...scores]) => el("tr", {}, el("th", { scope: "row", text: name2 }), scores.map((text) => el("td", { class: "num", text }))));
@@ -35205,10 +35311,10 @@ var CHIPS = [
   { name: "binary", size: "1 bit", from: "bits", value: (d) => String(d.bit), note: () => "" }
 ];
 var ARRIVES = 0.6;
-var figures16 = 0;
+var figures17 = 0;
 function figure21(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `qz-${++figures16}`;
+  const id = `qz-${++figures17}`;
   const dims2 = dimensions(doc2);
   const frames = quantStory(doc2, dims2);
   const view = quantView(doc2, dims2, (d) => plain3(dimensionReads(dims2[d])));
@@ -35415,17 +35521,17 @@ function hitList(text, label) {
   };
   let shown5 = [];
   const put3 = listMoves(root, table3, body2);
-  const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].hit.sentence, by));
+  const walk3 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown5[i].hit.sentence, by));
   return {
     root,
-    show(hits, scored2, ms2) {
-      scoredEl.textContent = scored2;
+    show(hits, scored3, ms2) {
+      scoredEl.textContent = scored3;
       shown5 = hits.map((hit) => ({
         hit,
         tr: el("tr", { class: rowClass(hit) || void 0 }, el("td", { class: "rc-place" }, placeMark2(grouped(hit.place), hit.wanted)), el("td", { class: "rc-text", title: text(hit.sentence) }, el("span", { text: text(hit.sentence) })), el("td", { class: "rc-score", text: hit.score }))
       }));
       put3(shown5.map(({ hit, tr }) => ({ key: hit.sentence, tr })), ms2);
-      walk2.moved(shown5.map((r) => r.tr));
+      walk3.moved(shown5.map((r) => r.tr));
     },
     light(sentence5) {
       for (const { hit, tr } of shown5) tr.classList.toggle("lit", hit.sentence === sentence5);
@@ -35439,17 +35545,17 @@ function hitList(text, label) {
 // demo/web/src/learn/placegrid.ts
 init_dom();
 var PLACES = 100;
-var ROW3 = 10;
+var ROW4 = 10;
 var CELL2 = 14;
 var GAP4 = 2;
 var PITCH = CELL2 + GAP4;
 function placeGrid(wanted, n3) {
   const places = Math.min(PLACES, n3);
-  const rows6 = Math.ceil(places / ROW3);
-  const at7 = (place6) => ({ x: (place6 - 1) % ROW3 * PITCH, y: Math.floor((place6 - 1) / ROW3) * PITCH });
+  const rows6 = Math.ceil(places / ROW4);
+  const at7 = (place6) => ({ x: (place6 - 1) % ROW4 * PITCH, y: Math.floor((place6 - 1) / ROW4) * PITCH });
   const cells8 = Array.from({ length: places }, (_, k) => s("rect", { class: "rc-cell", ...at7(k + 1), width: CELL2, height: CELL2, rx: 2.5 }));
   const marks2 = wanted.map((_, k) => s("g", { class: "rc-chip" }, s("rect", { width: CELL2, height: CELL2, rx: 2.5 }), s("text", { x: CELL2 / 2, y: CELL2 / 2 + 3.4 }, String(k + 1))));
-  const drawing = s("svg", { class: "rc-places", viewBox: `-1 -1 ${ROW3 * PITCH - GAP4 + 2} ${rows6 * PITCH - GAP4 + 2}`, "aria-hidden": "true" }, ...cells8, ...marks2);
+  const drawing = s("svg", { class: "rc-places", viewBox: `-1 -1 ${ROW4 * PITCH - GAP4 + 2} ${rows6 * PITCH - GAP4 + 2}`, "aria-hidden": "true" }, ...cells8, ...marks2);
   const further2 = el("p", { class: "rc-further" });
   const root = el("div", { class: "rc-grid" }, el("p", { class: "rc-caption", text: `Places 1 to ${places}` }), drawing, further2);
   let tell = () => {
@@ -35464,7 +35570,7 @@ function placeGrid(wanted, n3) {
     show(now, taken, ms2) {
       cells8.forEach((cell, k) => {
         cell.classList.toggle("in", k < taken);
-        cell.style.transitionDelay = ms2 > 0 && k >= ROW3 ? `${Math.round((k - ROW3) / PLACES * ms2)}ms` : "";
+        cell.style.transitionDelay = ms2 > 0 && k >= ROW4 ? `${Math.round((k - ROW4) / PLACES * ms2)}ms` : "";
       });
       drawing.style.setProperty("--ms", `${Math.round(ms2)}ms`);
       let far = 0;
@@ -35578,10 +35684,10 @@ var recall3 = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got3.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure22(doc2, want.candidates));
   }
 });
-var figures17 = 0;
+var figures18 = 0;
 function figure22(doc2, candidates) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `rc-${++figures17}`;
+  const id = `rc-${++figures18}`;
   const n3 = doc2.sentences.length;
   const top2 = topOf(doc2);
   const squares = squaresOf(doc2);
@@ -36051,7 +36157,7 @@ function solveFigure(doc2, s2) {
       column.style.opacity = "1";
     }
   }
-  function fillCells(f, grow, walk2) {
+  function fillCells(f, grow, walk3) {
     const starts = new Set(f.kind === "walk" || f.kind === "count" ? s2.pieces.map((p) => p.start) : []);
     cells8.forEach((c, i) => {
       const filled2 = i >= f.filled;
@@ -36059,7 +36165,7 @@ function solveFigure(doc2, s2) {
       const shown5 = filled2 ? fresh2 ? grow : 1 : 0;
       c.g.classList.toggle("filled", filled2);
       c.g.classList.toggle("now", fresh2);
-      c.g.classList.toggle("walk", starts.has(i) && walk2 > 0);
+      c.g.classList.toggle("walk", starts.has(i) && walk3 > 0);
       for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown5);
       c.lift.setAttribute("transform", fresh2 ? `translate(0 ${n(-(1 - settle4(grow)) * 8)})` : "");
     });
@@ -36644,10 +36750,10 @@ var stems = recipe({
     box6.replaceChildren(figure24(doc2));
   }
 });
-var figures18 = 0;
+var figures19 = 0;
 function figure24(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `st-${++figures18}`;
+  const id = `st-${++figures19}`;
   const frames = story3(doc2);
   const groups4 = groupsOf(doc2.words);
   const view = stemCards(doc2, "The text and the cards of its index. The left and right arrow keys walk the words of the text.");
@@ -36805,7 +36911,7 @@ function timeline3(run6, reduced) {
   const caption = el("p", { class: "turbo-note tl-caption" });
   const table3 = el("table", { class: "turbo-matrix tl-table" });
   const scroll2 = el("div", { class: "turbo-scroll tl-scroll", tabindex: "0", role: "group", "aria-label": "Every event of the call" }, table3);
-  const walk2 = rowWalk(scroll2, [], (i, by) => {
+  const walk3 = rowWalk(scroll2, [], (i, by) => {
     const key4 = i === null ? void 0 : table3.querySelectorAll("tr[data-key]")[i]?.dataset.key;
     const at7 = key4 === void 0 ? -1 : rows6.findIndex((x) => x.key === key4);
     (by === "tap" ? choose : point2)(at7 >= 0 ? at7 : null);
@@ -37077,7 +37183,7 @@ function timeline3(run6, reduced) {
       );
     });
     table3.replaceChildren(el("thead", {}, head3), el("tbody", {}, body2));
-    walk2.rows(body2);
+    walk3.rows(body2);
   };
   let frames = [];
   const show4 = (f) => {
@@ -37296,7 +37402,7 @@ init_open_inference_grpc_pb();
 
 // demo/web/src/viz/watch.ts
 var SECONDS_PER_DEGREE = 10;
-function apart2(a2, b) {
+function apart3(a2, b) {
   if (a2.length !== b.length) throw new Error(`one vector has ${a2.length} numbers and the other ${b.length}, so there is no angle between them`);
   let [aa, bb, ab] = [0, 0, 0];
   for (let i = 0; i < a2.length; i++) {
@@ -37347,8 +37453,8 @@ function onTheWay(seconds, share5) {
 function linesOf2(doc2) {
   const [first3] = doc2.copies;
   return [
-    ...doc2.copies.map((c, copy2) => ({ copy: copy2, second: false, apart: apart2(first3.vectors[0], c.vectors[0]) })),
-    ...doc2.copies.map((c, copy2) => ({ copy: copy2, second: true, apart: apart2(c.vectors[0], c.vectors[1]) }))
+    ...doc2.copies.map((c, copy2) => ({ copy: copy2, second: false, apart: apart3(first3.vectors[0], c.vectors[0]) })),
+    ...doc2.copies.map((c, copy2) => ({ copy: copy2, second: true, apart: apart3(c.vectors[0], c.vectors[1]) }))
   ];
 }
 var watchesOf = (doc2) => linesOf2(doc2).slice(0, doc2.copies.length + 1);
@@ -37720,10 +37826,10 @@ var tiers = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure25(doc2));
   }
 });
-var figures19 = 0;
+var figures20 = 0;
 function figure25(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tw-${++figures19}`;
+  const id = `tw-${++figures20}`;
   const frames = story16(doc2);
   const lines2 = linesOf2(doc2);
   const view = watchRow(doc2);
@@ -38789,10 +38895,10 @@ var tripsRun = recipe({
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where" }, worded(devicesOf(ctx.served, want.names))), figure27(doc2));
   }
 });
-var figures20 = 0;
+var figures21 = 0;
 function figure27(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `tr-${++figures20}`;
+  const id = `tr-${++figures21}`;
   const { copies } = doc2;
   const frames = story17(doc2);
   const view = trainLanes(doc2);
@@ -39019,10 +39125,10 @@ var triples = recipe({
     box6.replaceChildren(found3.length ? figure28(parses, found3) : el("p", { class: "turbo-note", text: NONE6 }));
   }
 });
-var figures21 = 0;
+var figures22 = 0;
 function figure28(parses, found3) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const id = `svo-${++figures21}`;
+  const id = `svo-${++figures22}`;
   const frames = story18(parses, found3);
   const view = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
   const rowEls = found3.map((t) => el("tr", {}, cells7(parses, t).map((text, k) => k === 0 ? el("td", { class: "num", text }) : k === 1 ? el("th", { scope: "row", text }) : el("td", { text }))));
@@ -39106,9 +39212,9 @@ function stamp(iso, id) {
     s("text", { class: "vl-stamp-star", x: 50, y: 80, "text-anchor": "middle" }, "\u2605")
   );
 }
-var figures22 = 0;
+var figures23 = 0;
 function ledger(doc2, mentions) {
-  const id = `vl-${++figures22}`;
+  const id = `vl-${++figures23}`;
   const bytes4 = enc7.encode(doc2.text);
   const cut5 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
@@ -39388,7 +39494,7 @@ function valuesRequest(settings) {
     typedResult: { view: 0, offsets: 0 /* UTF8 */ }
   });
 }
-var figures23 = 0;
+var figures24 = 0;
 var values = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // The value steps need no model.
@@ -39414,7 +39520,7 @@ function figure29(doc2, mentions) {
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
   const kinds3 = KINDS6.filter((k) => kindsOf(mentions).includes(k) || k === "number" && doc2.annotations.some((r) => r.value.case === "number"));
   const legend2 = kinds3.length ? el("p", { class: "turbo-legend vl-legend" }, kinds3.map((k) => el("span", { class: "vl-key" }, sample(k), KIND_NAMES[k]))) : null;
-  const id = `vl-t-${++figures23}`;
+  const id = `vl-t-${++figures24}`;
   const mentionRows = [];
   const mentionTable = el(
     "table",
@@ -39634,7 +39740,7 @@ function faceOf(side, kind, frame2) {
   if (side === "upper") return frame2.labels ? "shown" : "plain";
   return frame2.turned.includes(kind) ? "view" : "shown";
 }
-function walk(doc2) {
+function walk2(doc2) {
   const out = [];
   let last4 = null;
   for (const p of pieces3(doc2.marks, doc2.words.map((w) => w.lower))) {
@@ -39753,7 +39859,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper3 = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures25 = ++count7;
+  const figures26 = ++count7;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper3, lower);
   root.append(ribbon);
@@ -39793,7 +39899,7 @@ function viewText(doc2, changes) {
     const rects = e.getClientRects();
     return rects.length ? rects[0] : e.getBoundingClientRect();
   };
-  const gradId = `vt-grad-${figures25}`;
+  const gradId = `vt-grad-${figures26}`;
   const stops3 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
   const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops3);
   const band = s("path", { class: "band", fill: `url(#${gradId})` });
@@ -39895,7 +40001,7 @@ function viewText(doc2, changes) {
     if (m) return { mark: Number(m.dataset.mark) };
     return null;
   };
-  const steps3 = walk(doc2);
+  const steps3 = walk2(doc2);
   const same8 = (a2, b) => a2 === null || b === null ? a2 === b : "word" in a2 ? "word" in b && a2.word === b.word : "mark" in b && a2.mark === b.mark;
   for (const [side, body2] of [
     ["upper", upperText],
@@ -40187,7 +40293,7 @@ function sameFocus2(a2, b) {
 }
 
 // demo/web/src/learn/runs/views.ts
-var figures24 = 0;
+var figures25 = 0;
 var FRAME_MS31 = 3400;
 var MOVE_MS30 = 1100;
 var IDLE21 = "Point at a word in either text to see where it is in the other.";
@@ -40272,7 +40378,7 @@ function figure30(doc2, changes) {
   const line2 = el("p", { class: "turbo-pointed vt-reads", "aria-live": "off" });
   const longest = [IDLE21, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a2, b) => b.length > a2.length ? b : a2);
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
-  const id = `vt-${++figures24}`;
+  const id = `vt-${++figures25}`;
   const changeRows = /* @__PURE__ */ new Map();
   const wordRows = /* @__PURE__ */ new Map();
   const changeTable = el(

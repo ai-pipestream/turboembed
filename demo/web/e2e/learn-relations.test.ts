@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { boxes, calls, firstScreen, lineBoxes, open, openLesson, press, run, shownCommand, status, typedCommand, widths } from "./lesson-page.js";
+import { boxes, calls, firstScreen, htmlTable, lineBoxes, open, openLesson, press, run, seek, shownCommand, status, typedCommand } from "./lesson-page.js";
+import { fits, heldBack, still, told, walked, WINDOWS } from "./story-page.js";
 
 const path = "/learn/entities/relations";
 const local = process.env.TURBO_E2E_RELATIONS_URL;
 
-test("without the two packages the lesson shows the graph and sends no document", async () => {
+test("without the two packages the lesson shows its picture and sends no document", async () => {
   const browser = await chromium.launch();
   try {
     const errors: string[] = [];
@@ -15,9 +16,7 @@ test("without the two packages the lesson shows the graph and sends no document"
     const sent = calls(page, "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
     const find = await openLesson(page, process.env.TURBO_E2E_URL!, path, 1);
     const block = find("relations");
-    assert.equal(await block.getAttribute("data-turbo-live"), "off");
-    assert.ok(await block.locator("img").evaluate((e) => (e as HTMLImageElement).naturalWidth > 0));
-    assert.match(await block.innerText(), /No loaded model supports the open-span task/);
+    await heldBack(block, "No loaded model supports the open-span task");
     assert.match(await page.locator(".lesson-server").innerText(), /No loaded model supports the relation task/);
     assert.equal(sent.count(), 0);
     assert.deepEqual(errors, []);
@@ -29,30 +28,34 @@ test("without the two packages the lesson shows the graph and sends no document"
 test("GLiNER and GLiNER2 on the same graph, two arrows, one arrow and a missed negation", { skip: !local }, async () => {
   const browser = await chromium.launch();
   try {
-    for (const [width, height] of [[1280, 800], [390, 844]]) {
+    for (const size of WINDOWS) {
       const errors: string[] = [];
-      const touch = width === 390;
-      const page = await open(browser, { width, height, touch, colorScheme: touch ? "dark" : "light" }, errors);
+      const page = await open(browser, size, errors);
       const find = await openLesson(page, local!, path, 1);
       const block = find("relations");
       const at = await firstScreen(page, block);
       assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, String(at.bottom));
       const analyze = calls(page, "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
       const inspect = calls(page, "turbo.result.v1.AnalysisService/InspectDocumentGraph");
-      const draw = ".relations-result";
-      await run(block, draw);
+      await run(block);
       assert.deepEqual([analyze.count(), inspect.count()], [1, 1]);
-      assert.equal(await block.locator(".node").count(), 4);
-      assert.equal(await block.locator(".edge path").count(), 2);
-      const list = block.locator(".relation-list li");
-      assert.deepEqual(await list.allInnerTexts(), [
-        "[0] Maya Chen → founded → [1] Birch Labs (score 1.000)",
-        "[3] Birch Labs → based in → [4] Paris (score 1.000)",
+      const says = await told(block, 5);
+      const heads = block.locator("path.al-head");
+      const drawn: number[] = [];
+      for (let n = 0; n < 5; n++) {
+        await seek(block, n);
+        drawn.push(await heads.count());
+      }
+      assert.deepEqual(drawn, [0, 1, 2, 2, 2], "one arrow at a time");
+      assert.ok(says[3].includes("Nobody checked"), says[3]);
+      assert.ok(says[4].includes("Maya Chen, founded, Birch Labs, based in, Paris") && says[4].includes("“London” has no arrow"), says[4]);
+      const table = block.locator(".rk-table");
+      assert.deepEqual(await htmlTable(table), [
+        ["[0] Maya Chen", "founded", "[1] Birch Labs", "1.000"],
+        ["[3] Birch Labs", "based in", "[4] Paris", "1.000"],
       ]);
-      const birch = block.locator(".node").filter({ hasText: "Birch Labs" });
-      if (touch) await birch.tap();
-      else await birch.focus();
-      assert.match(await block.locator(".info").innerText(), /2 mentions.*founded.*based in/);
+      const read = await walked(block, block.getByRole("group", { name: "Every arrow with its score" }));
+      assert.ok(read.includes("Maya Chen") && read.includes("founded"), read);
       const command = await shownCommand(block);
       assert.match(command, /--model 'gliner-small'/);
       assert.match(command, /--relation-model 'relations'/);
@@ -62,30 +65,31 @@ test("GLiNER and GLiNER2 on the same graph, two arrows, one arrow and a missed n
         assert.match(out, /\[3\] Birch Labs -> based in -> \[4\] Paris/);
       }
       await block.locator("details.turbo-call summary").click();
-      const [wide, inner] = await widths(page);
-      assert.ok(wide <= inner, `${wide} > ${inner}`);
+      await fits(page);
+
+      const original = await boxes(block).inputValue();
+      const rows = (): Promise<string[][]> => htmlTable(table);
       await lineBoxes(block).fill("founded");
-      await run(block, draw);
-      assert.equal(await list.count(), 1);
-      assert.match(await list.first().innerText(), /founded/);
+      await run(block);
+      assert.deepEqual((await rows()).map((r) => r[1]), ["founded"]);
       await lineBoxes(block).fill("founded, based in");
+      // The lesson's exercise: the opposite, with the number that the lesson quotes.
+      await boxes(block).fill(original.replace("founded", "did not found"));
+      await run(block);
+      assert.deepEqual((await rows())[0].slice(1), ["founded", "[1] Birch Labs", "0.968"]);
       await boxes(block).fill("Maya Chen founded Birch Labs in London.");
-      await run(block, draw);
-      assert.match(await list.nth(1).innerText(), /based in → \[2\] London \(score 1.000\)/);
-      await boxes(block).fill("Maya Chen did not found Birch Labs in London.");
-      await run(block, draw);
-      assert.match(await list.first().innerText(), /founded.*score 0.935/);
+      await run(block);
+      assert.deepEqual((await rows())[1].slice(1), ["based in", "[2] London", "1.000"]);
       await boxes(block).fill("It was sunny.");
-      await run(block, draw);
-      assert.match(await block.innerText(), /No mentions found/);
-      assert.equal(await list.count(), 0);
+      await press(block);
+      assert.match(await block.innerText(), /finds no names here/);
+      assert.equal(await heads.count(), 0);
       await boxes(block).fill("Maya Chen married John Brown. John Brown married Maya Chen.");
       await lineBoxes(block).fill("married, spouse, husband, wife");
-      await run(block, draw);
-      assert.match(await block.innerText(), /Several arrows/);
-      assert.equal(await list.count(), 7);
-      assert.equal(await block.locator(".edge path").count(), 4);
-      assert.equal(await block.locator(".edge-name").count(), 0);
+      await run(block);
+      assert.equal((await rows()).length, 7);
+      assert.equal(await heads.count(), 0, "a new answer starts with the names alone");
+      await fits(page);
       await lineBoxes(block).fill("empty,");
       await press(block);
       assert.match(await status(block).innerText(), /one to four/);
@@ -93,6 +97,7 @@ test("GLiNER and GLiNER2 on the same graph, two arrows, one arrow and a missed n
       assert.deepEqual(errors, []);
       await page.close();
     }
+    await still(browser, local!, path, 1, { name: "relations", frames: 5 });
   } finally {
     await browser.close();
   }
