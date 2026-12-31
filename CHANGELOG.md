@@ -1454,6 +1454,10 @@ In what a release holds:
 
 ### Changed
 
+- GLiNER's span heads on the CPU take the labels through `out_project`'s
+  last layer once a window, not every span: the spans of a full window
+  are scored about 2.5 times as fast on four threads, on every backend
+  whose heads run on the host (#2922).
 - `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
   `/readyz` now also tell when a loaded model cannot run. After a call
   whose forward pass failed or never started, the server makes a short pass
