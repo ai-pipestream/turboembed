@@ -725,7 +725,9 @@ class WiringTests(unittest.TestCase):
                     self.assertTrue(any(f.startswith(prefix) for f in files), f"{prefix} matches no tracked file")
 
     def test_ci_runs_these_tests(self):
-        self.assertIn("-s scripts -p test_auto_queue.py", (ROOT / ".github/workflows/ci.yml").read_text())
+        # ci.yml's lint job runs them through its lane script (docs/ci-shortcuts.md).
+        self.assertIn("run: scripts/lane-lint.sh", (ROOT / ".github/workflows/ci.yml").read_text())
+        self.assertIn("-s scripts -p test_auto_queue.py", (ROOT / "scripts/lane-lint.sh").read_text())
 
 
 if __name__ == "__main__":

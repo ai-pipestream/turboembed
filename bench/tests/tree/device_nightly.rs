@@ -200,10 +200,11 @@ fn only_a_run_on_main_files_issues() {
 
 #[test]
 fn the_scripts_are_tested_and_the_runners_are_documented() {
-    let ci = read(".github/workflows/ci.yml");
+    // The lint job runs them through its lane script (docs/ci-shortcuts.md).
+    let lint = read("scripts/lane-lint.sh");
     for test in ["scripts/device-idle-test.sh", "scripts/device-suite-test.sh", "scripts/report-device-nightly-test.sh"]
     {
-        assert!(ci.contains(test), "ci.yml does not run {test}");
+        assert!(lint.contains(&format!("\n{test}\n")), "the lint lane does not run {test}");
         assert!(workspace().join(test).is_file(), "{test} is missing");
     }
     let readme = read(".github/runner/README.md");

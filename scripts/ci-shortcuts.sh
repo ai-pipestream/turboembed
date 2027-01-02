@@ -16,10 +16,14 @@
 # group's base (and so every earlier main), and the pull request has been
 # on this base branch since before the run started.
 #
+# A signed record of a run on one of the project's machines counts the
+# same way for the newest head (scripts/machine-records.sh).
+#
 #   scripts/ci-shortcuts.sh <event>
 #
 # Environment: GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT, GH_TOKEN;
-# GROUP_BASE, GROUP_HEAD and BASE_REF on a merge group. Whatever the API
+# GROUP_BASE, GROUP_HEAD and BASE_REF on a merge group; MACHINE_SIGNERS
+# for machine records. Whatever the API
 # cannot answer gives no shortcut: every lookup fails closed, and the
 # lanes run.
 set -euo pipefail
@@ -109,6 +113,15 @@ if [[ $event == merge_group ]] && read_group; then
       reused_from="${reused_from:+$reused_from }$run"
     fi
   done <<< "$runs"
+  if [[ $(tree_of "${group_heads[0]}" 2> /dev/null) == "$tree" ]] &&
+    machine=$("$(dirname "$0")/machine-records.sh" "${group_heads[0]}" "$tree"); then
+    lanes=$(sed -n 's/^lanes=//p' <<< "$machine")
+    from=$(sed -n 's/^from=//p' <<< "$machine")
+    if [[ -n $lanes && $lanes != '[]' ]] && jq -e 'type == "array" and all(.[]; type == "string")' <<< "$lanes" > /dev/null; then
+      reused=$(jq -c --argjson more "$lanes" '. + $more | unique' <<< "$reused")
+      reused_from="${reused_from:+$reused_from }$(sed -E 's/([0-9]+)/machine-record-\1/g' <<< "$from")"
+    fi
+  fi
 fi
 
 {

@@ -1,3 +1,12 @@
 {
-  "reusable": ["lint", "gate-tests", "backends-linux"]
+  "reusable": ["lint", "gate-tests", "backends-linux"],
+  "machine": ["lint", "gate-tests"],
+  "machine_platform": "Linux x86_64",
+  "devices": {
+    "cuda": ["^core/cuda/", "^core/build_cuda\\.rs$", "^core/src/cuda(/|\\.rs$)"],
+    "levelzero": ["^core/levelzero/", "^core/src/levelzero(/|\\.rs$)"],
+    "metal": ["^core/metal/", "^core/src/metal\\.rs$"],
+    "hailo": ["^core/hailo/", "^core/src/hailo\\.rs$", "^bundle/hailo/"],
+    "npu": ["^core/src/npu(/|\\.rs$)"]
+  }
 }
