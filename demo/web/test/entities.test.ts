@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, layout, link, sentenceAt, together, type Mention } from "../src/viz/entities.js";
+import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, layout, link, loops, sentenceAt, together, within, type Mention } from "../src/viz/entities.js";
 
 const m = (text: string, kind: string, start: number, canonical = ""): Mention => ({ start, end: start + text.length, kind, canonical, text });
 
@@ -19,8 +19,53 @@ test("a canonical name gathers different spellings and names the entity", () => 
 
 test("relations between mentions become edges between entities, counted once per pair and kind", () => {
   const of = [0, 1, 0, 2];
-  const edges = link([{ subject: 0, object: 1, kind: "works for", score: 0.6 }, { subject: 2, object: 1, kind: "works for", score: 0.9 }, { subject: 0, object: 2, kind: "is" }, { subject: 3, object: 9, kind: "lost" }], of);
-  assert.deepEqual(edges, [{ from: 0, to: 1, kind: "works for", support: 2, score: 0.9 }]);
+  const edges = link([{ subject: 0, object: 1, kind: "works for", score: 0.6 }, { subject: 2, object: 1, kind: "works for", score: 0.9 }, { subject: 0, object: 2, kind: "is", score: 0.6 }, { subject: 2, object: 0, kind: "is", score: 0.8 }, { subject: 2, object: 2, kind: "invalid" }, { subject: 3, object: 9, kind: "lost" }], of);
+  assert.deepEqual(edges, [{ from: 0, to: 1, kind: "works for", support: 2, score: 0.9 }, { from: 0, to: 0, kind: "is", support: 2, score: 0.8 }]);
+});
+
+test("relations between two mentions of one entity are listed one by one, in their own direction", () => {
+  const of = [0, 1, 0, -1, -1];
+  const there = { subject: 0, object: 2, kind: "knows", score: 0.6 };
+  const back = { subject: 2, object: 0, kind: "knows" };
+  const other = { subject: 0, object: 1, kind: "works for" };
+  const all = [there, other, back, { subject: 2, object: 2, kind: "invalid" }, { subject: 3, object: 4, kind: "doubted" }, { subject: 7, object: 9, kind: "lost" }, { subject: 0, object: 9, kind: "lost" }];
+  assert.deepEqual(within(all, of), [there, back]);
+  assert.deepEqual(link(all, of).map((e) => [e.from, e.to, e.support]), [[0, 0, 2], [0, 1, 1]]);
+  assert.deepEqual(link(all, of, false).map((e) => [e.from, e.to, e.support]), [[0, 1, 1]]);
+});
+
+test("loops leave a node's rim, come back to it and stay inside the box, clear of the node's name", () => {
+  const [w, h, r] = [640, 320, 20];
+  const middle = (c: [number, number][], i: 0 | 1): number => (c[0][i] + 3 * c[1][i] + 3 * c[2][i] + c[3][i]) / 8;
+  for (const x of [46, 200, 320, 594]) {
+    for (const y of [46, 160, 274]) {
+      for (const below of [true, false]) {
+        const all = loops([x, y], r, ["knows", "teaches"], [], w, h, below);
+        const far = all.map(({ curve, label }) => {
+          assert.ok(Math.abs(Math.hypot(curve[0][0] - x, curve[0][1] - y) - (r + 2)) < 1e-6);
+          assert.ok(Math.abs(Math.hypot(curve[3][0] - x, curve[3][1] - y) - (r + 4)) < 1e-6);
+          const [mx, my] = [middle(curve, 0), middle(curve, 1)];
+          for (const [px, py] of [[mx, my], label]) assert.ok(px >= 0 && px <= w && py >= 0 && py <= h, `${px}, ${py}`);
+          // The node's name is on the other side.
+          assert.ok(below ? my <= y + 1 : my >= y - 1);
+          return Math.hypot(mx - x, my - y);
+        });
+        assert.ok(far[1] > far[0]);
+        assert.ok(all[1].label[1] - all[0].label[1] >= 12);
+      }
+    }
+  }
+  assert.deepEqual(loops([100, 100], r, [], [], w, h), []);
+});
+
+test("a loop turns away from the arrows that leave its node", () => {
+  const [free] = loops([200, 160], 10, ["knows"], [], 640, 320);
+  assert.equal(free.anchor, "start");
+  const [turned] = loops([200, 160], 10, ["knows"], [[400, 160]], 640, 320);
+  assert.ok(turned.label[0] < free.label[0]);
+  assert.ok(turned.label[1] < free.label[1] || turned.anchor === "end");
+  const [beside] = loops([200, 160], 10, ["knows"], [], 640, 320, true, [[260, 160]]);
+  assert.ok(beside.label[1] < free.label[1]);
 });
 
 test("the layout is the same each time, inside its box, with linked nodes nearer than unlinked ones", () => {

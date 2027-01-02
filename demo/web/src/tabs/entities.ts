@@ -11,7 +11,7 @@ import { doc, onDoc } from "../doc.js";
 import { latest } from "../latest.js";
 import { KINDS, constellation, strips, type Seen } from "../learn/figures/constellation.js";
 import { analysis, explain } from "../rpc.js";
-import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
+import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, link, together, within, type Mention, type Relation } from "../viz/entities.js";
 import { take } from "./take.js";
 
 const MOST = 30;
@@ -39,17 +39,20 @@ function drawn(r: TypedDocumentResult, l: TypedLayer): number {
   return l.annotations.filter((a) => !isDoubtful(annotator, a.probability)).length;
 }
 
-/** The relations that index into `entities`: its relation layers, else its edge layers. */
-function relationsOf(r: TypedDocumentResult, entities: TypedLayer): Relation[] {
+/**
+ * The relations that index into `entities`: its relation layers, else
+ * its edge layers. `named` is whether they come from relation layers.
+ */
+function relationsOf(r: TypedDocumentResult, entities: TypedLayer): { relations: Relation[]; named: boolean } {
   const out: Relation[] = [];
   for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
     for (const a of l.annotations) if (a.value.case === "relation") out.push({ subject: a.value.value.subjectEntity, object: a.value.value.objectEntity, kind: a.value.value.kind, score: a.probability });
   }
-  if (out.length) return out;
+  if (out.length) return { relations: out, named: true };
   for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities))) {
     for (const a of l.annotations) if (a.value.case === "edge") out.push({ subject: a.value.value.fromIndex, object: a.value.value.toIndex, kind: a.value.value.kind, score: a.value.value.score });
   }
-  return out;
+  return { relations: out, named: false };
 }
 
 function show(r: TypedDocumentResult): void {
@@ -75,7 +78,11 @@ function show(r: TypedDocumentResult): void {
   const sure = drawn(r, layer);
   const left = mentions.length - sure;
   const all = gather(mentions);
-  const edgesAll = link(relationsOf(r, layer), all.of);
+  const { relations, named } = relationsOf(r, layer);
+  // Edge layers carry coreference links too, which mostly join mentions of one name.
+  const edgesAll = link(relations, all.of, named);
+  const sameName = named ? within(relations, all.of) : [];
+  const span = (m: Mention): string => `${m.text} [${m.start}, ${m.end})`;
   // The most mentioned entities are drawn; the rest stay in the table.
   const entities = all.entities.slice(0, MOST);
   const edges = edgesAll.filter((e) => e.from < MOST && e.to < MOST);
@@ -117,6 +124,8 @@ function show(r: TypedDocumentResult): void {
       table(["entity", "kind", "mentions", "at"], all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(", ")])),
       take("Entities", () => [["entity", "kind", "mentions", "starts"], ...all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(" ")])]),
       edgesAll.length ? table(["subject", "relation", "object", "score", "found"], edgesAll.map((e) => [all.entities[e.from].name, e.kind, all.entities[e.to].name, e.score === undefined ? "" : e.score.toFixed(3), String(e.support)])) : "",
+      sameName.length ? el("h4", { text: "Relations between mentions grouped under one name" }) : "",
+      sameName.length ? table(["subject (UTF-16 span)", "relation", "object (UTF-16 span)", "score"], sameName.map((e) => [span(mentions[e.subject]), e.kind, span(mentions[e.object]), e.score === undefined ? "" : e.score.toFixed(3)])) : "",
     ),
   );
 }

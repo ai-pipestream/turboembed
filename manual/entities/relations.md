@@ -41,8 +41,9 @@ you can scroll the drawing sideways.
 
 The list keeps every prediction. The drawing groups names and
 combines repeated arrows with the same label and endpoints.
-It omits arrows from a dot to itself. Two companies might
-share a name, so check the mentions before you follow a chain.
+An arrow between two mentions at one dot is a loop. Two
+companies might share a name, so check the mentions before
+you follow a chain.
 
 ## Take a sentence away
 

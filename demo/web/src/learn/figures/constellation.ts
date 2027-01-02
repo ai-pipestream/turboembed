@@ -5,7 +5,7 @@
 
 import { count, el } from "../../dom.js";
 import { short } from "../../short.js";
-import { layout, sentenceAt, type Edge, type Entity, type Mention } from "../../viz/entities.js";
+import { layout, loops, sentenceAt, type Edge, type Entity, type Mention } from "../../viz/entities.js";
 import { scale } from "../../viz/model.js";
 import { figure, n, s } from "../../viz/svg.js";
 
@@ -18,14 +18,15 @@ export type Seen = { listParallel?: boolean; entities: Entity[]; mentions: Menti
 
 /**
  * The entities as a graph: a node per entity, sized by its mentions and
- * coloured by its kind, the relations between them as labelled arrows,
- * and a dotted line between two mentioned in one sentence. `light`
+ * coloured by its kind, the relations between them as labelled arrows
+ * (a loop for one between two mentions of one entity), and a dotted line between two mentioned in one sentence. `light`
  * tells every view which entity is pointed at, and `info` says it.
  */
 export function constellation(v: Seen, info: HTMLElement, light: (e: number | null) => void, onLight: (l: (e: number | null) => void) => void): HTMLElement {
   const H = v.entities.length > 12 ? 420 : 320;
-  // Relations place the nodes when there are any; otherwise what is mentioned together does.
-  const at = layout(v.entities.length, v.edges.length ? v.edges : v.pairs, W, H, 46);
+  // Relations between two nodes place them when there are any; otherwise what is mentioned together does.
+  const joins = v.edges.filter((e) => e.from !== e.to);
+  const at = layout(v.entities.length, joins.length ? joins : v.pairs, W, H, 46);
   const most = Math.max(...v.entities.map((e) => e.mentions.length));
   const size = (e: Entity): number => 7 + 13 * Math.sqrt(e.mentions.length / most);
   const svg = figure(W, H, `Entity graph: ${count(v.entities.length, "entity", "entities")}, ${count(v.edges.length, "relation")}`);
@@ -41,6 +42,14 @@ export function constellation(v: Seen, info: HTMLElement, light: (e: number | nu
   const pairKey = (e: Edge) => `${Math.min(e.from, e.to)}/${Math.max(e.from, e.to)}`;
   const totals = new Map<string, number>(), used = new Map<string, number>();
   for (const edge of v.edges) totals.set(pairKey(edge), (totals.get(pairKey(edge)) ?? 0) + 1);
+  // With parallel edges the arrowheads fan out. Put the upper name
+  // above its node to keep the incoming arrows visible.
+  const above = (i: number): boolean => Boolean(v.listParallel) && at[i][1] < H / 2;
+  const looped = v.entities.map((e, i) => {
+    const names = v.edges.filter((x) => x.from === i && x.to === i).map((x) => x.kind);
+    const others = [...joins, ...v.pairs].filter((x) => x.from === i || x.to === i).map((x) => at[x.from === i ? x.to : x.from]);
+    return loops(at[i], size(e), names, others, W, H, !above(i), at.filter((_, j) => j !== i));
+  });
   const lines = v.edges.map((e) => {
     const [ax, ay] = at[e.from];
     const [bx, by] = at[e.to];
@@ -54,11 +63,13 @@ export function constellation(v: Seen, info: HTMLElement, light: (e: number | nu
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
     const x2 = bx + (cx - bx) * rb / db, y2 = by + (cy - by) * rb / db;
+    const loop = e.from === e.to ? looped[e.from][lane] : undefined;
+    const p = loop?.curve.map(([x, y]) => `${n(x)},${n(y)}`);
     const g = s(
       "g",
       { class: "edge" },
-      s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
-      v.listParallel && totals.get(key)! > 1 ? null : s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      s("path", { d: p ? `M${p[0]} C${p[1]} ${p[2]} ${p[3]}` : `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
+      v.listParallel && totals.get(key)! > 1 ? null : s("text", { x: n(loop ? loop.label[0] : (x1 + 2 * cx + x2) / 4), y: n(loop ? loop.label[1] : (y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": loop?.anchor ?? "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === undefined ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`),
     );
     svg.append(g);
@@ -67,9 +78,7 @@ export function constellation(v: Seen, info: HTMLElement, light: (e: number | nu
   const nodes = v.entities.map((e, i) => {
     const [x, y] = at[i];
     const r = size(e);
-    // With parallel edges the arrowheads fan out. Put the upper name
-    // above its node to keep the incoming arrows visible.
-    const labelY = v.listParallel && y < H / 2 ? y - r - 6 : y + r + 13;
+    const labelY = above(i) ? y - r - 6 : y + r + 13;
     const g = s(
       "g",
       { class: "node", tabindex: 0, role: "button", "aria-label": `${e.name}, ${e.kind}, ${count(e.mentions.length, "mention")}` },
