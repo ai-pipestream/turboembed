@@ -552,19 +552,33 @@ coreference steps after the entities.
 the chosen bundle provides, and is refused when the bundle carries no
 head. A head step over a bundle lacking the head, or `req.model` naming
 such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
-`head.*` requirement; with no `req.model`, the pipeline runs on the
-first loaded embed bundle providing every head it needs.
+`head.*` requirement; with no `req.model`, the head steps run on the
+first loaded embed bundle providing every head the call needs.
 
 #### The default embedding model
 
-A call with no `req.model` whose steps need only vectors or subwords
-runs on the first loaded `TASK_EMBED` bundle without task heads, a
-classifier, learned sparse terms or a token projection, else on the first
-loaded `TASK_EMBED` bundle. `CapabilitiesResponse.default_embed_model` is
-the served name of that model, empty when no `TASK_EMBED` bundle is
-loaded. One call runs on one embedding bundle: with a step that needs a
-head or learned sparse terms, its vectors come from the first loaded
-bundle that has them.
+A call that names a `req.model` runs every model step on that bundle. A
+call that names none runs each kind of step on a bundle of its own:
+
+| Steps | Bundle |
+|---|---|
+| Vectors, and the subwords and chunks beside them | The default embedding model: the first loaded `TASK_EMBED` bundle without task heads, a classifier, learned sparse terms or a token projection |
+| `turbo-tagger:` steps | The first loaded bundle with every head the call needs |
+| `turbo:sparse` | The first loaded bundle with `embed.sparse` |
+| `turbo:sat` | The first loaded bundle with a token classifier |
+
+A call with no vector step takes its subwords and its chunk budget from
+the bundle of its heads, its sparse terms or `turbo:sat`, in that order,
+else from the default embedding model.
+
+`CapabilitiesResponse.default_embed_model` is the served name of the
+default embedding model. Where no loaded bundle is one, it is empty, and a
+call that needs it is refused with `TURBO_E_BUNDLE_NOT_FOUND` on `model`,
+naming the `TASK_EMBED` bundles it could name instead.
+
+Where the sparse terms and the vectors come from two bundles, the graph
+has both bundles' subwords: the vectors' as `turbo:subwords`, the sparse
+terms' as its `sparse` instance.
 
 Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
@@ -678,8 +692,8 @@ When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or the
 omitted), `turbo:concepts` embeds each scheme's concepts once per bundle on
 the bundle's CPU or GPU session pool, caches the resulting vector index on the scheme registration, and runs hybrid
 lexical-alias plus dense vector retrieval and document-coherence scoring. When
-no `TASK_EMBED` bundle is loaded and `model` is empty, `turbo:concepts` runs in
-alias-only mode.
+there is no default embedding model and `model` is empty, `turbo:concepts`
+runs in alias-only mode.
 
 Each linked occurrence is written to `turbo:concepts` and projected in
 `TypedDocumentResult` (`InspectDocumentGraph`, `RoundTripTypedDocument`, and

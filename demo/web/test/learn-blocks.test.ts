@@ -26,6 +26,7 @@ const attributes = [
 ];
 
 const served = create(CapabilitiesResponseSchema, {
+  defaultEmbedModel: "potion-base-8M",
   bundles: [
     { name: "potion-base-8M", task: "TASK_EMBED", execution: { backend: DeviceBackend.CPU, deviceName: "Xeon" } },
     { name: "bge-reranker", task: "TASK_RERANK" },

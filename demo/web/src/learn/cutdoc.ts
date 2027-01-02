@@ -3,7 +3,7 @@
 // after each sentence), and the chunks the server made.
 
 import { create } from "@bufbuild/protobuf";
-import { embedModels } from "../embedmodels.js";
+import { embedModels, embedOff } from "../embedmodels.js";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import type { TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { run, type Units } from "../viz/cuts.js";
@@ -19,10 +19,7 @@ export const MAX_TOKENS = 64;
 
 /** Why a chunking block cannot run against this server, or "" when it can. */
 export function cutOff(settings: Settings, ctx: Context): string {
-  const [want, served] = [settings.one("model"), embedModels(ctx.served)];
-  if (!ctx.served) return "";
-  if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return embedOff(settings.one("model"), ctx.served);
 }
 
 /** What the reader may change: the paragraphs, and the model when the lesson names none. */

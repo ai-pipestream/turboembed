@@ -148,6 +148,8 @@ impl State {
             truncate_limit: rows.truncate_limit,
             text_embedder: rows.text_embedder,
             #[cfg(feature = "full")]
+            token_classifier: rows.token_classifier,
+            #[cfg(feature = "full")]
             head_steps,
             vocabulary: m.vocabulary.clone(),
             pool,

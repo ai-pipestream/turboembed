@@ -4,7 +4,7 @@
 // a close-up of one word and two tables of every number.
 
 import { create } from "@bufbuild/protobuf";
-import { embedModels } from "../../embedmodels.js";
+import { embedBundles, embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { OffsetMode, type TypedAnnotation, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
@@ -29,19 +29,16 @@ export function modelOf(settings: Settings, ctx: Context): string {
 
 /** The reader's choice of model, the block's own first: the page starts a choice on its first option. */
 export function modelPick(settings: Settings, ctx: Context): Pick {
-  const served = embedModels(ctx.served);
+  const all = embedBundles(ctx.served).map((b) => b.name);
   const own = settings.one("model");
-  const order = own && served.includes(own) ? [own, ...served.filter((m) => m !== own)] : served;
+  const order = own && all.includes(own) ? [own, ...all.filter((m) => m !== own)] : embedModels(ctx.served);
   return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
 }
 
 export const tokens = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks: (settings, ctx) => [{ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true }, modelPick(settings, ctx)],
   request: (settings, ctx) =>

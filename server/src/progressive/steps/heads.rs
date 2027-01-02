@@ -301,11 +301,6 @@ pub fn available(dir: &str) -> Result<Vec<String>, crate::api::Failure> {
         .collect())
 }
 
-/// Whether `name` is a head step, so the pipeline needs an embed bundle.
-pub(super) fn is_head_step(name: &str) -> bool {
-    name == ALL_STEP || HeadStep::parse(name).is_some()
-}
-
 /// The head steps a request needs its bundle to provide: those it names
 /// and those its profile requires.
 pub(super) fn needed(step_names: &[&str], required_bundles: &[&str]) -> Vec<HeadStep> {

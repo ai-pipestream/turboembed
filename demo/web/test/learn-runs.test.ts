@@ -127,7 +127,7 @@ test("compare runs seeds 1 to restarts, and the best is the largest mean cosine,
 });
 
 /** A context for a recipe that reads only what the server serves. */
-const servedCtx = (names: string[]) => ({ served: { bundles: names.map((name) => ({ name, task: "TASK_EMBED" })) } }) as unknown as Context;
+const servedCtx = (names: string[]) => ({ served: { bundles: names.map((name) => ({ name, task: "TASK_EMBED" })), defaultEmbedModel: names[0] ?? "" } }) as unknown as Context;
 const lines = (values: Record<string, string[]>): Settings => ({ one: (key) => values[key]?.[0], all: (key) => values[key] ?? [] });
 
 test("run cosine sends its two lines to ModelInfer on the model it names, else the server's default", () => {
@@ -268,7 +268,7 @@ test("run cuts refuses an empty box and a budget that is not a whole number, bef
 });
 
 test("run cuts' budget slider stops at the model's window, and a failed ask says why in plain words", () => {
-  const served = (limit: number) => ({ bundles: [{ name: "m", task: "TASK_EMBED", contextLimit: limit }] }) as unknown as Context["served"];
+  const served = (limit: number) => ({ bundles: [{ name: "m", task: "TASK_EMBED", contextLimit: limit }], defaultEmbedModel: "m" }) as unknown as Context["served"];
   assert.equal(highest(served(0), "m"), HIGH);
   assert.equal(highest(served(128), "m"), 128);
   assert.equal(highest(served(8192), "m"), HIGH);

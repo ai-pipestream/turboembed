@@ -2,7 +2,7 @@
 // embedding model, and the cosine between every pair of vectors.
 
 import { create } from "@bufbuild/protobuf";
-import { embedModels } from "../../embedmodels.js";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import { vectorsOf } from "../../vectors.js";
@@ -28,10 +28,7 @@ export function matched(texts: string[], vectors: number[][]): void {
 const embedding: Recipe<ModelInferRequest, ModelInferResponse> = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts = { kind: "lines" as const, key: "text", label: "Texts, one per line", values: settings.all("text") };

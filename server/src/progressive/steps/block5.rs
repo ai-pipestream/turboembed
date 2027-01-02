@@ -133,14 +133,24 @@ pub(super) fn append_bound_glossary(steps: &mut Vec<&str>, vocabulary: &Resolved
     }
 }
 
+/// Gives `v` the lists of `other` that it has none of.
+fn fill(v: &mut ResolvedVocabulary, other: &ResolvedVocabulary) {
+    if v.stopwords.is_none() {
+        v.stopwords = other.stopwords.clone();
+    }
+    if v.glossary.is_none() {
+        v.glossary = other.glossary.clone();
+    }
+}
+
 /// Resolves the request's `vocabulary` binding over any vocabulary bound to the
 /// bundle(s) actually selected for this request (`model_name`, `relation_model`,
-/// or `selected`).
+/// or `selected`, where the first that has a list gives it).
 pub(super) fn resolve_vocabulary(
     state: Option<&State>,
     model_name: &str,
     relation_model: &str,
-    selected: Option<&crate::state::Loaded>,
+    selected: &[&crate::state::Loaded],
     req_vocab: Option<&VocabularyBinding>,
 ) -> Result<ResolvedVocabulary, Failure> {
     let trimmed = model_name.trim();
@@ -148,8 +158,12 @@ pub(super) fn resolve_vocabulary(
     let base = match state {
         None => ResolvedVocabulary::default(),
         Some(st) => {
-            let mut v = if let Some(l) = selected {
-                l.vocabulary.clone()
+            let mut v = if let Some((first, rest)) = selected.split_first() {
+                let mut v = first.vocabulary.clone();
+                for l in rest {
+                    fill(&mut v, &l.vocabulary);
+                }
+                v
             } else if !trimmed.is_empty() {
                 st.ready_served(trimmed).map(|s| s.vocabulary.clone()).unwrap_or_default()
             } else {
@@ -158,12 +172,7 @@ pub(super) fn resolve_vocabulary(
             if !rel_trimmed.is_empty()
                 && let Ok(rel) = st.ready_served(rel_trimmed)
             {
-                if v.stopwords.is_none() {
-                    v.stopwords = rel.vocabulary.stopwords.clone();
-                }
-                if v.glossary.is_none() {
-                    v.glossary = rel.vocabulary.glossary.clone();
-                }
+                fill(&mut v, &rel.vocabulary);
             }
             v
         }

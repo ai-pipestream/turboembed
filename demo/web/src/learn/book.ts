@@ -5,7 +5,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { embedModels } from "../embedmodels.js";
+import { embedModels, embedOff } from "../embedmodels.js";
 import { AnalyzePipelineRequestSchema } from "../gen/turbo_analysis_pb.js";
 import { ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../gen/open_inference_grpc_pb.js";
 import { OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
@@ -30,18 +30,14 @@ const BINARY = "vectors_ubinary";
 /** The calibration sizes a reader may choose, after the block's own. */
 export const CALIBRATE = [2, 10, 100, 1000];
 
-/** The served embedding models, the default first. */
+/** The embedding models a block offers, the default first. */
 export function models(ctx: Pick<Context, "served">): string[] {
   return embedModels(ctx.served);
 }
 
 /** Why a block that embeds cannot run: its model is not served. */
 export function modelOff(settings: Settings, ctx: Pick<Context, "served">): string {
-  const [want, served] = [settings.one("model"), models(ctx)];
-  if (!ctx.served) return "";
-  if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  if (!served.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
-  return "";
+  return embedOff(settings.one("model"), ctx.served);
 }
 
 /** Why a block on a book cannot run: its model is not served, or the page has no sample texts. */

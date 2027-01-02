@@ -4,12 +4,13 @@
 // name, and the devices the names run on.
 
 import { create } from "@bufbuild/protobuf";
+import { embedBundles } from "../embedmodels.js";
 import { DeviceBackend, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import { ModelInferRequestSchema, type ModelInferRequest } from "../gen/open_inference_grpc_pb.js";
 import { words } from "../viz/piinames.js";
 import { code, say, type Sentence } from "../viz/sentence.js";
 import { together } from "../viz/tierstory.js";
-import { models, textsInput } from "./book.js";
+import { textsInput } from "./book.js";
 import type { Context, Pick as Choice, Settings } from "./contract.js";
 import { backendName, where } from "./devices.js";
 
@@ -44,14 +45,14 @@ export function copiesOff(settings: Settings, ctx: Pick<Context, "served">): str
   if (!ctx.served) return "";
   const gpu = settings.one("device") === "gpu" ? noGpu(ctx.served) : "";
   if (gpu) return gpu;
-  const have = models(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const missing = namesOf(settings).filter((n) => !have.includes(n));
   return missing.length ? `The server has no embedding model under the ${missing.length > 1 ? "names" : "name"} ${both(missing)}. This lesson has the command that serves ${missing.length > 1 ? "them" : "it"}.` : "";
 }
 
 /** The models the server has under more than one name, each as its names in the server's order. */
 export function groupsOf(ctx: Pick<Context, "served">): string[][] {
-  const have = models(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const by = new Map<string, string[]>();
   for (const b of ctx.served?.bundles ?? []) {
     if (!b.model || !have.includes(b.name)) continue;

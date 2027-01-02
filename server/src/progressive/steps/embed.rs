@@ -1,26 +1,28 @@
 use std::sync::Arc;
 
-use turbo::{TURBO_PRECISION_EXACT, TURBO_PRECISION_FASTEST, TURBO_TASK_EMBED};
-use turbo_analysis::Bound;
+use turbo::{TURBO_PRECISION_EXACT, TURBO_PRECISION_FASTEST};
 use turbo_analysis::analyzer::Builder;
+use turbo_analysis::{Annotator, Bound};
 use turbo_analysis_embed::{
     ChunkVectors, Device, EncoderOptions, LevelVectors, Precision, SentenceChunkVectors, SentenceVectors,
     SparseAnnotator, SubwordAnnotator, SubwordVectors, VectorAnnotator,
 };
-use turbo_analysis_layers::VectorKind;
+use turbo_analysis_layers::{Subwords, VectorKind};
 use turbo_chunker::{Budget, Chunker};
 use turbo_gliner::ExtractionSchema;
 use turbo_sat::SatAnnotator;
 
 use super::super::cache::{CallScope, ScopedAnnotator};
-use super::super::normalize::NormalizedSubwordsStep;
-use super::heads::{self, HeadGroup, HeadStep};
-use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
+use super::super::normalize::{NormalizedSubwordsStep, SubwordPieces};
+use super::bundles::Bundles;
+use super::heads::{HeadGroup, HeadStep};
+use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::result::ChunkBudget;
-use crate::state::{Loaded, Served, State};
+use crate::state::{Loaded, Served};
 
-/// `AnalyzePipelineRequest.model`, the field a refusal of the model names.
-const MODEL_FIELD: u32 = 7;
+/// The subword instance the sparse step reads where the call's own
+/// subwords are another model's.
+const SPARSE_SUBWORDS: &str = "sparse";
 
 /// `AnalyzePipelineRequest.chunk_budget`, the field a refusal of it names.
 const CHUNK_BUDGET_FIELD: u32 = 19;
@@ -128,35 +130,45 @@ impl EmbedContext {
     }
 }
 
+/// Adds the subword step of `annotator`, over `norm_view` when the call
+/// normalizes its text, writing the subword instance called `instance`.
+fn add_subwords<A>(builder: Builder, annotator: A, norm_view: Option<&'static str>, instance: &'static str) -> Builder
+where
+    A: SubwordPieces + Annotator<Writes = (Subwords,)>,
+{
+    match norm_view {
+        Some(norm_view) => builder.step(NormalizedSubwordsStep { annotator, norm_view, instance }),
+        None => builder.step(Bound::new(annotator).write(0, instance)),
+    }
+}
+
 pub(super) fn add_step(
     builder: Builder,
     name: &str,
-    embed_cx: Option<&EmbedContext>,
+    bundles: &Bundles,
     active_norm_view: Option<&'static str>,
     gliner: Option<&(super::gliner::GlinerTarget, ExtractionSchema)>,
     budget: Option<&ChunkBudget>,
+    steps: &[&str],
 ) -> Result<(Builder, bool), Failure> {
     let builder = match name {
         "turbo:subwords" | "subwords" => {
-            if let Some(cx) = embed_cx {
-                let ann = cx.subword_annotator()?;
-                if let Some(nv) = active_norm_view {
-                    builder.step(NormalizedSubwordsStep { annotator: ann, norm_view: nv })
-                } else {
-                    builder.add(ann)
+            if let Some(cx) = &bundles.text {
+                let builder = add_subwords(builder, cx.subword_annotator()?, active_norm_view, "");
+                match bundles.own_sparse() {
+                    Some(sparse) => {
+                        add_subwords(builder, sparse.subword_annotator()?, active_norm_view, SPARSE_SUBWORDS)
+                    }
+                    None => builder,
                 }
             } else {
                 let (target, _) = gliner.expect("GLiNER subwords resolved");
                 let ann = turbo_gliner::GlinerSubwords::new(target.model.clone());
-                if let Some(nv) = active_norm_view {
-                    builder.step(NormalizedSubwordsStep { annotator: ann, norm_view: nv })
-                } else {
-                    builder.add(ann)
-                }
+                add_subwords(builder, ann, active_norm_view, "")
             }
         }
         name if is_chunker_step(name) => {
-            let model = match embed_cx {
+            let model = match &bundles.text {
                 Some(cx) => {
                     let va = cx.vector_annotator()?;
                     Some((va.width(), va.overhead()))
@@ -166,231 +178,41 @@ pub(super) fn add_step(
             builder.add(Chunker { budget: chunk_budget(model, budget)? })
         }
         "turbo:sentence-vectors" | "sentence_vectors" => {
-            let cx = embed_cx.expect("embed context resolved");
+            let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             builder.add(cx.scope(SentenceVectors(cx.vector_annotator()?)))
         }
         "turbo:chunk-vectors" | "chunk_vectors" => {
-            let cx = embed_cx.expect("embed context resolved");
+            let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             builder.add(cx.scope(ChunkVectors(cx.vector_annotator()?)))
         }
         "turbo:sentence-chunk-vectors" | "sentence_chunk_vectors" => {
-            let cx = embed_cx.expect("embed context resolved");
+            let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             builder.add(cx.scope(SentenceChunkVectors(cx.vector_annotator()?)))
         }
         "turbo:subword-vectors" | "subword_vectors" => {
-            let cx = embed_cx.expect("embed context resolved");
+            let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             builder.add(cx.scope(SubwordVectors(cx.vector_annotator()?)))
         }
         "turbo:level-vectors" | "level_vectors" => {
-            let cx = embed_cx.expect("embed context resolved");
+            let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             let step = cx.scope(LevelVectors(cx.vector_annotator()?));
             builder.step(Bound::new(step).write(0, VectorKind::Local.name()).write(1, VectorKind::Contextual.name()))
         }
         "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms" => {
-            let cx = embed_cx.expect("embed context resolved");
-            builder.add(cx.scope(cx.sparse_annotator()?))
+            let cx = bundles.sparse.as_ref().expect("a bundle for the sparse terms");
+            let step = Bound::new(cx.scope(cx.sparse_annotator()?));
+            // Input 1 is the subwords.
+            let own = bundles.own_sparse().is_some() && steps.iter().copied().any(super::is_subwords_step);
+            builder.step(if own { step.read(1, SPARSE_SUBWORDS) } else { step })
         }
         _ => return Ok((builder, false)),
     };
     Ok((builder, true))
 }
 
-/// What a progressive call names for its embed model: the served models,
-/// the model and profile of the request, and what its steps ask for.
-pub(super) struct EmbedRequest<'a> {
-    pub(super) state: Option<&'a State>,
-    pub(super) model_name: &'a str,
-    pub(super) profile_name: &'a str,
-    pub(super) required_bundles: &'a [&'a str],
-    pub(super) step_names: &'a [&'a str],
-    /// Whether another model than an embed model serves the call's
-    /// subwords.
-    pub(super) other_model: bool,
-}
-
-/// What the steps of a call need of an embed model, and the name the
-/// call goes by in a refusal.
-struct Needs {
-    who: String,
-    sparse: bool,
-    heads: Vec<HeadStep>,
-    any_head: bool,
-}
-
-/// The embed model a call's steps run on, or none when no step reads one.
-pub(super) fn resolve_embed_context(
-    request: EmbedRequest<'_>,
-    scope: CallScope,
-) -> Result<Option<EmbedContext>, Failure> {
-    let EmbedRequest { state, model_name, profile_name, required_bundles, step_names, other_model } = request;
-    let sparse = required_bundles.contains(&"embed.sparse") || step_names.iter().copied().any(super::step_needs_sparse);
-    let needs_embed = sparse
-        || required_bundles.contains(&"TASK_EMBED")
-        || step_names
-            .iter()
-            .copied()
-            .filter(|name| !other_model || *name != "turbo:subwords")
-            .any(super::step_needs_embed);
-
-    let who = super::who(profile_name);
-    let kind = if profile_name.is_empty() { "pipeline" } else { "profile" };
-    let model = model_name.trim();
-    let optional_embed = step_names.iter().copied().any(super::concepts::is_concepts_step);
-    if !needs_embed {
-        if optional_embed {
-            let needs = Needs { who, sparse: false, heads: Vec::new(), any_head: false };
-            if !model.is_empty() && !other_model {
-                let Some(st) = state else {
-                    return Err(crate::state::not_found(model));
-                };
-                let (served, loaded) = named_model(st, model, &needs)?;
-                return Ok(Some(EmbedContext { served, loaded, scope }));
-            }
-            let found = state.and_then(State::default_embed);
-            return Ok(found.map(|(served, loaded)| EmbedContext { served, loaded, scope }));
-        }
-        if !model.is_empty() && !other_model {
-            refuse_unused_model(state, model, &who, kind)?;
-        }
-        return Ok(None);
-    }
-
-    let Some(st) = state else {
-        return Err(not_loaded(&who, "TASK_EMBED"));
-    };
-    let heads = heads::needed(step_names, required_bundles);
-    let needs = Needs { who, sparse, heads, any_head: required_bundles.contains(&heads::ANY_HEAD) };
-    let (served, loaded) = if model.is_empty() { select_served(st, &needs)? } else { named_model(st, model, &needs)? };
-    Ok(Some(EmbedContext { served, loaded, scope }))
-}
-
-/// The refusal of a call that requires `bundle` when no served model
-/// provides it.
-fn not_loaded(who: &str, bundle: &str) -> Failure {
-    Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("{who} requires bundle '{bundle}', which is not loaded"))
-}
-
-/// Refuses the model a call names when no step of the call reads a model
-/// and the model brings no vocabulary. No step reads a model, so a named
-/// one serves only through the vocabulary bound to it. A name that is not
-/// served is not found, as everywhere else; a served model with no
-/// vocabulary is a request for a model the steps do not use.
-fn refuse_unused_model(state: Option<&State>, model: &str, who: &str, kind: &str) -> Result<(), Failure> {
-    let served = match state {
-        Some(st) => st.ready_served(model)?,
-        None => return Err(crate::state::not_found(model)),
-    };
-    if served.vocabulary.is_empty() {
-        let why = format!("model {model:?} is served but has no vocabulary for this {kind}");
-        let message = format!("{who} uses no model; leave model empty ({why})");
-        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, MODEL_FIELD, message));
-    }
-    Ok(())
-}
-
-/// The model the call names, when it is a loaded embed model with all the
-/// call needs.
-fn named_model(st: &State, model: &str, needs: &Needs) -> Result<(Arc<Served>, Arc<Loaded>), Failure> {
-    let who = &needs.who;
-    let (served, loaded) = st
-        .ready(model, "")
-        .map_err(|f| Failure::new(f.code, f.field, format!("{} (required bundle 'TASK_EMBED')", f.message)))?;
-    if loaded.task != TURBO_TASK_EMBED {
-        return Err(Failure::new(
-            TURBO_E_BUNDLE_NOT_FOUND,
-            0,
-            format!("{who} requires bundle 'TASK_EMBED', which model '{model}' does not provide"),
-        ));
-    }
-    if needs.sparse {
-        let embed = loaded
-            .embed()
-            .map_err(|f| Failure::new(f.code, f.field, format!("{} (required bundle 'embed.sparse')", f.message)))?;
-        if embed.mlm.is_none() {
-            return Err(Failure::new(
-                TURBO_E_BUNDLE_NOT_FOUND,
-                0,
-                format!("{who} requires bundle 'embed.sparse', which model '{model}' does not provide"),
-            ));
-        }
-    }
-    heads::check_model(&loaded, who, model, &needs.heads, needs.any_head)?;
-    Ok((served, loaded))
-}
-
-/// The served embed model that has all the call needs, for a call that
-/// names none: the server's default when vectors are all it needs, else
-/// the first served with the heads or the sparse terms.
-fn select_served(st: &State, needs: &Needs) -> Result<(Arc<Served>, Arc<Loaded>), Failure> {
-    let who = &needs.who;
-    if !needs.sparse && !needs.any_head && needs.heads.is_empty() {
-        return st.default_embed().ok_or_else(|| not_loaded(who, "TASK_EMBED"));
-    }
-    let served_embed: Vec<(Arc<Served>, Arc<Loaded>)> = st
-        .listing()
-        .into_iter()
-        .filter_map(|m| m.loaded.get().cloned().filter(|l| l.task == TURBO_TASK_EMBED).map(|l| (m, l)))
-        .collect();
-    if served_embed.is_empty() {
-        return Err(not_loaded(who, "TASK_EMBED"));
-    }
-    let embed_models: Vec<Arc<Loaded>> = served_embed.iter().map(|(_, l)| Arc::clone(l)).collect();
-    let selected = heads::select(embed_models, who, &needs.heads, needs.any_head)?;
-    let with_served = |loaded: Arc<Loaded>| {
-        let served = served_embed.iter().find(|(_, l)| Arc::ptr_eq(l, &loaded)).expect("selected from served_embed");
-        (served.0.clone(), loaded)
-    };
-    if needs.sparse {
-        return selected
-            .into_iter()
-            .find(|loaded| loaded.embed().is_ok_and(|e| e.mlm.is_some()))
-            .map(with_served)
-            .ok_or_else(|| not_loaded(who, "embed.sparse"));
-    }
-    Ok(with_served(selected.into_iter().next().expect("non-empty")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What a call without served models answers for a model name, a list
-    /// of steps and whether another model serves the subwords: nothing
-    /// when no model is resolved, or the code, field and message of the
-    /// refusal.
-    fn unserved(model_name: &str, step_names: &[&str], other_model: bool) -> Option<(i32, u32, String)> {
-        let request =
-            EmbedRequest { state: None, model_name, profile_name: "", required_bundles: &[], step_names, other_model };
-        match resolve_embed_context(request, CallScope::default()) {
-            Ok(None) => None,
-            Ok(Some(_)) => panic!("a model was resolved where none is served"),
-            Err(failure) => Some((failure.code, failure.field, failure.message)),
-        }
-    }
-
-    /// Where no model is served, a model named for steps that read none
-    /// is not found, by its name without the spaces around it. No name,
-    /// or a name another model's step takes, is no refusal.
-    #[test]
-    fn a_model_named_where_none_is_served_is_not_found() {
-        let rules = ["turbo-sentdetect:rules"];
-        let not_found = (TURBO_E_BUNDLE_NOT_FOUND, 0, "no model tiny is served here".to_string());
-        assert_eq!(unserved(" tiny ", &rules, false), Some(not_found));
-        assert_eq!(unserved("", &rules, false), None);
-        assert_eq!(unserved("  ", &rules, false), None);
-        assert_eq!(unserved("tiny", &rules, true), None);
-    }
-
-    /// Steps that read an embed model are refused where none is served,
-    /// whether a model is named or not.
-    #[test]
-    fn steps_that_read_a_model_are_refused_where_none_is_served() {
-        let vectors = ["turbo:sentence-vectors"];
-        let message = "pipeline requires bundle 'TASK_EMBED', which is not loaded".to_string();
-        for model in ["", "tiny"] {
-            assert_eq!(unserved(model, &vectors, false), Some((TURBO_E_BUNDLE_NOT_FOUND, 0, message.clone())));
-        }
-    }
 
     /// The budget is the model's defaults until the request asks: one
     /// window at most, half of it aimed at, 1000 for the size weight, and

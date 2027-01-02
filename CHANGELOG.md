@@ -1709,11 +1709,14 @@ In what a release holds:
 
 ### Fixed
 
-- An analysis that names no model and needs only vectors or subwords runs
-  on the first served model that is for embedding text, and no longer on a
-  tagger, a parser, a classifier or a sparse or token-vector encoder that
-  was served before it. `CapabilitiesResponse.default_embed_model` names
-  that model, and the demo page, the manual's blocks and their example
+- An analysis that names no model computes its vectors with the first
+  served model that only embeds text, and no longer with a tagger, a
+  parser, a classifier or a sparse or token-vector encoder: not where one
+  was served first, and not where the call asks for tags or sparse terms
+  beside the vectors, which each run on a model that provides them. With
+  no such embedding model the call is refused and has to name its model.
+  `CapabilitiesResponse.default_embed_model` names the default, empty when
+  there is none, and the demo page, the manual's blocks and their example
   programs embed with it when no model is chosen.
 - `AnalyzeQuery` reads a bound written after an amount (`$5000 or less`,
   `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price

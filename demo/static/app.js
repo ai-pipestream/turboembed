@@ -12728,13 +12728,20 @@ function init12() {
 }
 
 // demo/web/src/embedmodels.ts
+function defaultEmbedBundle(served2) {
+  return served2?.bundles.find((b) => b.task === "TASK_EMBED" && b.name === served2.defaultEmbedModel);
+}
 function embedBundles(served2) {
-  const all = (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED");
-  const first3 = all.filter((b) => b.name === served2?.defaultEmbedModel);
-  return [...first3, ...all.filter((b) => !first3.includes(b))];
+  const [all, first3] = [(served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED"), defaultEmbedBundle(served2)];
+  return first3 ? [first3, ...all.filter((b) => b !== first3)] : all;
 }
 function embedModels(served2) {
-  return embedBundles(served2).map((b) => b.name);
+  return defaultEmbedBundle(served2) ? embedBundles(served2).map((b) => b.name) : [];
+}
+function embedOff(want, served2) {
+  if (!served2) return "";
+  if (want) return embedBundles(served2).some((b) => b.name === want) ? "" : `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+  return defaultEmbedBundle(served2) ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
 }
 
 // demo/web/src/tabs/search.ts
@@ -13020,7 +13027,9 @@ function init13() {
   refreshButton.addEventListener("click", () => void busy(refreshButton, list3));
   const served2 = () => {
     const embed3 = embedBundles(caps);
-    options(select2("search-create-bundle"), embed3.map((b) => b.name), embed3.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
+    const choose = embed3.length && !defaultEmbedBundle(caps) ? [["", "choose a model"]] : [];
+    const offer = [...choose, ...embed3.map((b) => [b.name, `${b.name} (dim ${b.widths[0] ?? "?"})`])];
+    options(select2("search-create-bundle"), offer.map(([name]) => name), offer.map(([, label]) => label), whyNone("embedding model"));
     const rerank2 = caps?.bundles.filter((b) => b.task === "TASK_RERANK").map((b) => b.name) ?? [];
     if (caps) options(select2("search-rerank"), ["", ...rerank2], ["no rerank", ...rerank2]);
     else options(select2("search-rerank"), [], void 0, reachable() === false ? "the server is not reachable" : "no rerank");
@@ -13054,7 +13063,10 @@ function texts(name, values2) {
   return { name, datatype: "BYTES", shape: [BigInt(values2.length)], contents: { bytesContents: values2.map((t) => utf8.encode(t)) } };
 }
 function servedFor(task) {
-  return task === "TASK_EMBED" ? embedModels(caps2) : (caps2?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+  return task === "TASK_EMBED" ? embedBundles(caps2).map((b) => b.name) : (caps2?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+}
+function firstPick(task) {
+  return (task === "TASK_EMBED" ? defaultEmbedBundle(caps2)?.name : servedFor(task)[0]) ?? "";
 }
 function output(reply, name) {
   const i = reply.outputs.findIndex((o) => o.name === name);
@@ -13164,13 +13176,13 @@ function init14() {
       const first3 = !select3(id).dataset.filled;
       options(select3(id), ["", ...names4], ["none", ...names4]);
       select3(id).dataset.filled = "yes";
-      if (first3 && !offered(recall(id), ["", ...names4])) select3(id).value = names4[0];
+      if (first3 && !offered(recall(id), ["", ...names4])) select3(id).value = firstPick(task);
     }
   };
   onReset("semantic", () => {
     for (const [id, task] of kinds3) {
-      const first3 = servedFor(task)[0];
-      if (first3) select3(id).value = first3;
+      const first3 = firstPick(task);
+      if (servedFor(task).length) select3(id).value = first3;
     }
   });
   onCapabilities((c) => {
@@ -18288,10 +18300,7 @@ function between(n3, length2) {
 var centroids2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const examples = { kind: "lines", key: "example", label: "Examples, one per line, as label: sentence", values: settings.all("example") };
@@ -19857,11 +19866,7 @@ function models2(ctx) {
   return embedModels(ctx.served);
 }
 function modelOff(settings, ctx) {
-  const [want, served2] = [settings.one("model"), models2(ctx)];
-  if (!ctx.served) return "";
-  if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  if (!served2.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
-  return "";
+  return embedOff(settings.one("model"), ctx.served);
 }
 function bookOff(settings, ctx) {
   return modelOff(settings, ctx) || (!ctx.served || listed4() ? "" : "This page has no sample texts to search: they come with the workbench.");
@@ -21506,10 +21511,7 @@ function paired(vectors) {
 var cosine2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Two sentences, one per line", values: settings.all("text") };
@@ -21646,10 +21648,7 @@ init_turbo_analysis_pb();
 var PROFILE = "default-v1";
 var MAX_TOKENS = 64;
 function cutOff(settings, ctx) {
-  const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-  if (!ctx.served) return "";
-  if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return embedOff(settings.one("model"), ctx.served);
 }
 function cutPicks(settings, ctx) {
   const text = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
@@ -22574,10 +22573,7 @@ function matched(texts3, vectors) {
 var embedding = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Texts, one per line", values: settings.all("text") };
@@ -24263,10 +24259,7 @@ function compare2(rows6, k, restarts) {
 var kmeansRun = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Sentences to group, one per line", values: settings.all("text") };
@@ -28910,10 +28903,7 @@ var sent4 = /* @__PURE__ */ new WeakMap();
 var nearest2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const query = { kind: "lines", key: "query", label: "The sentence to match", values: settings.all("query") };
@@ -33313,7 +33303,7 @@ var search2 = recipe({
   },
   async call(request, ctx) {
     const docs = input2.get(request).map((text, i) => ({ id: `doc-${i + 1}`, text }));
-    const bundle = embedBundles(ctx.served)[0];
+    const bundle = defaultEmbedBundle(ctx.served);
     if (!bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding bundle for the index space.");
     const { id, revision, sha256 } = bundle.model;
     const { indexName } = request;
@@ -33776,7 +33766,7 @@ async function watch4(box6, request, settings, ctx) {
   const { signal, clients: { search: search3, vocabulary: vocabulary2 } } = ctx;
   const indexName = request.collectionName;
   const collectionName = indexName;
-  const bundle = embedBundles(ctx.served)[0];
+  const bundle = defaultEmbedBundle(ctx.served);
   if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
   const { id, revision, sha256 } = bundle.model;
   const [collections, existing] = await Promise.all([search3.listCollections({}, { signal, timeoutMs }), vocabulary2.listVocabularies({}, { signal, timeoutMs })]);
@@ -36536,10 +36526,8 @@ function endOf(e, cancelled2, stopped2, deadline) {
 var stream = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    if (!served2.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    const off2 = embedOff(settings.one("model"), ctx.served);
+    if (off2 || !ctx.served) return off2;
     return listed4() ? "" : "This page has no sample texts to send: they come with the workbench.";
   },
   ready: (settings) => loadSample(sampleFile(settings)),
@@ -36778,12 +36766,12 @@ function copiesOff(settings, ctx) {
   if (!ctx.served) return "";
   const gpu = settings.one("device") === "gpu" ? noGpu(ctx.served) : "";
   if (gpu) return gpu;
-  const have = models2(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const missing3 = namesOf5(settings).filter((n3) => !have.includes(n3));
   return missing3.length ? `The server has no embedding model under the ${missing3.length > 1 ? "names" : "name"} ${both2(missing3)}. This lesson has the command that serves ${missing3.length > 1 ? "them" : "it"}.` : "";
 }
 function groupsOf2(ctx) {
-  const have = models2(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const by = /* @__PURE__ */ new Map();
   for (const b of ctx.served?.bundles ?? []) {
     if (!b.model || !have.includes(b.name)) continue;
@@ -37520,18 +37508,15 @@ function modelOf(settings, ctx) {
   return settings.one("model") ?? embedModels(ctx.served)[0] ?? "";
 }
 function modelPick2(settings, ctx) {
-  const served2 = embedModels(ctx.served);
+  const all = embedBundles(ctx.served).map((b) => b.name);
   const own4 = settings.one("model");
-  const order = own4 && served2.includes(own4) ? [own4, ...served2.filter((m) => m !== own4)] : served2;
+  const order = own4 && all.includes(own4) ? [own4, ...all.filter((m) => m !== own4)] : embedModels(ctx.served);
   return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
 }
 var tokens = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks: (settings, ctx) => [{ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true }, modelPick2(settings, ctx)],
   request: (settings, ctx) => create(AnalyzePipelineRequestSchema, {

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
-import { embedBundles, embedModels } from "../src/embedmodels.js";
+import { defaultEmbedBundle, embedBundles, embedModels } from "../src/embedmodels.js";
 import { CapabilitiesResponseSchema } from "../src/gen/turbo_analysis_pb.js";
 import type { WatchCollectionRequest } from "../src/gen/turbo_search_pb.js";
 import { VocabularyArtifactDescriptorSchema, type VocabularyArtifactDescriptor } from "../src/gen/turbo_vocabulary_pb.js";
@@ -26,9 +26,20 @@ const BLOCK = { text: TEXT, query: ["red kite"], sample: ["company.txt"], cluste
 test("the server's default comes first, then the others in the server's order", () => {
   assert.deepEqual(embedModels(served), ["potion", "en-ewt", "splade", "minilm"]);
   assert.equal(embedBundles(served)[0], served.bundles[3]);
-  // With no default named, the server's order.
-  assert.deepEqual(embedModels({ bundles: served.bundles, defaultEmbedModel: "" }), ["en-ewt", "splade", "potion", "minilm"]);
   for (const none of [null, undefined]) assert.deepEqual(embedModels(none), []);
+});
+
+test("a server without a default offers none and holds a block back until it names a model", () => {
+  const taggers = create(CapabilitiesResponseSchema, { bundles: [served.bundles[0], served.bundles[2]] });
+  const on = { ...ctx, served: taggers } as Context;
+  assert.equal(defaultEmbedBundle(taggers), undefined);
+  assert.deepEqual(embedModels(taggers), []);
+  for (const name of ["centroids", "context", "cosine", "cuts", "embed", "graph", "kmeans", "nearest", "quantize", "recall", "solve", "stream", "tokens"]) {
+    assert.match(RUNS[name].off(settings(BLOCK), on), /^No embedding model is loaded\./, name);
+    const choice = RUNS[name].picks(settings(BLOCK), on).find((p) => p.key === "model");
+    if (choice?.kind === "choice") assert.deepEqual(choice.options, [], name);
+    assert.ok(!RUNS[name].off(settings({ ...BLOCK, model: ["en-ewt"] }), on).includes("embedding model"), name);
+  }
 });
 
 test("every block that embeds offers and sends the server's default, not the tagger served first", async () => {

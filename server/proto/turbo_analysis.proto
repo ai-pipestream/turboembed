@@ -218,11 +218,11 @@ message CapabilitiesResponse
   // checks every request, including those made after this response.
   optional bool pii_rewritten_text_allowed = 11;
 
-  // The served name of the embedding model a call runs on when it names
-  // none and needs only vectors or subwords: the first loaded TASK_EMBED
-  // bundle without task heads, a classifier, learned sparse terms or a
-  // token projection, else the first loaded TASK_EMBED bundle. Empty when
-  // no TASK_EMBED bundle is loaded.
+  // The served name of the embedding model a call that names none computes
+  // its vectors with: the first loaded TASK_EMBED bundle without task
+  // heads, a classifier, learned sparse terms or a token projection. Empty
+  // when no such bundle is loaded, and a call for vectors must then name
+  // its model.
   string default_embed_model = 12;
 }
 
@@ -1485,9 +1485,11 @@ message AnalyzePipelineRequest
   // overrides profile.
   repeated string steps = 6;
 
-  // Name of a served model. Embedding-backed steps use the named model,
-  // or select a served embedding model that provides what they need when
-  // this field is empty. The turbo:gliner step requires this field to name
+  // Name of a served model. Embedding-backed steps use the named model.
+  // When this field is empty, vectors use the default embedding model
+  // (CapabilitiesResponse.default_embed_model), and the head steps, the
+  // learned sparse terms and turbo:sat each the first served model that
+  // provides them. The turbo:gliner step requires this field to name
   // a served converted GLiNER package. A pipeline whose steps read no model can
   // name a ready model to use the vocabulary bound on it. Leave this
   // empty otherwise: a served model with no bound vocabulary is refused

@@ -441,3 +441,45 @@ async fn progressive_word_splitting_heads_and_shared_provider_id_link_noun_chunk
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn concepts_that_name_no_model_are_linked_by_alias_on_a_tagger_and_by_vectors_on_an_embedding_model() {
+    let (server, mut client) = start_server(true, PiiOutputPolicy::ALL).await;
+    let scheme = LoadConceptSchemeRequest {
+        name: "energy".into(),
+        content: ENERGY_SCHEME_TTL.as_bytes().to_vec(),
+        format: "turtle".into(),
+        min_dense_similarity: Some(-1.0),
+        ..Default::default()
+    };
+    client.load_concept_scheme(scheme).await.unwrap();
+    let testdata = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata");
+    for (name, bundle, dense) in [("tagger", "tiny-bert-heads-bundle", false), ("embedder", "tiny-bert-bundle", true)] {
+        let load = LoadBundleRequest {
+            name: name.into(),
+            bundle: testdata.join(bundle).to_string_lossy().into_owned(),
+            sessions: 1,
+            device_name: requested_device_name(),
+            ..Default::default()
+        };
+        client.load_bundle(load).await.unwrap();
+        let request = AnalyzePipelineRequest {
+            doc_id: "no-model".into(),
+            initial_graph: build_seeded_graph(false).1,
+            steps: vec!["turbo:concepts".into()],
+            concepts: Some(ConceptLinkingOptions {
+                scheme_ids: vec!["energy".into()],
+                entities: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let complete = run_complete(&mut client, request).await;
+        let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+        let concepts = doc.get::<Concepts>().unwrap();
+        assert!(!concepts.is_empty(), "{name}");
+        let by_vectors = concepts.candidate_path.iter().any(|p| *p != ConceptCandidatePath::Alias);
+        assert_eq!(by_vectors, dense, "{name}");
+    }
+    server.stop().await;
+}

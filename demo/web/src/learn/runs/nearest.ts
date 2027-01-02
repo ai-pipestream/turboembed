@@ -6,7 +6,7 @@
 // under the globe.
 
 import { create } from "@bufbuild/protobuf";
-import { embedModels } from "../../embedmodels.js";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import { vectorsOf } from "../../vectors.js";
@@ -45,10 +45,7 @@ const sent = new WeakMap<ModelInferRequest, { query: string; texts: string[] }>(
 export const nearest = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const query = { kind: "lines" as const, key: "query", label: "The sentence to match", values: settings.all("query") };

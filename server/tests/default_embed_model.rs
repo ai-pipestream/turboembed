@@ -38,21 +38,33 @@ async fn serve_all(models: &[(&str, &Path)]) -> (Server, Analysis) {
     (s, a.max_decoding_message_size(MAX))
 }
 
-async fn analyzed(a: &mut Analysis, profile: &str, steps: &[&str]) -> DocumentGraphResponse {
-    let request = AnalyzePipelineRequest {
+fn request(profile: &str, steps: &[&str]) -> AnalyzePipelineRequest {
+    AnalyzePipelineRequest {
         doc_id: "doc".into(),
         text: TEXT.into(),
         profile: profile.into(),
         steps: steps.iter().map(|s| (*s).into()).collect(),
         ..Default::default()
-    };
-    let mut events = a.analyze_document_progressive(request).await.unwrap().into_inner();
-    while let Some(event) = events.message().await.unwrap() {
+    }
+}
+
+/// The final answer of a call that names no model, or its refusal.
+async fn answer(a: &mut Analysis, request: AnalyzePipelineRequest) -> Result<DocumentGraphResponse, tonic::Status> {
+    let mut events = a.analyze_document_progressive(request).await?.into_inner();
+    while let Some(event) = events.message().await? {
         if let Some(Event::Complete(done)) = event.event {
-            return done;
+            return Ok(done);
         }
     }
     panic!("the stream ended without its final answer")
+}
+
+async fn analyzed(a: &mut Analysis, profile: &str, steps: &[&str]) -> DocumentGraphResponse {
+    answer(a, request(profile, steps)).await.unwrap()
+}
+
+async fn refused(a: &mut Analysis, profile: &str, steps: &[&str]) -> tonic::Status {
+    answer(a, request(profile, steps)).await.unwrap_err()
 }
 
 /// The manifest digest of the model that wrote `layer`.
@@ -76,6 +88,7 @@ async fn listed_default(a: &mut Analysis) -> String {
 async fn a_call_naming_no_model_embeds_with_the_embedding_model_and_not_the_tagger_served_first() {
     let (tagger, embedder) = (testdata("tiny-bert-heads-bundle"), testdata("tiny-bert-bundle"));
     let (s, mut a) = serve_all(&[("tagger", &tagger), ("embedder", &embedder), ("second", &embedder)]).await;
+    assert_eq!(listed_default(&mut a).await, "", "no model is loaded yet");
     s.load().await.unwrap();
     let (tagger, embedder) = (digest(&mut a, "tagger").await, digest(&mut a, "embedder").await);
     assert_ne!(tagger, embedder);
@@ -90,15 +103,70 @@ async fn a_call_naming_no_model_embeds_with_the_embedding_model_and_not_the_tagg
     s.stop().await;
 }
 
+/// The steps of a call that reads vectors and a tagger beside each other.
+const MIXED: [&str; 5] = [
+    "turbo-sentdetect:rules",
+    "turbo-tokenize:uax29-untyped",
+    "turbo:subwords",
+    "turbo-tagger:pos",
+    "turbo:sentence-vectors",
+];
+
 #[tokio::test]
-async fn the_listed_default_is_the_only_model_there_is_or_none() {
+async fn a_call_for_tags_and_vectors_runs_each_on_its_own_model() {
+    let (tagger, embedder) = (testdata("tiny-bert-heads-bundle"), testdata("tiny-bert-bundle"));
+    let (s, mut a) = serve_all(&[("tagger", &tagger), ("embedder", &embedder)]).await;
+    s.load().await.unwrap();
+    let done = analyzed(&mut a, "", &MIXED).await;
+    assert_eq!(wrote(&done, "turbo:pos"), digest(&mut a, "tagger").await);
+    assert_eq!(wrote(&done, "turbo:embeddings<turbo:sentences>"), digest(&mut a, "embedder").await);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn a_server_of_taggers_has_no_default_and_refuses_vectors_without_a_model() {
     let tagger = testdata("tiny-bert-heads-bundle");
     let (s, mut a) = serve_all(&[("tagger", &tagger)]).await;
-    assert_eq!(listed_default(&mut a).await, "", "listed, and not loaded yet");
     s.load().await.unwrap();
-    assert_eq!(listed_default(&mut a).await, "tagger");
-    let sha256 = digest(&mut a, "tagger").await;
-    let done = analyzed(&mut a, "default-v1", &[]).await;
-    assert_eq!(wrote(&done, "turbo:embeddings<turbo:chunks>"), sha256);
+    assert_eq!(listed_default(&mut a).await, "");
+    for (profile, steps) in [("default-v1", &[][..]), ("", &MIXED[..]), ("", &MIXED[..3])] {
+        let why = refused(&mut a, profile, steps).await;
+        assert_eq!(why.code(), tonic::Code::NotFound, "{why}");
+        assert!(why.message().contains("no embedding model is served") && why.message().contains("model"), "{why}");
+    }
+    let why = refused(&mut a, "", &["turbo:sat"]).await;
+    assert_eq!(why.code(), tonic::Code::NotFound, "{why}");
+    assert!(why.message().contains("a bundle with a token classifier"), "{why}");
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn each_learned_step_finds_its_bundle_behind_an_embedding_model() {
+    let (embedder, sat) = (testdata("tiny-bert-bundle"), testdata("tiny-sat-bundle"));
+    let tagger = testdata("tiny-bert-heads-bundle");
+    let (s, mut a) = serve_all(&[("embedder", &embedder), ("sat", &sat), ("tagger", &tagger)]).await;
+    s.load().await.unwrap();
+    let steps = ["turbo:sat", "turbo-tokenize:uax29-untyped", "turbo:subwords", "turbo:sentence-vectors"];
+    let done = analyzed(&mut a, "", &steps).await;
+    assert_eq!(wrote(&done, "turbo:sentences"), digest(&mut a, "sat").await);
+    assert_eq!(wrote(&done, "turbo:embeddings<turbo:sentences>"), digest(&mut a, "embedder").await);
+    let steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:heads"];
+    let done = analyzed(&mut a, "", &steps).await;
+    assert_eq!(wrote(&done, "turbo:pos"), digest(&mut a, "tagger").await);
+    s.stop().await;
+}
+
+/// A named model runs every step of the call, its vectors too.
+#[tokio::test]
+async fn a_call_that_names_the_tagger_gets_the_taggers_vectors() {
+    let (tagger, embedder) = (testdata("tiny-bert-heads-bundle"), testdata("tiny-bert-bundle"));
+    let (s, mut a) = serve_all(&[("embedder", &embedder), ("tagger", &tagger)]).await;
+    s.load().await.unwrap();
+    let tagger = digest(&mut a, "tagger").await;
+    let named = AnalyzePipelineRequest { model: "tagger".into(), ..request("", &MIXED) };
+    let done = answer(&mut a, named).await.unwrap();
+    for layer in ["turbo:pos", "turbo:subwords", "turbo:embeddings<turbo:sentences>"] {
+        assert_eq!(wrote(&done, layer), tagger, "{layer}");
+    }
     s.stop().await;
 }

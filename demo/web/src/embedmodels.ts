@@ -1,18 +1,30 @@
-// The served embedding models in the order the page offers them: the
-// server's default (`default_embed_model` of Capabilities) first.
+// The served embedding models as the page lists, offers and takes them.
+// The one a block runs on when nobody names one is the server's default,
+// `default_embed_model` of Capabilities.
 
 import type { BundleCapabilities, CapabilitiesResponse } from "./gen/turbo_analysis_pb.js";
 
 type Served = Pick<CapabilitiesResponse, "bundles" | "defaultEmbedModel"> | null | undefined;
 
-/** The served embedding bundles: the server's default first, then the others in the server's order. */
-export function embedBundles(served: Served): BundleCapabilities[] {
-  const all = (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED");
-  const first = all.filter((b) => b.name === served?.defaultEmbedModel);
-  return [...first, ...all.filter((b) => !first.includes(b))];
+/** The server's default embedding bundle, if it has one. */
+export function defaultEmbedBundle(served: Served): BundleCapabilities | undefined {
+  return served?.bundles.find((b) => b.task === "TASK_EMBED" && b.name === served.defaultEmbedModel);
 }
 
-/** Their served names, in the same order: the first is the default. */
+/** Every served TASK_EMBED bundle: the default first, then the others in the server's order. */
+export function embedBundles(served: Served): BundleCapabilities[] {
+  const [all, first] = [(served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED"), defaultEmbedBundle(served)];
+  return first ? [first, ...all.filter((b) => b !== first)] : all;
+}
+
+/** The names a block that names no model offers, its default first; none on a server without a default. */
 export function embedModels(served: Served): string[] {
-  return embedBundles(served).map((b) => b.name);
+  return defaultEmbedBundle(served) ? embedBundles(served).map((b) => b.name) : [];
+}
+
+/** Why a block that embeds on `want`, or on the default, cannot run, or "" when it can. */
+export function embedOff(want: string | undefined, served: Served): string {
+  if (!served) return "";
+  if (want) return embedBundles(served).some((b) => b.name === want) ? "" : `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+  return defaultEmbedBundle(served) ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
 }

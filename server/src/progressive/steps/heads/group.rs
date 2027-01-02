@@ -322,6 +322,11 @@ impl HeadGroup {
             .ok_or_else(|| format!("{} was not opened with this group", step.name()))
     }
 
+    /// `subwords`, when they are this model's pieces.
+    fn own<'a>(&self, subwords: Option<&'a Subwords>) -> Option<&'a Subwords> {
+        subwords.filter(|s| s.model.sha256 == self.model.sha256)
+    }
+
     /// The read the plan makes of `tokens` (of `sentences`' sequences, or
     /// of the whole view), from the cache when it was made before. The
     /// failure says whether the encoder's ask for a session was only
@@ -357,7 +362,7 @@ impl HeadGroup {
         let mut words = self.words.lock();
         words.set_taps(self.taps, self.alone);
         let before = words.rows();
-        let f = Arc::new(words.token_features_pooled(view, read, &seqs, subwords, &self.poolings)?);
+        let f = Arc::new(words.token_features_pooled(view, read, &seqs, self.own(subwords), &self.poolings)?);
         self.rows.fetch_add(words.rows() - before, Ordering::Relaxed);
         *cache = Some(Cached { key, seqs: seqs.clone(), features: Arc::clone(&f) });
         Ok((seqs, f))

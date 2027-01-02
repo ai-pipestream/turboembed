@@ -79,31 +79,31 @@ pub(super) fn step_needs_sparse(name: &str) -> bool {
     matches!(name, "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms")
 }
 
-pub(super) fn step_needs_embed(name: &str) -> bool {
-    block5::is_sat_step(name)
-        || heads::is_head_step(name)
-        || step_needs_sparse(name)
-        || matches!(
-            name,
-            "turbo:subwords"
-                | "subwords"
-                | "turbo:sentence-vectors"
-                | "sentence_vectors"
-                | "turbo:chunk-vectors"
-                | "chunk_vectors"
-                | "turbo:sentence-chunk-vectors"
-                | "sentence_chunk_vectors"
-                | "turbo:subword-vectors"
-                | "subword_vectors"
-                | "turbo:level-vectors"
-                | "level_vectors"
-        )
+pub(super) fn is_subwords_step(name: &str) -> bool {
+    matches!(name, "turbo:subwords" | "subwords")
+}
+
+pub(super) fn step_needs_vectors(name: &str) -> bool {
+    matches!(
+        name,
+        "turbo:sentence-vectors"
+            | "sentence_vectors"
+            | "turbo:chunk-vectors"
+            | "chunk_vectors"
+            | "turbo:sentence-chunk-vectors"
+            | "sentence_chunk_vectors"
+            | "turbo:subword-vectors"
+            | "subword_vectors"
+            | "turbo:level-vectors"
+            | "level_vectors"
+    )
 }
 
 pub(super) fn is_structure_blocks_step(name: &str) -> bool {
     matches!(name, "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure")
 }
 
+mod bundles;
 mod embed;
 mod ensemble;
 mod gliner;
@@ -111,8 +111,8 @@ mod models;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
+use bundles::{BundleRequest, Bundles};
 pub(crate) use embed::{EmbedContext, served_encoder_options};
-use embed::{EmbedRequest, resolve_embed_context};
 
 #[derive(Default)]
 pub(crate) struct StepOptions<'a> {
@@ -212,7 +212,7 @@ pub(crate) fn compile_analyzer_with_state(
         }
         None
     };
-    let request = EmbedRequest {
+    let request = BundleRequest {
         state,
         model_name,
         profile_name,
@@ -220,23 +220,17 @@ pub(crate) fn compile_analyzer_with_state(
         step_names: &step_vec,
         other_model: gliner.is_some(),
     };
-    let embed_cx = resolve_embed_context(request, scope.clone())?;
-    let vocab = block5::resolve_vocabulary(
-        state,
-        model_name,
-        relation_model,
-        embed_cx.as_ref().map(|cx| &*cx.loaded),
-        vocabulary,
-    )?;
+    let bundles = bundles::resolve(request, scope.clone())?;
+    let vocab = block5::resolve_vocabulary(state, model_name, relation_model, &bundles.loaded(), vocabulary)?;
     let models =
-        Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
+        Steps { bundles, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
 /// What the model steps of a call run on.
 #[derive(Default)]
 pub(super) struct Steps {
-    embed_cx: Option<EmbedContext>,
+    bundles: Bundles,
     gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
     voters: Option<ensemble::Voters>,
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
@@ -250,13 +244,11 @@ pub(super) struct Steps {
 pub(crate) fn compile_pipeline(
     initial_doc: &Document,
     step_names: &[&str],
-    embed_cx: Option<EmbedContext>,
     profile_name: &str,
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let models = Steps { embed_cx, ..Steps::default() };
-    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
+    compile_pipeline_with(initial_doc, step_names, Steps::default(), (profile_name, redaction, None), vocabulary)
 }
 
 /// The least score a default entity needs for a step that takes each for
@@ -279,7 +271,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { embed_cx, gliner, voters, relation, query, concepts, conversion, evidence, scope } = models;
+    let Steps { bundles, gliner, voters, relation, query, concepts, conversion, evidence, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -292,10 +284,10 @@ fn compile_pipeline_with(
     if evidence.given && !step_vec.iter().any(|s| region::money::is_step(s)) {
         return Err(region::money::unused(initial_doc.present(Key::<Money>::DEFAULT.id())));
     }
-    let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
+    let expanded = heads::expand(step_vec.as_slice(), bundles.heads.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
-    let mut head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
+    let mut head_plan = heads::plan(bundles.heads.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     let beside = gliner.is_some() || region::has_countries(step_names);
     let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), beside);
@@ -374,7 +366,7 @@ fn compile_pipeline_with(
                 initial_doc,
                 step_names,
                 plan,
-                embed_cx.as_ref(),
+                &bundles,
                 norm.active_norm_view,
                 scope.clone(),
             );
@@ -386,7 +378,7 @@ fn compile_pipeline_with(
             continue;
         }
         let (next_builder, handled) =
-            block5::add_step(builder_q, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
+            block5::add_step(builder_q, name, bundles.sat.as_ref(), &norm, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
@@ -396,10 +388,11 @@ fn compile_pipeline_with(
             false => embed::add_step(
                 next_builder,
                 name,
-                embed_cx.as_ref(),
+                &bundles,
                 norm.active_norm_view,
                 gliner.as_ref(),
                 chunk_budget,
+                step_names,
             )?,
         };
         if handled {

@@ -153,7 +153,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             offsets: OffsetMode::Utf8 as i32,
             profile: spec.name.into(),
             steps: Vec::new(),
-            model: String::new(),
+            model: if spec.required_bundles.is_empty() { "" } else { "splade-embed" }.into(),
             initial_graph: Vec::new(),
             structure_seed: None,
             pii_output: None,
@@ -424,5 +424,67 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
 
     let offsets_table = doc.offsets(ViewId::SOURCE);
     verify_typed_offset_round_trips(&mut client, &complete.graph, source_text, offsets_table).await;
+    server.stop().await;
+}
+
+/// The digest of the manifest in `dir`.
+fn digest(dir: &std::path::Path) -> String {
+    sha256_hex(&fs::read(dir.join("manifest.json")).unwrap())
+}
+
+#[tokio::test]
+async fn sparse_terms_and_vectors_of_one_call_each_come_from_their_own_model() {
+    let splade = splade_bundle("mixed");
+    let config = |dir: &std::path::Path, name: &str| ModelConfig {
+        bundle: dir.to_str().unwrap().to_string(),
+        name: Some(name.into()),
+        device: Device::Index(0),
+        precision: 0,
+        max_batch: 8,
+        max_seq: 64,
+        sessions: 1,
+    };
+    let (sparse, dense) = (digest(&splade.0), digest(&tiny()));
+    let (server, mut client) = serve_models(vec![config(&splade.0, "splade"), config(&tiny(), "dense")]).await;
+    let text = "The team in Paris \u{FB01}nished thirty-two benchmarks. London was next.";
+    let retrieval: Vec<String> = RETRIEVAL_V1.steps.iter().map(|s| (*s).to_owned()).collect();
+    let normalized: Vec<String> = ["turbo:normalize".to_owned()].into_iter().chain(retrieval).collect();
+    for (profile, steps) in [("retrieval-v1", Vec::new()), ("", normalized)] {
+        let request = profile_req("mixed", text, profile, "", steps);
+        let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+        let mut complete = None;
+        while let Some(event) = stream.next().await {
+            if let Some(Event::Complete(done)) = event.unwrap().event {
+                complete = Some(done);
+            }
+        }
+        let complete = complete.unwrap();
+        for l in &complete.layers {
+            assert_eq!(l.status, LayerWireStatus::Ok as i32, "{profile} {l:?}");
+        }
+        let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+        assert_eq!(doc.get::<Subwords>().unwrap().model.sha256, dense);
+        assert_eq!(doc.get::<Vectors<Chunks>>().unwrap().model.sha256, dense);
+        assert_eq!(doc.get_key(&Key::<Subwords>::named("sparse")).unwrap().model.sha256, sparse);
+        let terms = doc.get::<SparseTerms<View>>().unwrap();
+        assert_eq!(terms.model.sha256, sparse);
+        assert!(!terms.term.is_empty());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_sparse_encoder_alone_gives_no_vectors_until_it_is_named() {
+    let splade = splade_bundle("alone");
+    let bundle = splade.0.to_str().unwrap();
+    let model = ModelConfig::parse(&format!("name=splade,bundle={bundle},device=cpu,sessions=1")).unwrap();
+    let (server, mut client) = serve_models(vec![model]).await;
+    for profile in ["default-v1", "retrieval-v1"] {
+        let request = |model| profile_req("alone", "Hello world.", profile, model, Vec::new());
+        let why = client.analyze_document_progressive(request("")).await.unwrap_err();
+        assert_eq!(why.code(), Code::NotFound, "{why}");
+        assert!(why.message().contains("no embedding model is served") && why.message().contains("splade"), "{why}");
+        assert!(client.analyze_document_progressive(request("splade")).await.is_ok(), "{profile}");
+    }
     server.stop().await;
 }

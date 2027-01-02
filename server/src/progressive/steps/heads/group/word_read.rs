@@ -147,7 +147,13 @@ impl HeadGroup {
             None
         } else {
             let plain: Vec<Vec<usize>> = plain.iter().map(|&s| on_tokens.seqs[s].clone()).collect();
-            Some(encoder.token_features_pooled(on_tokens.view, on_tokens.tokens, &plain, subwords, &self.poolings)?)
+            Some(encoder.token_features_pooled(
+                on_tokens.view,
+                on_tokens.tokens,
+                &plain,
+                self.own(subwords),
+                &self.poolings,
+            )?)
         };
         self.rows.fetch_add(encoder.rows() - before, std::sync::atomic::Ordering::Relaxed);
         drop(encoder);

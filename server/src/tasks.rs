@@ -46,6 +46,9 @@ pub struct EmbedRows {
     pub truncate_limit: u32,
     /// Whether the bundle only embeds text (`Manifest::is_text_embedder`).
     pub text_embedder: bool,
+    /// Whether the bundle carries a token classifier, which `turbo:sat`
+    /// reads its boundaries from.
+    pub token_classifier: bool,
 }
 
 /// The [`EmbedRows`] of the bundle at `bundle_path`, which `info` was
@@ -64,5 +67,7 @@ pub fn embed_rows(bundle_path: &str, info: &turbo::turbo_model_info) -> Result<E
         );
         return Err(Failure::new(crate::api::TURBO_E_BUNDLE_INTEGRITY, 0, msg));
     }
-    Ok(EmbedRows { truncate_limit: bundle.manifest.truncate_seq(), text_embedder: bundle.manifest.is_text_embedder() })
+    let m = &bundle.manifest;
+    let token_classifier = m.classifier.as_ref().is_some_and(|c| c.kind == turbo::manifest::ClassifierKind::Token);
+    Ok(EmbedRows { truncate_limit: m.truncate_seq(), text_embedder: m.is_text_embedder(), token_classifier })
 }

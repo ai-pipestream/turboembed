@@ -18,6 +18,7 @@ use turbo_phrase_chunker::{DependencyChunker, PatternChunker};
 use super::super::cache::CallScope;
 use super::super::normalize::check_required_inputs;
 use super::EmbedContext;
+use super::bundles::Bundles;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::concept_schemes::RegisteredConceptScheme;
 use crate::proto::result::ConceptLinkingOptions;
@@ -137,7 +138,7 @@ pub(super) fn add_concepts_step(
     initial_doc: &Document,
     step_names: &[&str],
     plan: &ResolvedConceptsPlan,
-    embed_cx: Option<&EmbedContext>,
+    bundles: &Bundles,
     norm_view: Option<&'static str>,
     scope: CallScope,
 ) -> Builder {
@@ -167,7 +168,10 @@ pub(super) fn add_concepts_step(
             step_names.iter().any(|&s| {
                 super::heads::HeadStep::parse(s) == Some(target)
                     || (s == super::heads::ALL_STEP
-                        && embed_cx.is_some_and(|cx| cx.loaded.head_steps.iter().any(|h| h == target.name())))
+                        && bundles
+                            .heads
+                            .as_ref()
+                            .is_some_and(|cx| cx.loaded.head_steps.iter().any(|h| h == target.name())))
             })
         };
         let runs_words = runs_head(super::heads::HeadStep::Words);
@@ -200,7 +204,7 @@ pub(super) fn add_concepts_step(
     builder.step(ConceptsStep {
         schemes: plan.schemes.clone(),
         config: plan.config.clone(),
-        embed_cx: embed_cx.cloned(),
+        embed_cx: bundles.concepts.clone(),
         project_to_source: norm_view.is_some(),
         scope,
         reads,

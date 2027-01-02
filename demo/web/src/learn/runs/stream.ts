@@ -5,7 +5,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { embedModels } from "../../embedmodels.js";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { ProcessingStatus } from "../../gen/turbo_typed_annotations_pb.js";
@@ -65,10 +65,8 @@ export function endOf(e: unknown, cancelled: boolean, stopped: boolean, deadline
 export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), embedModels(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    if (!served.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    const off = embedOff(settings.one("model"), ctx.served);
+    if (off || !ctx.served) return off;
     return listed() ? "" : "This page has no sample texts to send: they come with the workbench.";
   },
   ready: (settings) => loadSample(sampleFile(settings)),
