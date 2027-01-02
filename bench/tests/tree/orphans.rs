@@ -182,30 +182,46 @@ pub fn orphans(
     files.keys().filter(|path| !reached.contains(path.as_str())).cloned().collect()
 }
 
+/// The value of `key = value` in a manifest line: a string without its
+/// quotes, anything else without the comment after it.
+fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let (name, rest) = line.split_once('=')?;
+    let rest = rest.trim_start();
+    if name.trim() != key {
+        return None;
+    }
+    match rest.chars().next().filter(|c| ['"', '\''].contains(c)) {
+        Some(quote) => rest[1..].split(quote).next(),
+        None => rest.split('#').next().map(str::trim_end),
+    }
+}
+
 /// Reads the Cargo manifest of `dir`: a manifest with a `[package]` makes
 /// `dir` a crate (a virtual workspace has no targets of its own), and each
 /// `path = "x.rs"` or `build = "x.rs"` in it names a target. With
 /// `autotests = false` cargo builds only the tests the manifest lists, each
-/// from `tests/<name>.rs` or its `path`.
+/// from its `path`, or from `tests/<name>.rs` or `tests/<name>/main.rs`.
 pub fn manifest(dir: &str, text: &str, crates: &mut BTreeMap<String, bool>, manifest_paths: &mut BTreeSet<String>) {
-    if !text.lines().any(|l| l.trim() == "[package]") {
-        return;
-    }
-    let listed_tests = text.lines().any(|l| l.trim() == "autotests = false");
-    crates.insert(dir.to_owned(), listed_tests);
-    if listed_tests {
-        for table in text.split("[[test]]").skip(1) {
-            let own = table.split("\n[").next().unwrap();
-            let name = own.lines().find(|l| l.starts_with("name")).and_then(|l| l.split('"').nth(1));
-            if let Some(name) = name {
-                manifest_paths.insert(join(dir, &format!("tests/{name}.rs")));
-            }
+    // each table's header, and its lines
+    let mut tables: Vec<(&str, Vec<&str>)> = vec![("", Vec::new())];
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            tables.push((line.split('#').next().unwrap().trim_end(), Vec::new()));
+        } else {
+            tables.last_mut().unwrap().1.push(line);
         }
     }
-    let names_a_file = |l: &&str| ["path", "build"].iter().any(|key| l.trim_start().starts_with(key));
-    for line in text.lines().filter(names_a_file) {
-        if let Some(target) = line.split('"').nth(1).filter(|t| t.ends_with(".rs")) {
+    let Some((_, package)) = tables.iter().find(|(header, _)| *header == "[package]") else { return };
+    let listed_tests = package.iter().any(|l| value(l, "autotests") == Some("false"));
+    crates.insert(dir.to_owned(), listed_tests);
+    for (header, lines) in &tables {
+        let of = |key: &str| lines.iter().find_map(|l| value(l, key));
+        for target in [of("path"), of("build")].into_iter().flatten().filter(|t| t.ends_with(".rs")) {
             manifest_paths.insert(join(dir, target));
+        }
+        if let (true, "[[test]]", None, Some(name)) = (listed_tests, *header, of("path"), of("name")) {
+            manifest_paths.insert(join(dir, &format!("tests/{name}.rs")));
+            manifest_paths.insert(join(dir, &format!("tests/{name}/main.rs")));
         }
     }
 }

@@ -211,3 +211,33 @@ fn a_test_file_no_listed_test_names_is_reported() {
     ];
     assert_eq!(orphans(&tree(&files), &crates, &paths), ["a/tests/dir/main.rs", "a/tests/forgotten.rs"]);
 }
+
+#[test]
+fn a_listed_test_is_the_file_cargo_builds_for_it() {
+    let (mut crates, mut paths) = (BTreeMap::new(), BTreeSet::new());
+    let text = "[package]\nname = \"a\"\nautotests = false # the suite lists them\n\n[[test]] # elsewhere\nname = \"moved\"\npath = \"checks/moved.rs\" # not tests/moved.rs\n\n[[test]]\nname = 'folder'\n";
+    manifest("a", text, &mut crates, &mut paths);
+    assert_eq!(crates, BTreeMap::from([("a".to_owned(), true)]));
+    let files = [
+        ("a/checks/moved.rs", ""),
+        ("a/tests/folder/main.rs", "mod part;\n"),
+        ("a/tests/folder/part.rs", ""),
+        // a test of this name is built from its path, so this file is nobody's
+        ("a/tests/moved.rs", ""),
+        ("a/tests/stray/main.rs", ""),
+    ];
+    assert_eq!(orphans(&tree(&files), &crates, &paths), ["a/tests/moved.rs", "a/tests/stray/main.rs"]);
+}
+
+#[test]
+fn autotests_counts_only_as_a_key_of_the_package() {
+    for text in [
+        "[package]\nname = \"a\"\n# autotests = false\n",
+        "[package]\nname = \"a\"\nautotests = true # not false\n",
+        "[package]\nname = \"a\"\n\n[package.metadata.x]\nautotests = false\n",
+    ] {
+        let (mut crates, mut paths) = (BTreeMap::new(), BTreeSet::new());
+        manifest("a", text, &mut crates, &mut paths);
+        assert_eq!(crates, BTreeMap::from([("a".to_owned(), false)]), "{text}");
+    }
+}

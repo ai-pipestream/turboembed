@@ -36,7 +36,8 @@ fn relation_package() -> PathBuf {
 
 fn stage_relation_package() -> Scratch {
     let entity = fixture::package();
-    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-gliner2-package-{}", std::process::id())));
+    let dir =
+        Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-relation-limit-package-{}", std::process::id())));
     fs::create_dir_all(dir.join("encoder")).unwrap();
     for f in ["deberta.json", "weights.safetensors"] {
         fs::copy(entity.join("encoder").join(f), dir.join("encoder").join(f)).unwrap();
