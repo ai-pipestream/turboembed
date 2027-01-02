@@ -36,7 +36,7 @@ const TEXTS: [&str; 2] = [
 #[tokio::test]
 async fn cosine_prints_the_sum_of_the_same_two_vectors_in_its_parts() {
     let (server, at) = served().await;
-    let pairs = [("server", at.as_str()), ("text", TEXTS[0]), ("text", TEXTS[1])];
+    let pairs = [("server", at.as_str()), ("model", "tiny-bert"), ("text", TEXTS[0]), ("text", TEXTS[1])];
     let out = cosine::run(&Settings::of(&pairs)).await.unwrap();
 
     // The same vectors by the client library's own call, and the sum done
@@ -90,10 +90,8 @@ async fn cosine_prints_the_sum_of_the_same_two_vectors_in_its_parts() {
     let dot: f64 = flat[..width].iter().zip(&flat[width..]).map(|(x, y)| f64::from(*x) * f64::from(*y)).sum();
     assert!((dot - c).abs() < 1e-6, "{dot} and {c}");
 
-    // The model the block names, and a refusal in the server's own words.
-    let named = cosine::run(&Settings::of(&[pairs[0], ("model", "tiny-bert"), pairs[1], pairs[2]])).await.unwrap();
-    assert_eq!(named, out);
-    let unknown = Settings::of(&[pairs[0], ("model", "nobody"), pairs[1], pairs[2]]);
+    // A refusal in the server's own words.
+    let unknown = Settings::of(&[pairs[0], ("model", "nobody"), pairs[2], pairs[3]]);
     let why = cosine::run(&unknown).await.unwrap_err().to_string();
     assert!(why.contains("nobody"), "{why}");
     server.stop().await;

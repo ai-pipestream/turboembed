@@ -90,8 +90,8 @@ async fn the_lessons_command_prints_the_sizes_and_a_row_for_every_query() {
 #[tokio::test]
 async fn more_candidates_never_find_less_and_the_whole_book_finds_everything() {
     let (server, at) = served().await;
-    let model = Model::of(&Settings::of(&[("server", &at)])).await.unwrap();
-    // The first embedding model served, which takes 64 texts in one call.
+    let model = Model::of(&Settings::of(&[("server", &at), ("model", "potion-base-8M")])).await.unwrap();
+    // The model takes 64 texts in one call.
     assert_eq!(model, Model { server: at.clone(), name: "potion-base-8M".into(), per_call: 64 });
     let text = std::fs::read_to_string(turbo_manual_examples::samples::samples().join("constitution.txt")).unwrap();
     let book = sentences(&at, text).await.unwrap();
@@ -120,7 +120,12 @@ async fn more_candidates_never_find_less_and_the_whole_book_finds_everything() {
 async fn a_call_waits_while_every_session_of_the_model_is_in_use() {
     // One session, and four programs that each send it a dozen calls.
     let (server, at) = served().await;
-    let pairs = [("server", at.as_str()), ("sample", "constitution.txt"), ("query", "how a law is made")];
+    let pairs = [
+        ("server", at.as_str()),
+        ("model", "potion-base-8M"),
+        ("sample", "constitution.txt"),
+        ("query", "how a law is made"),
+    ];
     let settings = Settings::of(&pairs);
     let runs =
         tokio::join!(recall::run(&settings), recall::run(&settings), recall::run(&settings), recall::run(&settings));
@@ -134,7 +139,12 @@ async fn a_call_waits_while_every_session_of_the_model_is_in_use() {
 #[tokio::test]
 async fn a_text_of_two_sentences_is_found_whole_and_one_query_has_no_average() {
     let (server, at) = served().await;
-    let one = Settings::of(&[("server", &at), ("sample", "company.txt"), ("query", "who made the phone")]);
+    let one = Settings::of(&[
+        ("server", &at),
+        ("model", "potion-base-8M"),
+        ("sample", "company.txt"),
+        ("query", "who made the phone"),
+    ]);
     let out = recall::run(&one).await.unwrap();
     assert!(out.starts_with("company.txt: 2 sentences, vectors of 32 dimensions from potion-base-8M\n\n"), "{out}");
     let end = "\nrecall@2, with int8 calibrated on 2 sentences and 2 candidates for rescoring\n\n\
@@ -254,6 +264,7 @@ async fn a_single_calibration_sentence_and_large_pool_are_named_as_used() {
     let (server, at) = served().await;
     let out = recall::run(&Settings::of(&[
         ("server", &at),
+        ("model", "potion-base-8M"),
         ("sample", "company.txt"),
         ("query", "a\ncat"),
         ("candidates", "3000"),

@@ -9005,6 +9005,21 @@ var init_licences = __esm({
   }
 });
 
+// demo/web/src/embedmodels.ts
+var ASK = "choose a model";
+function embedBundles(served2) {
+  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED");
+}
+function embedModels(served2) {
+  return embedBundles(served2).map((b) => b.name);
+}
+function embedOff(want, served2) {
+  if (!served2) return "";
+  const names4 = embedModels(served2);
+  if (want && !names4.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+  return names4.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+}
+
 // demo/web/src/tabs/analyze.ts
 init_turbo_typed_annotations_pb();
 
@@ -9028,10 +9043,10 @@ init_turbo_analysis_pb();
 init_dom();
 init_turbo_typed_annotations_pb();
 var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models15) {
+function checkpoints(models8) {
   const unique2 = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model5 of models15.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+  for (const model5 of models8.filter((m) => m.task === "TASK_OPEN_SPAN")) {
     const hash = model5.checkpointSha256;
     if (!hash) continue;
     const previous = unique2.get(hash);
@@ -9039,15 +9054,16 @@ function checkpoints(models15) {
   }
   return [...unique2.values()];
 }
-function members(primary, models15) {
+function members(primary, models8) {
   const previous = new Set(checked());
   const toggle = input("ensemble-enable");
-  const choices = checkpoints(models15);
-  const hash = models15.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  const choices = checkpoints(models8);
+  const hash = models8.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
-  toggle.disabled = choices.length < 2;
+  toggle.disabled = choices.length < 2 || !hash;
+  $("ensemble-picker").title = choices.length > 1 && !hash ? "Choose an NER model first: it casts the first vote." : "";
   $("ensemble-hint").hidden = choices.length !== 1;
-  if (toggle.disabled || !hash) toggle.checked = false;
+  if (toggle.disabled) toggle.checked = false;
   $("ensemble-settings").hidden = !toggle.checked;
   const rest2 = choices.filter((m) => m.checkpointSha256 !== hash).map((m) => m.name);
   $("ensemble-members").replaceChildren(...rest2.map((name) => {
@@ -9728,6 +9744,7 @@ async function run() {
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
     const model5 = select("analyze-model").value;
+    if (!model5 && (profiles.get(select("analyze-profile").value) ?? []).includes("TASK_EMBED")) throw new Error("Choose a model.");
     const open3 = openSpanModels.has(model5);
     const relationModel = open3 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels3 = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
@@ -9949,8 +9966,10 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models15 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models15], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models15]);
+  const models8 = analyzeModels(served, required);
+  const needed = required.includes("TASK_EMBED");
+  const none = needed ? models8.length > 1 ? [ASK] : [] : ["none"];
+  options(select("analyze-model"), [...none.map(() => ""), ...models8], [...none, ...models8], "no model is served for this profile");
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -9976,13 +9995,7 @@ function init2() {
     options(select("analyze-relation-model"), ["", ...relationModels], ["none", ...relationModels]);
     groups();
   });
-  $("ensemble-enable").addEventListener("change", () => {
-    const model5 = select("analyze-model");
-    if ($("ensemble-enable").checked && !openSpanModels.has(model5.value)) {
-      model5.value = checkpoints(served)[0]?.name ?? "";
-    }
-    groups();
-  });
+  $("ensemble-enable").addEventListener("change", groups);
   select("analyze-profile").addEventListener("change", () => {
     modelOptions();
     groups();
@@ -13009,8 +13022,10 @@ function init13() {
   const refreshButton = $("search-refresh");
   refreshButton.addEventListener("click", () => void busy(refreshButton, list3));
   const served2 = () => {
-    const embed3 = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
-    options(select2("search-create-bundle"), embed3.map((b) => b.name), embed3.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
+    const embed3 = embedBundles(caps);
+    const choose = embed3.length > 1 ? [["", ASK]] : [];
+    const offer = [...choose, ...embed3.map((b) => [b.name, `${b.name} (dim ${b.widths[0] ?? "?"})`])];
+    options(select2("search-create-bundle"), offer.map(([name]) => name), offer.map(([, label]) => label), whyNone("embedding model"));
     const rerank2 = caps?.bundles.filter((b) => b.task === "TASK_RERANK").map((b) => b.name) ?? [];
     if (caps) options(select2("search-rerank"), ["", ...rerank2], ["no rerank", ...rerank2]);
     else options(select2("search-rerank"), [], void 0, reachable() === false ? "the server is not reachable" : "no rerank");
@@ -13042,6 +13057,13 @@ function param2(p) {
 }
 function texts(name, values2) {
   return { name, datatype: "BYTES", shape: [BigInt(values2.length)], contents: { bytesContents: values2.map((t) => utf8.encode(t)) } };
+}
+function servedFor(task) {
+  return (caps2?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+}
+function firstPick(task) {
+  const names4 = servedFor(task);
+  return names4.length === 1 ? names4[0] : "";
 }
 function output(reply, name) {
   const i = reply.outputs.findIndex((o) => o.name === name);
@@ -13141,7 +13163,7 @@ function init14() {
   const kinds3 = [["sem-embed", "TASK_EMBED", "embedding model"], ["sem-rerank", "TASK_RERANK", "reranker"], ["sem-qa", "TASK_EXTRACTIVE_QA", "QA model"]];
   const served2 = () => {
     for (const [id, task, what] of kinds3) {
-      const names4 = caps2?.bundles.filter((b) => b.task === task).map((b) => b.name) ?? [];
+      const names4 = servedFor(task);
       if (id !== "sem-embed") $(`${id}-pick`).hidden = names4.length === 0;
       if (id === "sem-qa") $("sem-topk-pick").hidden = names4.length === 0;
       if (!names4.length) {
@@ -13151,13 +13173,13 @@ function init14() {
       const first3 = !select3(id).dataset.filled;
       options(select3(id), ["", ...names4], ["none", ...names4]);
       select3(id).dataset.filled = "yes";
-      if (first3 && !offered(recall(id), ["", ...names4])) select3(id).value = names4[0];
+      if (first3 && !offered(recall(id), ["", ...names4])) select3(id).value = firstPick(task);
     }
   };
   onReset("semantic", () => {
     for (const [id, task] of kinds3) {
-      const first3 = caps2?.bundles.find((b) => b.task === task)?.name;
-      if (first3) select3(id).value = first3;
+      const first3 = firstPick(task);
+      if (servedFor(task).length) select3(id).value = first3;
     }
   });
   onCapabilities((c) => {
@@ -18255,14 +18277,22 @@ function globe(label, reduced) {
   };
 }
 
+// demo/web/src/learn/modelpick.ts
+function modelChoice(names4, served2, key4 = "model", label = "Model") {
+  return { kind: "choice", key: key4, label, ask: ASK, options: names4.map((name) => ({ value: name, label: [name, where(served2, name)].filter(Boolean).join(" on ") })) };
+}
+function modelIn(settings, names4, key4 = "model") {
+  const own4 = settings.one(key4);
+  if (own4) return own4;
+  if (names4.length > 1) throw new Error("Choose a model.");
+  return names4[0] ?? "";
+}
+
 // demo/web/src/learn/runs/centroids.ts
 var TEMPERATURE = 0.1;
 var THRESHOLD = 0.15;
 var FRAME_MS2 = 3200;
 var MOVE_MS2 = 1400;
-function models2(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 var sent = /* @__PURE__ */ new WeakMap();
 var DIAL_STEP = 2;
 function dial(temperature) {
@@ -18278,17 +18308,13 @@ function between(n3, length2) {
 var centroids2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models2(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const examples = { kind: "lines", key: "example", label: "Examples, one per line, as label: sentence", values: settings.all("example") };
     const texts3 = { kind: "lines", key: "text", label: "New sentences to label, one per line", values: settings.all("text") };
     if (settings.one("model")) return [examples, texts3];
-    const options2 = models2(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, examples, texts3];
+    return [modelChoice(embedModels(ctx.served), ctx.served), examples, texts3];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -18296,7 +18322,7 @@ var centroids2 = recipe({
     const texts3 = settings.all("text");
     const all = [...examples.map((e) => e.text), ...texts3];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models2(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }]
     });
     sent.set(request, { examples, texts: texts3 });
@@ -19843,23 +19869,18 @@ var FLOAT32 = "vectors";
 var INT8 = "vectors_int8";
 var BINARY = "vectors_ubinary";
 var CALIBRATE = [2, 10, 100, 1e3];
-function models3(ctx) {
-  return (ctx.served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
+function models2(ctx) {
+  return embedModels(ctx.served);
 }
 function modelOff(settings, ctx) {
-  const [want, served2] = [settings.one("model"), models3(ctx)];
-  if (!ctx.served) return "";
-  if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  if (!served2.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
-  return "";
+  return embedOff(settings.one("model"), ctx.served);
 }
 function bookOff(settings, ctx) {
   return modelOff(settings, ctx) || (!ctx.served || listed4() ? "" : "This page has no sample texts to search: they come with the workbench.");
 }
 function modelPick(settings, ctx) {
   if (settings.one("model")) return [];
-  const named11 = (name) => [name, where(ctx.served, name)].filter(Boolean).join(" on ");
-  return [{ kind: "choice", key: "model", label: "Model", options: models3(ctx).map((name) => ({ value: name, label: named11(name) })) }];
+  return [modelChoice(models2(ctx), ctx.served)];
 }
 var calibrateOf = (settings) => countOf2(settings, "calibrate") ?? 100;
 function bookPicks(settings, ctx) {
@@ -21338,7 +21359,7 @@ var context = recipe({
     const query = (settings.one("query") ?? "").trim();
     if (!query) throw new Error("there is no question: write one in the box");
     const request = create(DocumentWindowRequestSchema, { graph: keptGraph(settings, ctx), view: 0, offsets: 0 /* UTF8 */, filterLayers: [LAYER2] });
-    asked2.set(request, { model: settings.one("model") ?? models3(ctx)[0] ?? "", query, graph: graphName(settings) });
+    asked2.set(request, { model: modelIn(settings, models2(ctx)), query, graph: graphName(settings) });
     return request;
   },
   async call(request, ctx) {
@@ -21486,11 +21507,8 @@ function vectorNote(model5, on, raw) {
 // demo/web/src/learn/runs/cosine.ts
 var FRAME_MS6 = 2600;
 var MOVE_MS6 = 1200;
-function models4(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 function model2(settings, ctx) {
-  return settings.one("model") ?? models4(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 var PAIR = "This example compares two sentences. Put exactly two lines in the box.";
 function paired(vectors) {
@@ -21499,16 +21517,12 @@ function paired(vectors) {
 var cosine2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models4(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Two sentences, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts3];
-    const options2 = models4(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts3];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts3];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -21638,20 +21652,13 @@ init_esm();
 init_turbo_analysis_pb();
 var PROFILE = "default-v1";
 var MAX_TOKENS = 64;
-function models5(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 function cutOff(settings, ctx) {
-  const [want, served2] = [settings.one("model"), models5(ctx.served)];
-  if (!ctx.served) return "";
-  if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return embedOff(settings.one("model"), ctx.served);
 }
 function cutPicks(settings, ctx) {
   const text = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
   if (settings.one("model")) return [text];
-  const options2 = models5(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-  return [text, { kind: "choice", key: "model", label: "Model", options: options2 }];
+  return [text, modelChoice(embedModels(ctx.served), ctx.served)];
 }
 function maxTokens(settings) {
   const given = settings.one("max-tokens");
@@ -21667,7 +21674,7 @@ function cutRequest(settings, ctx, max = maxTokens(settings)) {
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? models5(ctx.served)[0] ?? "",
+    model: modelIn(settings, embedModels(ctx.served)),
     typedResult: {},
     chunkBudget: { maxTokens: max }
   });
@@ -22560,11 +22567,8 @@ function similarity(box6, texts3, vectors) {
 }
 
 // demo/web/src/learn/runs/embed.ts
-function models6(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 function model3(settings, ctx) {
-  return settings.one("model") ?? models6(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 function matched(texts3, vectors) {
   const count8 = (n3, what) => `${n3} ${what}${n3 === 1 ? "" : "s"}`;
@@ -22573,16 +22577,12 @@ function matched(texts3, vectors) {
 var embedding = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models6(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Texts, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts3];
-    const options2 = models6(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts3];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts3];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -23828,9 +23828,6 @@ function codeOf(name) {
 var FRAME_MS9 = 3e3;
 var MOVE_MS9 = 700;
 var made5 = /* @__PURE__ */ new WeakMap();
-function firstModel(ctx) {
-  return (ctx.served?.bundles ?? []).find((b) => b.task === "TASK_EMBED")?.name ?? "";
-}
 function graphRequest(settings, ctx) {
   const paragraphs = settings.all("text");
   if (!paragraphs.length) throw new Error("there is no text to analyze: write one paragraph or more in the box, one per line");
@@ -23839,7 +23836,7 @@ function graphRequest(settings, ctx) {
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? firstModel(ctx),
+    model: modelIn(settings, embedModels(ctx.served)),
     typedResult: { view: 0, offsets: 0 /* UTF8 */ },
     ...budget ? { chunkBudget: budget } : {}
   });
@@ -24244,9 +24241,6 @@ var K2 = 3;
 var SEED = 1;
 var RESTARTS = 50;
 var MOST_RESTARTS = 500;
-function models7(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 function whole2(settings, key4, otherwise, least) {
   const text = settings.one(key4);
   if (text === void 0) return otherwise;
@@ -24268,16 +24262,12 @@ function compare2(rows6, k, restarts) {
 var kmeansRun = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models7(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts3 = { kind: "lines", key: "text", label: "Sentences to group, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts3];
-    const options2 = models7(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts3];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts3];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -24287,7 +24277,7 @@ var kmeansRun = recipe({
     const restarts = Math.min(MOST_RESTARTS, whole2(settings, "restarts", RESTARTS, 0));
     if (texts3.length < k) throw new Error(`k-means needs at least ${k} sentences to make ${k} clusters, and has ${texts3.length}`);
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models7(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts3.length)], contents: { bytesContents: texts3.map((t) => encoder.encode(t)) } }]
     });
     sent2.set(request, { texts: texts3, k, seed, restarts });
@@ -24756,7 +24746,7 @@ var FRAME_MS11 = 3800;
 var MOVE_MS11 = 1900;
 var MOST_ROWS2 = 24;
 var IDLE7 = "Point at a word, a stem or a lemma to see what a search for it finds.";
-var models8 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => [TAGS, LEMMAS].every((s2) => b.headSteps.includes(s2))).map((b) => b.name);
+var models3 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => [TAGS, LEMMAS].every((s2) => b.headSteps.includes(s2))).map((b) => b.name);
 function wordsOf3(typed2) {
   const layer3 = (id) => new Map(annotationsOf(typed2, id).map((a2) => [placeOf(a2), a2.value]));
   const [stops3, stems2, tags, lemmas2] = ["turbo:stopwords", "turbo:stems", "turbo:pos", "turbo:lemmas"].map(layer3);
@@ -24784,16 +24774,16 @@ var lemmas = recipe({
   off: (settings, ctx) => {
     if (!ctx.served) return "";
     const want = settings.one("model");
-    if (want && !models8(ctx).includes(want)) return `The server does not serve the model ${want}, or it gives no lemmas. Load it in the workbench's Models tab.`;
-    if (models8(ctx).length) return "";
+    if (want && !models3(ctx).includes(want)) return `The server does not serve the model ${want}, or it gives no lemmas. Load it in the workbench's Models tab.`;
+    if (models3(ctx).length) return "";
     const lacks = [LEMMAS, TAGS].map((name) => unmet({ kind: "step", name }, ctx.served, null)).find((why) => why);
     return lacks ?? "No single model on this server gives both parts of speech and lemmas. Load one that does in the workbench's Models tab.";
   },
   picks: (settings, ctx) => [
     { kind: "lines", key: "text", label: "The text, in English", values: settings.all("text"), whole: true },
-    ...settings.one("model") ? [] : [{ kind: "choice", key: "model", label: "Model", options: models8(ctx).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]
+    ...settings.one("model") ? [] : [modelChoice(models3(ctx), ctx.served)]
   ],
-  request: (settings, ctx) => create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: [...STEPS4], model: settings.one("model") ?? models8(ctx)[0] ?? "", typedResult: { view: 0, offsets: 1 /* UTF16 */ } }),
+  request: (settings, ctx) => create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: [...STEPS4], model: modelIn(settings, models3(ctx)), typedResult: { view: 0, offsets: 1 /* UTF16 */ } }),
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3) {
     const typed2 = typedOf(answer3);
@@ -25613,14 +25603,14 @@ function readModel(value, line2) {
 }
 function readModels(values2) {
   if (!values2.length) throw new Error("This block has no model line. It needs one for each card.");
-  const models15 = [];
+  const models8 = [];
   values2.forEach((v, i) => {
     const model5 = readModel(v, i + 1);
-    const before2 = models15.findIndex((m) => m.id === model5.id);
+    const before2 = models8.findIndex((m) => m.id === model5.id);
     if (before2 >= 0) throw new Error(`Model line ${i + 1} names ${model5.id} again. Model line ${before2 + 1} has it already: name each model once.`);
-    models15.push(model5);
+    models8.push(model5);
   });
-  return models15;
+  return models8;
 }
 function sampleOf(lines2) {
   const said4 = lines2.map((l) => l.trim()).filter(Boolean);
@@ -26788,8 +26778,13 @@ function mount(block, recipe2, page2) {
   const command = rust?.querySelector("p code") ?? null;
   const showCommand = () => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   const lineKeys = [];
+  const asked9 = [];
   const given = {};
-  const empty = () => lineKeys.some((k) => !(chosen[k] ?? given[k]).length);
+  const missing3 = () => {
+    const open3 = asked9.find((a2) => !chosen[a2.key].length);
+    if (open3) return `${open3.ask[0].toUpperCase()}${open3.ask.slice(1)} to run.`;
+    return lineKeys.some((k) => !(chosen[k] ?? given[k]).length) ? "Write at least one line to run." : "";
+  };
   let running4 = null;
   let revision = 0;
   const changed2 = (key4, values2) => {
@@ -26803,9 +26798,9 @@ function mount(block, recipe2, page2) {
     revision++;
     running4?.abort();
     answer3.replaceChildren();
-    run6.disabled = running4 !== null || empty();
+    run6.disabled = running4 !== null || missing3() !== "";
     status3.className = "turbo-status";
-    status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
+    status3.textContent = missing3() || "Changed. Press Run.";
   };
   const picks = [];
   const boxes = [];
@@ -26815,11 +26810,15 @@ function mount(block, recipe2, page2) {
     if (p.kind === "choice") {
       if (p.options.length === 1) chosen[p.key] = [p.options[0].value];
       if (p.options.length < 2) continue;
-      const select5 = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
-      select5.value = p.now ?? p.options[0].value;
-      chosen[p.key] = [select5.value];
+      const start4 = p.now ?? (p.ask ? "" : p.options[0].value);
+      const offered2 = start4 || !p.ask ? p.options : [{ value: "", label: p.ask }, ...p.options];
+      const select5 = el("select", {}, offered2.map((o) => el("option", { value: o.value, text: o.label })));
+      select5.value = start4;
+      const values2 = () => select5.value || !p.ask ? [select5.value] : [];
+      if (!start4 && p.ask) asked9.push({ key: p.key, ask: p.ask });
+      chosen[p.key] = values2();
       select5.addEventListener("change", () => {
-        changed2(p.key, [select5.value]);
+        changed2(p.key, values2());
         p.onChoice?.(select5.value);
       });
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
@@ -26880,6 +26879,10 @@ function mount(block, recipe2, page2) {
     }
   }
   showCommand();
+  if (!why.length && missing3()) {
+    run6.disabled = true;
+    status3.textContent = missing3();
+  }
   stop6.addEventListener("click", () => running4?.abort());
   run6.addEventListener("click", async () => {
     if (running4 || run6.disabled) return;
@@ -26955,7 +26958,7 @@ function mount(block, recipe2, page2) {
       }
       open2.delete(mine);
       running4 = null;
-      run6.disabled = empty();
+      run6.disabled = missing3() !== "";
       stop6.hidden = true;
       block.removeAttribute("aria-busy");
       if (drew && call.open) showCall();
@@ -27697,16 +27700,16 @@ function rowsFor(clients2) {
   return rows6;
 }
 function modelsRequest(settings) {
-  const models15 = readModels(settings.all("model"));
+  const models8 = readModels(settings.all("model"));
   const sample2 = sampleOf(settings.all("text"));
   const request = create(ListModelCatalogRequestSchema);
-  settled2.set(request, { models: models15, sample: sample2, question: (settings.one("question") ?? "").trim() });
+  settled2.set(request, { models: models8, sample: sample2, question: (settings.one("question") ?? "").trim() });
   return request;
 }
 function noCatalog(e) {
   return e instanceof ConnectError && e.code === Code.Unimplemented;
 }
-var models9 = recipe({
+var models4 = recipe({
   method: TurboCatalogService.method.listModelCatalog,
   // Never off: the block says itself what is missing.
   off: () => "",
@@ -28902,9 +28905,6 @@ function nearScenes(p) {
 // demo/web/src/learn/runs/nearest.ts
 var FRAME_MS13 = 3200;
 var MOVE_MS13 = 1400;
-function models10(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 var ONE_LINE = "Write the description on one line.";
 function sentences2(settings) {
   if (settings.all("query").filter((q2) => q2.trim()).length > 1) throw new Error(ONE_LINE);
@@ -28918,24 +28918,20 @@ var sent4 = /* @__PURE__ */ new WeakMap();
 var nearest2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models10(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const query = { kind: "lines", key: "query", label: "The sentence to match", values: settings.all("query") };
     const texts3 = { kind: "lines", key: "text", label: "Sentences to rank, one per line", values: settings.all("text") };
     if (settings.one("model")) return [query, texts3];
-    const options2 = models10(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, query, texts3];
+    return [modelChoice(embedModels(ctx.served), ctx.served), query, texts3];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
     const { query, texts: texts3 } = sentences2(settings);
     const all = [query, ...texts3];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models10(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }]
     });
     sent4.set(request, { query, texts: texts3 });
@@ -31637,7 +31633,7 @@ function step(settings) {
       throw new Error("Choose rules, head or open.");
   }
 }
-function models11(settings, ctx) {
+function models5(settings, ctx) {
   return (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(step(settings))).map((b) => b.name);
 }
 function stretches(text, mentions) {
@@ -31659,7 +31655,7 @@ var entities = recipe({
     const which = step(settings);
     if (!ctx.served || which === RULES) return "";
     const want = settings.one("model");
-    const names4 = models11(settings, ctx);
+    const names4 = models5(settings, ctx);
     if (want ? names4.includes(want) : names4.length) return "";
     const needs3 = which === HEAD2 ? "an entity tagger" : "a GLiNER package after checking and accepting its terms";
     return `Load ${needs3} for ${which} on the server. This lesson downloads nothing.`;
@@ -31667,12 +31663,12 @@ var entities = recipe({
   picks(settings, ctx) {
     const picks = [{ kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true }];
     if (step(settings) === OPEN3) picks.push({ kind: "line", key: "labels", label: "Labels, separated by commas", value: settings.one("labels") ?? "" });
-    if (step(settings) !== RULES && !settings.one("model")) picks.push({ kind: "choice", key: "model", label: "Model", options: models11(settings, ctx).map((name) => ({ value: name, label: name })) });
+    if (step(settings) !== RULES && !settings.one("model")) picks.push(modelChoice(models5(settings, ctx), ctx.served));
     return picks;
   },
   request(settings, ctx) {
     const which = step(settings);
-    const model5 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
+    const model5 = which === RULES ? "" : modelIn(settings, models5(settings, ctx));
     const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
     const labels3 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
     if (which === OPEN3 && labels3.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
@@ -31884,20 +31880,20 @@ init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
 var [PARSE, TAGS2] = ["turbo-tagger:dependencies", "turbo-tagger:pos"];
 var stepsOf3 = (tags) => ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", PARSE, ...tags ? [TAGS2] : []];
-var models12 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(PARSE)).map((b) => ({ name: b.name, tags: b.headSteps.includes(TAGS2) }));
+var models6 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(PARSE)).map((b) => ({ name: b.name, tags: b.headSteps.includes(TAGS2) }));
 function parserOff(settings, ctx) {
   if (!ctx.served) return "";
   const want = settings.one("model");
-  if (want && !models12(ctx).some((m) => m.name === want)) return `The server does not serve the model ${want}, or it is no parser. Load it in the workbench's Models tab.`;
+  if (want && !models6(ctx).some((m) => m.name === want)) return `The server does not serve the model ${want}, or it is no parser. Load it in the workbench's Models tab.`;
   return unmet({ kind: "step", name: PARSE }, ctx.served, null);
 }
 var parserPicks = (settings, ctx) => [
   { kind: "lines", key: "text", label: "The text, in English", values: settings.all("text"), whole: true },
-  ...settings.one("model") ? [] : [{ kind: "choice", key: "model", label: "Model", options: models12(ctx).map(({ name }) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]
+  ...settings.one("model") ? [] : [modelChoice(models6(ctx).map((m) => m.name), ctx.served)]
 ];
 function parserRequest(settings, ctx) {
-  const model5 = settings.one("model") ?? models12(ctx)[0]?.name ?? "";
-  const tags = models12(ctx).some((m) => m.name === model5 && m.tags);
+  const model5 = modelIn(settings, models6(ctx).map((m) => m.name));
+  const tags = models6(ctx).some((m) => m.name === model5 && m.tags);
   return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: stepsOf3(tags), model: model5, typedResult: { view: 0, offsets: 1 /* UTF16 */ } });
 }
 function parsesOf(typed2) {
@@ -33076,13 +33072,12 @@ var relations = recipe({
     return "Load both an entity model for turbo:gliner and a relation model for turbo:zero-shot-relations. Check the terms in Setting up.";
   },
   picks(settings, ctx) {
-    const options2 = (step2) => names3(ctx, step2).map((name) => ({ value: name, label: name }));
     const picks = [
       { kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true },
       { kind: "line", key: "labels", label: "Relation labels, separated by commas", value: settings.one("labels") ?? "" }
     ];
-    if (settings.one("model") === void 0) picks.push({ kind: "choice", key: "model", label: "Entity model", options: options2(entity) });
-    if (settings.one("relation-model") === void 0) picks.push({ kind: "choice", key: "relation-model", label: "Relation model", options: options2(relation) });
+    if (settings.one("model") === void 0) picks.push(modelChoice(names3(ctx, entity), ctx.served, "model", "Entity model"));
+    if (settings.one("relation-model") === void 0) picks.push(modelChoice(names3(ctx, relation), ctx.served, "relation-model", "Relation model"));
     return picks;
   },
   request(settings, ctx) {
@@ -33093,8 +33088,8 @@ var relations = recipe({
     return create(AnalyzePipelineRequestSchema, {
       docId: "lesson",
       text,
-      model: settings.one("model") ?? names3(ctx, entity)[0],
-      relationModel: settings.one("relation-model") ?? names3(ctx, relation)[0],
+      model: modelIn(settings, names3(ctx, entity)),
+      relationModel: modelIn(settings, names3(ctx, relation), "relation-model"),
       steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:subwords", entity, relation],
       openSpan: { labels: ["person", "organization", "location"], threshold: 0.5 },
       relations: { labels: labels3, threshold: 0.5, withinSentence: true }
@@ -33284,10 +33279,11 @@ var search2 = recipe({
   method: TurboSearchService.method.search,
   lead: true,
   calls: () => 6,
-  off(_settings, ctx) {
-    return ctx.forwarded ? "" : "This workbench did not list the writes it allows.";
+  off(settings, ctx) {
+    return ctx.forwarded ? embedOff(settings.one("model"), ctx.served) : "This workbench did not list the writes it allows.";
   },
-  picks: (settings) => [
+  picks: (settings, ctx) => [
+    ...settings.one("model") ? [] : [modelChoice(embedModels(ctx.served), ctx.served)],
     { kind: "line", key: "query", label: "Search for", value: settings.one("query") ?? "" },
     { kind: "choice", key: "fusion", label: "Combine by", now: settings.one("fusion") ?? "score", options: [
       { value: "score", label: "Score" },
@@ -33316,12 +33312,13 @@ var search2 = recipe({
         ]
       } } }
     });
-    input2.set(request, texts3);
+    input2.set(request, { texts: texts3, model: modelIn(settings, embedModels(ctx.served)) });
     return request;
   },
   async call(request, ctx) {
-    const docs = input2.get(request).map((text, i) => ({ id: `doc-${i + 1}`, text }));
-    const bundle = ctx.served?.bundles.find((b) => b.task === "TASK_EMBED");
+    const { texts: texts3, model: model5 } = input2.get(request);
+    const docs = texts3.map((text, i) => ({ id: `doc-${i + 1}`, text }));
+    const bundle = embedBundles(ctx.served).find((b) => b.name === model5);
     if (!bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding bundle for the index space.");
     const { id, revision, sha256 } = bundle.model;
     const { indexName } = request;
@@ -33443,17 +33440,17 @@ function readings4(request, reply) {
     return { ...base2, before: chars2.slice(0, start4).join(""), answer: surface, after: chars2.slice(end2).join(""), label: `Answer ${start4}..${end2}` };
   });
 }
+var models7 = (task, ctx) => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
 var answers2 = recipe({
   method: AnalysisService.method.rerankAndHighlight,
   lead: true,
   off: () => "",
   calls: () => 2,
   picks(settings, ctx) {
-    const models15 = (task) => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => ({ value: b.name, label: b.name }));
     return [
       { kind: "line", key: "query", label: "Question", value: settings.one("query") ?? "" },
-      { kind: "choice", key: "model", label: "Reranker", options: models15("TASK_RERANK") },
-      { kind: "choice", key: "qa-model", label: "Answer model", options: models15("TASK_EXTRACTIVE_QA") },
+      modelChoice(models7("TASK_RERANK", ctx), ctx.served, "model", "Reranker"),
+      modelChoice(models7("TASK_EXTRACTIVE_QA", ctx), ctx.served, "qa-model", "Answer model"),
       { kind: "lines", key: "text", label: "One passage per line", values: settings.all("text") }
     ];
   },
@@ -33463,12 +33460,11 @@ var answers2 = recipe({
     if (!query || [...query].length > 48 || !texts3.length || texts3.length > 5 || texts3.some((t) => !t.trim() || [...t].length > 120)) {
       throw new Error("Give a question up to 48 characters and one to five passages of up to 120 each.");
     }
-    const first3 = (task) => ctx.served?.bundles.find((b) => b.task === task)?.name;
     return create(RerankAndHighlightRequestSchema, {
       query,
       offsets: 2 /* CODE_POINT */,
-      rerankModel: settings.one("model") ?? first3("TASK_RERANK") ?? "passages",
-      qaModel: settings.one("qa-model") ?? first3("TASK_EXTRACTIVE_QA") ?? "answers",
+      rerankModel: modelIn(settings, models7("TASK_RERANK", ctx)),
+      qaModel: modelIn(settings, models7("TASK_EXTRACTIVE_QA", ctx), "qa-model"),
       highlightMode: 3 /* EXTRACTIVE_QA */,
       highlightTopK: texts3.length,
       maxSnippetsPerCandidate: 1,
@@ -33649,8 +33645,8 @@ var distill = recipe({
         else throw new Error("Unexpected training receipt.");
       }
       if (!trained?.verified || !trained.served || trained.dims !== request.pcaDims) throw new Error("Missing verified model at the requested width.");
-      const { models: models15 } = await training2.listStaticModels({}, { signal });
-      if (!models15.some((m) => m.name === name && m.manifestSha256 === trained?.manifestSha256 && m.served && m.verified)) throw new Error("The model is not listed as served and verified.");
+      const { models: models8 } = await training2.listStaticModels({}, { signal });
+      if (!models8.some((m) => m.name === name && m.manifestSha256 === trained?.manifestSha256 && m.served && m.verified)) throw new Error("The model is not listed as served and verified.");
       const table3 = await compare3(ctx, name, texts3);
       if (table3.width !== request.pcaDims) throw new Error("Unexpected vector width.");
       const head2 = el("thead", {}, el("tr", {}, ["Lines", `Teacher (${base2.width})`, `Static (${table3.width})`].map((text) => el("th", { scope: "col", text }))));
@@ -33784,7 +33780,8 @@ async function watch4(box6, request, settings, ctx) {
   const { signal, clients: { search: search3, vocabulary: vocabulary2 } } = ctx;
   const indexName = request.collectionName;
   const collectionName = indexName;
-  const bundle = ctx.served?.bundles.find((b) => b.task === "TASK_EMBED");
+  const model5 = modelIn(settings, embedModels(ctx.served));
+  const bundle = embedBundles(ctx.served).find((b) => b.name === model5);
   if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
   const { id, revision, sha256 } = bundle.model;
   const [collections, existing] = await Promise.all([search3.listCollections({}, { signal, timeoutMs }), vocabulary2.listVocabularies({}, { signal, timeoutMs })]);
@@ -33839,11 +33836,13 @@ var drift = recipe({
     const { limits: l } = await ctx.clients.vocabulary.listDictionaryFormats({}, { signal: ctx.signal, timeoutMs });
     limits2.set(ctx.clients, l?.admin && l.store ? "" : "Start an isolated server with --admin and --vocabulary-dir.");
   },
-  off(_settings, ctx) {
+  off(settings, ctx) {
     if (ctx.source.kind !== "live") return "";
-    return ctx.forwarded ? limits2.get(ctx.clients) ?? "Could not check vocabulary permissions." : "This workbench did not list its writes.";
+    if (!ctx.forwarded) return "This workbench did not list its writes.";
+    return (limits2.get(ctx.clients) ?? "Could not check vocabulary permissions.") || embedOff(settings.one("model"), ctx.served);
   },
-  picks: (s2) => [
+  picks: (s2, ctx) => [
+    ...s2.one("model") ? [] : [modelChoice(embedModels(ctx.served), ctx.served)],
     { kind: "lines", key: "seed", label: "Learn from", values: s2.all("seed") },
     { kind: "lines", key: "text", label: "Index one line at a time", values: s2.all("text") }
   ],
@@ -34519,7 +34518,7 @@ var quantize = recipe({
   // The ranges come from the server, so before the first run the request has none.
   request(settings, ctx) {
     const want = textOf7(settings);
-    const model5 = settings.one("model") ?? models3(ctx)[0] ?? "";
+    const model5 = modelIn(settings, models2(ctx));
     const request = formsRequest(model5, [want.text], known(want.file, model5, want.calibrate).calibration?.ranges);
     asked5.set(request, want);
     return request;
@@ -34889,7 +34888,7 @@ var recall3 = recipe({
   // The sentences and the ranges come from the server, so before the first run the request has the queries alone.
   request(settings, ctx) {
     const want = askedOf(settings);
-    const model5 = settings.one("model") ?? models3(ctx)[0] ?? "";
+    const model5 = modelIn(settings, models2(ctx));
     const before2 = known(want.file, model5, want.calibrate);
     const request = formsRequest(model5, [...want.queries, ...before2.sentences ?? []].slice(0, before2.perCall), before2.calibration?.ranges);
     asked6.set(request, want);
@@ -36516,9 +36515,6 @@ function timeline3(run6, reduced) {
 var PROFILE2 = "default-v1";
 var CANCEL_AFTER = [2, 4, 6, 8];
 var DEADLINES = [1, 20, 50, 100, 200, 1e3];
-function models13(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 var named9 = (v) => /^\d+$/.test(v) ? group(Number(v)) : v;
 function arrivalOf(event2, at7) {
   const seq = Number(event2.sequence);
@@ -36547,17 +36543,15 @@ function endOf(e, cancelled2, stopped2, deadline) {
 var stream = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models13(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    if (!served2.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    const off2 = embedOff(settings.one("model"), ctx.served);
+    if (off2 || !ctx.served) return off2;
     return listed4() ? "" : "This page has no sample texts to send: they come with the workbench.";
   },
   ready: (settings) => loadSample(sampleFile(settings)),
   picks(settings, ctx) {
     const picks = [samplePick(sampleFile(settings))];
     if (!settings.one("model")) {
-      picks.push({ kind: "choice", key: "model", label: "Model", options: models13(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
+      picks.push(modelChoice(embedModels(ctx.served), ctx.served));
     }
     const after2 = settings.one("stop-after");
     if (after2 !== void 0) picks.push(choiceOf("stop-after", "Cancel", after2, CANCEL_AFTER, (v) => `after event ${named9(v)}`));
@@ -36568,7 +36562,7 @@ var stream = recipe({
   request(settings, ctx) {
     countOf2(settings, "stop-after");
     countOf2(settings, "deadline-ms");
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE2, model: settings.one("model") ?? models13(ctx.served)[0] ?? "" });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE2, model: modelIn(settings, embedModels(ctx.served)) });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3) {
@@ -36789,12 +36783,12 @@ function copiesOff(settings, ctx) {
   if (!ctx.served) return "";
   const gpu = settings.one("device") === "gpu" ? noGpu(ctx.served) : "";
   if (gpu) return gpu;
-  const have = models3(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const missing3 = namesOf5(settings).filter((n3) => !have.includes(n3));
   return missing3.length ? `The server has no embedding model under the ${missing3.length > 1 ? "names" : "name"} ${both2(missing3)}. This lesson has the command that serves ${missing3.length > 1 ? "them" : "it"}.` : "";
 }
 function groupsOf2(ctx) {
-  const have = models3(ctx);
+  const have = embedBundles(ctx.served).map((b) => b.name);
   const by = /* @__PURE__ */ new Map();
   for (const b of ctx.served?.bundles ?? []) {
     if (!b.model || !have.includes(b.name)) continue;
@@ -37527,25 +37521,19 @@ function tokenRows(doc2, f, label) {
 // demo/web/src/learn/runs/tokens.ts
 var SENTENCES = "turbo-sentdetect:rules";
 var PIECES = "turbo:subwords";
-function models14(served2) {
-  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 function modelOf(settings, ctx) {
-  return settings.one("model") ?? models14(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 function modelPick2(settings, ctx) {
-  const served2 = models14(ctx.served);
   const own4 = settings.one("model");
-  const order = own4 && served2.includes(own4) ? [own4, ...served2.filter((m) => m !== own4)] : served2;
-  return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
+  const names4 = embedModels(ctx.served);
+  const order = own4 ? [own4, ...names4.filter((name) => name !== own4)] : names4;
+  return { ...modelChoice(order, ctx.served), ...own4 ? { now: own4 } : {} };
 }
 var tokens = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models14(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks: (settings, ctx) => [{ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true }, modelPick2(settings, ctx)],
   request: (settings, ctx) => create(AnalyzePipelineRequestSchema, {
@@ -39847,7 +39835,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { answers: answers2, atlas, blocks: blocks2, catalog: catalog3, centroids: centroids2, checks, clients, context, cosine: cosine2, cuts, distill, drift, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { answers: answers2, atlas, blocks: blocks2, catalog: catalog3, centroids: centroids2, checks, clients, context, cosine: cosine2, cuts, distill, drift, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models4, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts

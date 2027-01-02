@@ -127,6 +127,7 @@ test("results offer Copy and Download CSV with the rows they show", async () => 
     assert.equal(vrows[0].length > 2, true);
 
     await page.click("nav.tabs button[data-tab=semantic]");
+    await page.selectOption("#sem-embed", "tiny-bert-bundle");
     await page.click("#sem-run");
     await page.waitForSelector("#sem-sim .take");
     const [nfile] = await Promise.all([page.waitForEvent("download"), page.locator("#sem-sim .take").first().locator("button", { hasText: "Download CSV" }).click()]);
@@ -190,7 +191,7 @@ test("Stop ends an upload to the index and says so", async () => {
     const page = await opened(browser, stack.url, "search");
     await page.waitForSelector("#search-create:not(.off)");
     // The bundle list is read after the status: Create asks for a bundle until it is filled.
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     await page.click("#search-create button[type=submit]");
     await page.waitForSelector("#search-create-note:has-text('Created demo.')");
     // The new index is picked once the list has been read again.

@@ -9,6 +9,7 @@ import { analyzed, finalOf, spanOf } from "../analysis.js";
 import { recipe, type Context, type Pick } from "../contract.js";
 import { constellation } from "../figures/constellation.js";
 import { textOf } from "../viewdoc.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const entity = "turbo:gliner";
 const relation = "turbo:zero-shot-relations";
@@ -92,13 +93,12 @@ export const relations = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>
     return "Load both an entity model for turbo:gliner and a relation model for turbo:zero-shot-relations. Check the terms in Setting up.";
   },
   picks(settings, ctx) {
-    const options = (step: string) => names(ctx, step).map((name) => ({ value: name, label: name }));
     const picks: Pick[] = [
       { kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true },
       { kind: "line", key: "labels", label: "Relation labels, separated by commas", value: settings.one("labels") ?? "" },
     ];
-    if (settings.one("model") === undefined) picks.push({ kind: "choice", key: "model", label: "Entity model", options: options(entity) });
-    if (settings.one("relation-model") === undefined) picks.push({ kind: "choice", key: "relation-model", label: "Relation model", options: options(relation) });
+    if (settings.one("model") === undefined) picks.push(modelChoice(names(ctx, entity), ctx.served, "model", "Entity model"));
+    if (settings.one("relation-model") === undefined) picks.push(modelChoice(names(ctx, relation), ctx.served, "relation-model", "Relation model"));
     return picks;
   },
   request(settings, ctx) {
@@ -108,8 +108,8 @@ export const relations = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>
     if (!text.trim()) throw new Error("Give a sentence.");
     return create(AnalyzePipelineRequestSchema, {
       docId: "lesson", text,
-      model: settings.one("model") ?? names(ctx, entity)[0],
-      relationModel: settings.one("relation-model") ?? names(ctx, relation)[0],
+      model: modelIn(settings, names(ctx, entity)),
+      relationModel: modelIn(settings, names(ctx, relation), "relation-model"),
       steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:subwords", entity, relation],
       openSpan: { labels: ["person", "organization", "location"], threshold: 0.5 },
       relations: { labels, threshold: 0.5, withinSentence: true },

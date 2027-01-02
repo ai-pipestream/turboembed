@@ -160,12 +160,18 @@ async fn a_view_the_graph_lacks_fails_the_stream_at_complete() {
 
 /// The model tokens of each chunk a profile cuts `text` into under
 /// `budget`, leaving out the rows marked over budget.
-async fn chunk_tokens(c: &mut Analysis, profile: &str, budget: Option<ChunkBudget>) -> Result<Vec<u32>, tonic::Status> {
+async fn chunk_tokens(
+    c: &mut Analysis,
+    profile: &str,
+    model: &str,
+    budget: Option<ChunkBudget>,
+) -> Result<Vec<u32>, tonic::Status> {
     let req = AnalyzePipelineRequest {
         doc_id: "doc-budget".into(),
         text: "One short sentence opens the page. A second one follows it closely. ".repeat(6),
         offsets: OffsetMode::Utf8 as i32,
         profile: profile.into(),
+        model: model.into(),
         chunk_budget: budget,
         typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false }),
         ..Default::default()
@@ -195,16 +201,17 @@ async fn chunk_tokens(c: &mut Analysis, profile: &str, budget: Option<ChunkBudge
 #[tokio::test]
 async fn a_chunk_budget_is_the_chunkers_under_a_profile() {
     let (s, mut c) = serve().await;
-    let default = chunk_tokens(&mut c, "default-v1", None).await.unwrap();
+    let default = chunk_tokens(&mut c, "default-v1", NAME, None).await.unwrap();
     let budget = ChunkBudget { max_tokens: 24, target_tokens: 0, size_weight: 0 };
-    let cut = chunk_tokens(&mut c, "default-v1", Some(budget)).await.unwrap();
+    let cut = chunk_tokens(&mut c, "default-v1", NAME, Some(budget)).await.unwrap();
     assert!(default.iter().any(|&tokens| tokens > 24), "the default budget is wider: {default:?}");
     assert!(!cut.is_empty() && cut.iter().all(|&tokens| tokens <= 24), "{cut:?}");
     assert!(cut.len() > default.len(), "{} chunks, {} by default", cut.len(), default.len());
     // Both fields 0 is the budget left out.
     let zeros = ChunkBudget { max_tokens: 0, target_tokens: 0, size_weight: 0 };
-    assert_eq!(chunk_tokens(&mut c, "default-v1", Some(zeros)).await.unwrap(), default);
-    let e = chunk_tokens(&mut c, "minimal-v1", Some(budget)).await.expect_err("a budget with no chunker was served");
+    assert_eq!(chunk_tokens(&mut c, "default-v1", NAME, Some(zeros)).await.unwrap(), default);
+    let e =
+        chunk_tokens(&mut c, "minimal-v1", "", Some(budget)).await.expect_err("a budget with no chunker was served");
     assert_eq!(e.code(), tonic::Code::InvalidArgument, "{e:?}");
     assert!(e.message().contains("the steps do not include turbo:chunker"), "{e:?}");
     s.stop().await;
@@ -235,6 +242,7 @@ fn chunked(offsets: OffsetMode, chunk_text: bool, pii_output: Option<PiiOutputOp
         text: CHUNKED.into(),
         offsets: offsets as i32,
         steps: steps.into_iter().map(String::from).collect(),
+        model: NAME.into(),
         chunk_budget: Some(ChunkBudget { max_tokens: 24, target_tokens: 0, size_weight: 0 }),
         pii_output,
         typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32, chunk_text }),
@@ -391,6 +399,7 @@ async fn chunk_text_invents_no_row_on_an_empty_or_unchunked_document() {
         .into_iter()
         .map(String::from)
         .collect(),
+        model: NAME.into(),
         typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32, chunk_text }),
         ..Default::default()
     };
@@ -432,6 +441,7 @@ async fn chunk_text_on_the_masked_view_is_that_views_slice() {
         text: text.into(),
         offsets: OffsetMode::Utf16 as i32,
         steps: steps.iter().map(|s| (*s).to_owned()).collect(),
+        model: NAME.into(),
         pii_output,
         typed_result: Some(TypedResultOptions { view, offsets: OffsetMode::Utf16 as i32, chunk_text }),
         ..Default::default()

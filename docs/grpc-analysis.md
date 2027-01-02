@@ -198,7 +198,8 @@ profile that fails: an unknown step, two steps writing one output, a
 step reading what no step writes, a model that is not served or lacks a
 required capability, or a `policy` that is no `--pii-policy` id. The
 refusal names the profile (``profiles[0] `support-tickets-v1`: ...``).
-`turbo:gliner` must fix its `model`, since no model is selected for it.
+A step that runs on a model must have its `model` fixed by the profile, on
+itself or on another step that reads the same request field.
 Until the check, a request for a configured profile is
 `TURBO_E_INVALID_STATE` and `Capabilities` lists only the built-in ones.
 The layers `ProfileCapabilities.layers` lists are those the checked
@@ -220,7 +221,8 @@ if no reload replaced it meanwhile.
 
 Three steps read the request's `query` (`PipelineQuery`, field 20): the
 query `text`, and the served models in `rerank_model` and `qa_model`.
-An empty model field takes the first served model of the step's task.
+A step with its model field empty is refused with
+`TURBO_E_INVALID_ARGUMENT` on field 20.
 
 | Step | Request fields | Layers written |
 |---|---|---|
@@ -552,8 +554,37 @@ coreference steps after the entities.
 the chosen bundle provides, and is refused when the bundle carries no
 head. A head step over a bundle lacking the head, or `req.model` naming
 such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
-`head.*` requirement; with no `req.model`, the pipeline runs on the
-first loaded embed bundle providing every head it needs.
+`head.*` requirement.
+
+#### The model of a call
+
+`req.model` names the one model the steps of a call run on: the subwords,
+the vectors, `turbo:sparse`, `turbo:sat` and the `turbo-tagger:` steps. The
+server picks none. A call with one of these steps, by its profile or by its
+`steps`, and an empty `model` is refused before streaming with
+`TURBO_E_INVALID_ARGUMENT` on field 7, naming the steps:
+
+```text
+profile 'default-v1' runs turbo:subwords, turbo:chunk-vectors on a model and
+names none; set model to a served model that provides them
+```
+
+`Capabilities` lists the served models with what each provides. Steps of two
+models run in two calls, each naming its own, the second starting from the
+first one's graph as its `initial_graph`.
+
+Subwords are one model's pieces, and each step reads those of the model the
+call names. The default `turbo:subwords` are the ones of the call's subword
+step, or of the `initial_graph` it starts from. Where the graph's are another
+model's, the call also writes its own model's as an instance beside them:
+`sparse` in a call with `turbo:sparse`, else `vectors`, which the sparse terms,
+the vectors and `turbo:chunker` read.
+
+A later call reads the instance the graph has. A graph whose instance is a
+third model's is refused with `TURBO_E_INVALID_ARGUMENT` on `initial_graph`.
+The `turbo-tagger:` steps and `turbo:sat` write no instance: they split the
+text with their own tokenizer. `ProjectChunks` counts tokens in the subwords
+the graph's chunks were cut in.
 
 Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
@@ -662,13 +693,12 @@ concepts in one or more loaded schemes configured by
   and `ConceptLinkingOptions.languages`: optional disambiguation threshold,
   fuzzy lexical threshold, and BCP 47 preferred-label language priority order.
 
-When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or a
-served `TASK_EMBED` bundle when `model` is omitted), `turbo:concepts` embeds
-each scheme's concepts once per bundle on the bundle's CPU or GPU session pool,
-caches the resulting vector index on the scheme registration, and runs hybrid
-lexical-alias plus dense vector retrieval and document-coherence scoring. When
-no `TASK_EMBED` bundle is loaded and `model` is empty, `turbo:concepts` runs in
-alias-only mode.
+When `AnalyzePipelineRequest.model` names a `TASK_EMBED` bundle,
+`turbo:concepts` embeds each scheme's concepts once per bundle on the
+bundle's CPU or GPU session pool, caches the resulting vector index on the
+scheme registration, and runs hybrid lexical-alias plus dense vector retrieval
+and document-coherence scoring. With an empty `model` it links by aliases
+alone.
 
 Each linked occurrence is written to `turbo:concepts` and projected in
 `TypedDocumentResult` (`InspectDocumentGraph`, `RoundTripTypedDocument`, and

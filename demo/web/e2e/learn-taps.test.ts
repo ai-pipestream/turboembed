@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
-import { open, openLesson, press, run, scrolled } from "./lesson-page.js";
+import { choose, open, openLesson, press, run, scrolled } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 import { PATH as TREES, withTrees } from "./trees-page.js";
 import { DETECTIVE, MASTS, OLD, STORY, TELESCOPE } from "../test/treefixture.js";
@@ -234,6 +234,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     if (TREES === `/learn/${path}`) await withTrees(page, [DETECTIVE, TELESCOPE, MASTS, OLD, ...STORY]);
     await page.goto(`${url}/learn/${path}`);
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>("figure.turbo-block")].every((b) => b.dataset.turboLive));
+    await choose(page);
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");
     const count = await blocks.count();
     assert.ok(count > 0, "the lesson has a block to run");

@@ -3,12 +3,14 @@
 // after each sentence), and the chunks the server made.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels, embedOff } from "../embedmodels.js";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import type { TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { run, type Units } from "../viz/cuts.js";
 import { annotationsOf, layerOf, spanOf } from "./analysis.js";
 import type { Context, Pick, Settings } from "./contract.js";
 import { where } from "./devices.js";
+import { modelChoice, modelIn } from "./modelpick.js";
 
 /** The profile both chunking blocks run: sentences, subwords, boundary costs, chunks and their vectors. */
 export const PROFILE = "default-v1";
@@ -16,25 +18,16 @@ export const PROFILE = "default-v1";
 /** The budget of a block whose lesson gives none. */
 export const MAX_TOKENS = 64;
 
-/** The served embedding models, in the server's order. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
-
 /** Why a chunking block cannot run against this server, or "" when it can. */
 export function cutOff(settings: Settings, ctx: Context): string {
-  const [want, served] = [settings.one("model"), models(ctx.served)];
-  if (!ctx.served) return "";
-  if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return embedOff(settings.one("model"), ctx.served);
 }
 
 /** What the reader may change: the paragraphs, and the model when the lesson names none. */
 export function cutPicks(settings: Settings, ctx: Context): Pick[] {
   const text: Pick = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
   if (settings.one("model")) return [text];
-  const options = models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-  return [text, { kind: "choice", key: "model", label: "Model", options }];
+  return [text, modelChoice(embedModels(ctx.served), ctx.served)];
 }
 
 /** The budget a block's settings ask for: `max-tokens` as a whole number of at least 1. */
@@ -58,7 +51,7 @@ export function cutRequest(settings: Settings, ctx: Context, max = maxTokens(set
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? models(ctx.served)[0] ?? "",
+    model: modelIn(settings, embedModels(ctx.served)),
     typedResult: {},
     chunkBudget: { maxTokens: max },
   });

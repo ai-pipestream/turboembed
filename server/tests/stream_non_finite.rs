@@ -225,6 +225,7 @@ async fn a_progressive_document_with_a_non_finite_chunk_vector_fails_its_step() 
         text: "a zebra".into(),
         offsets: ProtoOffsetMode::Utf8 as i32,
         profile: "default-v1".into(),
+        model: MODEL.into(),
         ..Default::default()
     };
     let mut events = a.analyze_document_progressive(req).await.unwrap().into_inner();

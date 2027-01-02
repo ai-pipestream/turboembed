@@ -2,6 +2,7 @@
 // documents through the IndexDocuments upload, and hybrid search with
 // each hit's signal scores, matched spans and the document heat.
 
+import { ASK, embedBundles } from "../embedmodels.js";
 import { DistanceMetric, NormalizationMode, TurboSearchService, VectorStorageKind, type SearchResponse } from "../gen/turbo_search_pb.js";
 import { busy, confirmed, submitter } from "../act.js";
 import { $, count, el, failed, heatKey, input, options, reveal, say, sending, table } from "../dom.js";
@@ -233,8 +234,10 @@ export function init(): void {
   const refreshButton = $("search-refresh") as HTMLButtonElement;
   refreshButton.addEventListener("click", () => void busy(refreshButton, list));
   const served = (): void => {
-    const embed = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
-    options(select("search-create-bundle"), embed.map((b) => b.name), embed.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
+    const embed = embedBundles(caps);
+    const choose = embed.length > 1 ? [["", ASK]] : [];
+    const offer = [...choose, ...embed.map((b) => [b.name, `${b.name} (dim ${b.widths[0] ?? "?"})`])];
+    options(select("search-create-bundle"), offer.map(([name]) => name), offer.map(([, label]) => label), whyNone("embedding model"));
     // Before the first answer the rerank select says why it is empty too.
     const rerank = caps?.bundles.filter((b) => b.task === "TASK_RERANK").map((b) => b.name) ?? [];
     if (caps) options(select("search-rerank"), ["", ...rerank], ["no rerank", ...rerank]);

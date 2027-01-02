@@ -2,23 +2,19 @@
 // embedding model, and the cosine between every pair of vectors.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
-import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
 import { recipe, type Context, type Recipe, type Settings } from "../contract.js";
 import { requireDirections } from "../directions.js";
 import { where } from "../devices.js";
 import { similarity } from "../figures/similarity.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
-/** The served embedding models, in the server's order. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
-
-/** The model the block runs on: the one it names, else the first served. */
+/** The model the block runs on: the one it names, else the reader's choice. */
 function model(settings: Settings, ctx: Context): string {
-  return settings.one("model") ?? models(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 
 /**
@@ -33,17 +29,13 @@ export function matched(texts: string[], vectors: number[][]): void {
 const embedding: Recipe<ModelInferRequest, ModelInferResponse> = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), models(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts = { kind: "lines" as const, key: "text", label: "Texts, one per line", values: settings.all("text") };
     // A lesson that names its model has chosen; else the reader may.
     if (settings.one("model")) return [texts];
-    const options = models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();

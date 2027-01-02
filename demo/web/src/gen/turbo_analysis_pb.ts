@@ -3102,9 +3102,12 @@ export type AnalyzePipelineRequest = Message<"turbo.result.v1.AnalyzePipelineReq
   steps: string[];
 
   /**
-   * Name of a served model. Embedding-backed steps use the named model,
-   * or select a served embedding model that provides what they need when
-   * this field is empty. The turbo:gliner step requires this field to name
+   * Name of a served model: the one the steps for subwords, vectors,
+   * learned sparse terms, learned sentence boundaries (turbo:sat) and
+   * heads run on. Required when the pipeline has one of them, by profile
+   * or by steps: empty is INVALID_ARGUMENT naming this field and the
+   * steps. turbo:concepts links by vectors too when this field names an
+   * embedding model. The turbo:gliner step requires this field to name
    * a served converted GLiNER package. A pipeline whose steps read no model can
    * name a ready model to use the vocabulary bound on it. Leave this
    * empty otherwise: a served model with no bound vocabulary is refused
@@ -3504,17 +3507,16 @@ export type PipelineQuery = Message<"turbo.result.v1.PipelineQuery"> & {
   text: string;
 
   /**
-   * A served TASK_RERANK model for turbo:rerank; empty selects the first
-   * served one. Refused when the steps do not include turbo:rerank.
+   * The served TASK_RERANK model turbo:rerank runs on. Required with
+   * that step and refused without it.
    *
    * @generated from field: string rerank_model = 2;
    */
   rerankModel: string;
 
   /**
-   * A served TASK_EXTRACTIVE_QA model for turbo:extractive-qa; empty
-   * selects the first served one. Refused when the steps do not include
-   * turbo:extractive-qa.
+   * The served TASK_EXTRACTIVE_QA model turbo:extractive-qa runs on.
+   * Required with that step and refused without it.
    *
    * @generated from field: string qa_model = 3;
    */

@@ -73,8 +73,8 @@ fresh one in memory.
 
 1. `ListCollections` checks the new name is free.
    `CreateIndex` uses it for both index and collection. It takes the model identity
-   and width for the index from the first loaded embedding
-   model. This search uses only words and phrases.
+   and width for the index from the embedding model
+   you choose. This search uses only words and phrases.
 2. `IndexDocuments` takes a stream with one message per
    document. The page sends it through the workbench upload
    bridge.

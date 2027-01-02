@@ -8,9 +8,9 @@
 // which a text gets no label.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
-import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { short } from "../../short.js";
 import { vectorsOf } from "../../vectors.js";
 import { dot, labelled, length, unit, type Labelled } from "../../viz/centroids.js";
@@ -22,6 +22,7 @@ import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The temperature and the threshold the block opens with. The Rust program prints its probabilities at the same temperature. */
 export const TEMPERATURE = 0.1;
@@ -29,11 +30,6 @@ export const THRESHOLD = 0.15;
 /** How long a frame stays while the figure plays, and how long the globe takes to move to it. */
 const FRAME_MS = 3200;
 const MOVE_MS = 1400;
-
-/** The served embedding models, in the server's order. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 
 /** What a request's sentences are: the examples first, then the texts. The answer is drawn from this. */
 const sent = new WeakMap<ModelInferRequest, { examples: Labelled[]; texts: string[] }>();
@@ -66,17 +62,13 @@ export function between(n: number, length: number): number {
 export const centroids = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), models(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const examples = { kind: "lines" as const, key: "example", label: "Examples, one per line, as label: sentence", values: settings.all("example") };
     const texts = { kind: "lines" as const, key: "text", label: "New sentences to label, one per line", values: settings.all("text") };
     if (settings.one("model")) return [examples, texts];
-    const options = models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, examples, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), examples, texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -84,7 +76,7 @@ export const centroids = recipe<ModelInferRequest, ModelInferResponse>({
     const texts = settings.all("text");
     const all = [...examples.map((e) => e.text), ...texts];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }],
     });
     sent.set(request, { examples, texts });

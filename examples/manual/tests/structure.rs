@@ -460,7 +460,14 @@ async fn a_passage_gets_the_headings_and_items_around_it() {
     // A page with one passage.
     let one = folder.file("one.graph");
     read(&at, "# Bag\n\ntwo shirts\n", &one).await;
-    let out = context::run(&Settings::of(&[("server", &at), ("graph", &one), ("query", "a bag")])).await.unwrap();
+    let out = context::run(&Settings::of(&[
+        ("server", &at),
+        ("model", "potion-base-8M"),
+        ("graph", &one),
+        ("query", "a bag"),
+    ]))
+    .await
+    .unwrap();
     assert!(out.starts_with("a bag\n1 passage, embedded by potion-base-8M\n\n"), "{out}");
     assert!(out.ends_with("\nThe passage, as it was sent in context:\nBag > two shirts\n"), "{out}");
     server.stop().await;

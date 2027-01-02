@@ -66,9 +66,15 @@ async fn the_printout_has_the_form_the_lesson_shows() {
     assert_eq!(lines[4..12].iter().map(numbered).collect::<Vec<_>>(), ["1", "2", "3", "4", "5", "6", "7", "8"]);
     assert!(lines.last().unwrap().starts_with("cosine with the int8 codes read back: 0.9"), "{out}");
 
-    // A sample of two sentences, and no model named: the first one served.
-    let short =
-        quantize::run(&Settings::of(&[("server", &at), ("sample", "company.txt"), ("text", "Apple")])).await.unwrap();
+    // A sample of two sentences.
+    let short = quantize::run(&Settings::of(&[
+        ("server", &at),
+        ("model", "potion-base-8M"),
+        ("sample", "company.txt"),
+        ("text", "Apple"),
+    ]))
+    .await
+    .unwrap();
     assert!(
         short.starts_with(
             "\"Apple\": 32 dimensions from potion-base-8M\nint8 calibrated on 2 sentences of company.txt\n\n"
@@ -81,7 +87,7 @@ async fn the_printout_has_the_form_the_lesson_shows() {
 #[tokio::test]
 async fn one_call_answers_with_a_vector_its_codes_and_its_signs() {
     let (server, at) = served().await;
-    let model = Model::of(&Settings::of(&[("server", &at)])).await.unwrap();
+    let model = Model::of(&Settings::of(&[("server", &at), ("model", "potion-base-8M")])).await.unwrap();
     let text = std::fs::read_to_string(turbo_manual_examples::samples::samples().join("constitution.txt")).unwrap();
     let book = sentences(&at, text).await.unwrap();
     let sample = evenly(&book, 10);
@@ -178,6 +184,7 @@ async fn one_example_and_a_multiline_text_fit_in_the_heading() {
     let (server, at) = served().await;
     let out = quantize::run(&Settings::of(&[
         ("server", &at),
+        ("model", "potion-base-8M"),
         ("sample", "company.txt"),
         ("text", "a\ncat"),
         ("calibrate", "1"),

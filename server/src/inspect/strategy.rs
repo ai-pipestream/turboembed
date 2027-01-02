@@ -3,7 +3,7 @@
 //! the optimizer's decision per chunk and, where a budget asks for it, the
 //! fill-and-cut plan at that budget (issue `#4480`).
 
-use turbo_analysis::{Annotator, Document, Error, Ix, IxRange, Span, Spans};
+use turbo_analysis::{Annotator, Document, Error, Ix, IxRange, Key, Span, Spans};
 use turbo_analysis_layers::{Boundaries, Chunks, Cut, Sentences, Structure, Subwords};
 use turbo_chunker::compare::{Run, compare};
 use turbo_chunker::{Budget, Chunker, ClauseCuts, Costs, DecisionMargin, StructureBoundaries};
@@ -148,6 +148,15 @@ fn plan_proto(chunks: &Chunks, text: &str, offsetter: &Offsetter) -> ChunkPlanPr
     }
 }
 
+/// The subwords the graph's chunks were cut in, the default ones where no
+/// chunks name theirs.
+fn counted_subwords(doc: &Document) -> Option<&Subwords> {
+    let default = Key::<Subwords>::DEFAULT;
+    let read =
+        doc.provenance(Key::<Chunks>::DEFAULT.id()).and_then(|p| p.reads.iter().find(|k| k.ty == default.id().ty));
+    doc.get_key(&read.map_or(default, |k| Key::named(k.name)))
+}
+
 pub(super) fn build_strategy_matrix(
     doc: &Document,
     text: &str,
@@ -155,7 +164,7 @@ pub(super) fn build_strategy_matrix(
     requested: &[BudgetSpec],
 ) -> Result<Option<StrategyMatrixProto>, Failure> {
     let (Some(sentences), Some(subwords), Some(bounds)) =
-        (doc.get::<Sentences>(), doc.get::<Subwords>(), doc.get::<Boundaries>())
+        (doc.get::<Sentences>(), counted_subwords(doc), doc.get::<Boundaries>())
     else {
         return Ok(None);
     };

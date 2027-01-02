@@ -79,40 +79,50 @@ pub(super) fn step_needs_sparse(name: &str) -> bool {
     matches!(name, "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms")
 }
 
+pub(super) fn is_subwords_step(name: &str) -> bool {
+    matches!(name, "turbo:subwords" | "subwords")
+}
+
+pub(super) fn step_needs_vectors(name: &str) -> bool {
+    matches!(
+        name,
+        "turbo:sentence-vectors"
+            | "sentence_vectors"
+            | "turbo:chunk-vectors"
+            | "chunk_vectors"
+            | "turbo:sentence-chunk-vectors"
+            | "sentence_chunk_vectors"
+            | "turbo:subword-vectors"
+            | "subword_vectors"
+            | "turbo:level-vectors"
+            | "level_vectors"
+    )
+}
+
+/// Whether the step runs on the embed model the call names.
 pub(super) fn step_needs_embed(name: &str) -> bool {
     block5::is_sat_step(name)
         || heads::is_head_step(name)
         || step_needs_sparse(name)
-        || matches!(
-            name,
-            "turbo:subwords"
-                | "subwords"
-                | "turbo:sentence-vectors"
-                | "sentence_vectors"
-                | "turbo:chunk-vectors"
-                | "chunk_vectors"
-                | "turbo:sentence-chunk-vectors"
-                | "sentence_chunk_vectors"
-                | "turbo:subword-vectors"
-                | "subword_vectors"
-                | "turbo:level-vectors"
-                | "level_vectors"
-        )
+        || is_subwords_step(name)
+        || step_needs_vectors(name)
 }
 
 pub(super) fn is_structure_blocks_step(name: &str) -> bool {
     matches!(name, "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure")
 }
 
+mod bundle;
 mod embed;
 mod ensemble;
 mod gliner;
 mod models;
+mod subwords;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
+use bundle::BundleRequest;
 pub(crate) use embed::{EmbedContext, served_encoder_options};
-use embed::{EmbedRequest, resolve_embed_context};
 
 #[derive(Default)]
 pub(crate) struct StepOptions<'a> {
@@ -212,7 +222,7 @@ pub(crate) fn compile_analyzer_with_state(
         }
         None
     };
-    let request = EmbedRequest {
+    let request = BundleRequest {
         state,
         model_name,
         profile_name,
@@ -220,14 +230,9 @@ pub(crate) fn compile_analyzer_with_state(
         step_names: &step_vec,
         other_model: gliner.is_some(),
     };
-    let embed_cx = resolve_embed_context(request, scope.clone())?;
-    let vocab = block5::resolve_vocabulary(
-        state,
-        model_name,
-        relation_model,
-        embed_cx.as_ref().map(|cx| &*cx.loaded),
-        vocabulary,
-    )?;
+    let embed_cx = bundle::resolve(request, scope.clone())?;
+    let selected = embed_cx.as_ref().map(|cx| &*cx.loaded);
+    let vocab = block5::resolve_vocabulary(state, model_name, relation_model, selected, vocabulary)?;
     let models =
         Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
@@ -250,13 +255,11 @@ pub(super) struct Steps {
 pub(crate) fn compile_pipeline(
     initial_doc: &Document,
     step_names: &[&str],
-    embed_cx: Option<EmbedContext>,
     profile_name: &str,
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let models = Steps { embed_cx, ..Steps::default() };
-    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
+    compile_pipeline_with(initial_doc, step_names, Steps::default(), (profile_name, redaction, None), vocabulary)
 }
 
 /// The least score a default entity needs for a step that takes each for
@@ -316,6 +319,9 @@ fn compile_pipeline_with(
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     builder = region::with_given(builder, initial_doc, step_names);
+    let (with_held, mut subword_instance) =
+        subwords::SubwordInstance::resolve(builder, initial_doc, step_names, embed_cx.as_ref())?;
+    builder = with_held;
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -400,6 +406,7 @@ fn compile_pipeline_with(
                 norm.active_norm_view,
                 gliner.as_ref(),
                 chunk_budget,
+                &mut subword_instance,
             )?,
         };
         if handled {

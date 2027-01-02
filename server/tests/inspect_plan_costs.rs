@@ -50,6 +50,36 @@ fn utf16(k: usize) -> u32 {
 /// model's subwords and the price of every gap, with `sections` as
 /// top-level sections over runs of the sentences.
 fn graph(sentences: &[(u32, u32)], sections: &[std::ops::Range<usize>]) -> Vec<u8> {
+    bytes(&document(sentences, sections, subwords("toy", 1)))
+}
+
+fn bytes(doc: &Document) -> Vec<u8> {
+    export(doc, codecs()).unwrap().to_bytes().unwrap()
+}
+
+/// The pieces of `model`: each word, or with `pieces` 2 its first
+/// character and its rest.
+fn subwords(model: &str, pieces: usize) -> Subwords {
+    let text = text();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let mut at = 0u32;
+    for word in text.split(' ') {
+        let end = at + word.len() as u32;
+        let first = at + word.chars().next().unwrap().len_utf8() as u32;
+        if pieces == 2 && first < end {
+            spans.push(Span::new(at, first));
+            spans.push(Span::new(first, end));
+        } else {
+            spans.push(Span::new(at, end));
+        }
+        at = end + 1;
+    }
+    let ids = vec![0; spans.len()];
+    let model = ModelRef { id: model.into(), revision: "1".into(), sha256: "0".into() };
+    Subwords { spans, ids, model, token: None }
+}
+
+fn document(sentences: &[(u32, u32)], sections: &[std::ops::Range<usize>], subwords: Subwords) -> Document {
     let text = text();
     let mut doc = Document::new(text.as_str());
     let mut spans = Spans::new(ViewId::SOURCE);
@@ -57,15 +87,7 @@ fn graph(sentences: &[(u32, u32)], sections: &[std::ops::Range<usize>]) -> Vec<u
         spans.push(Span::new(start, end));
     }
     doc.add(&Key::DEFAULT, Sentences { spans }, Provenance::by("test")).unwrap();
-    let mut pieces = Spans::new(ViewId::SOURCE);
-    let mut at = 0u32;
-    for word in text.split(' ') {
-        pieces.push(Span::new(at, at + word.len() as u32));
-        at += word.len() as u32 + 1;
-    }
-    let ids = vec![0; pieces.len()];
-    let model = ModelRef { id: "toy".into(), revision: "1".into(), sha256: "0".into() };
-    doc.add(&Key::DEFAULT, Subwords { spans: pieces, ids, model, token: None }, Provenance::by("test")).unwrap();
+    doc.add(&Key::DEFAULT, subwords, Provenance::by("test")).unwrap();
     let n = sentences.len();
     let bounds = Boundaries { cost: COSTS.iter().copied().cycle().take(n).collect(), reason: vec![Cut::Sentence; n] };
     doc.add(&Key::DEFAULT, bounds, Provenance::by("test")).unwrap();
@@ -78,7 +100,7 @@ fn graph(sentences: &[(u32, u32)], sections: &[std::ops::Range<usize>]) -> Vec<u
         let structure = Structure { spans, kind: vec![Block::Section; n], parent: vec![None; n], depth: vec![0; n] };
         doc.add(&Key::DEFAULT, structure, Provenance::by("test")).unwrap();
     }
-    export(&doc, codecs()).unwrap().to_bytes().unwrap()
+    doc
 }
 
 fn whole_sentences() -> Vec<(u32, u32)> {
@@ -352,4 +374,30 @@ async fn chunks_a_pipeline_split_at_clause_cuts_are_a_baseline() {
     let fixed = matrix(graph, Vec::new()).await;
     assert_eq!(fixed.len(), 3);
     assert!(fixed.iter().all(|r| r.chunk_count == 1 && r.matched_cuts_with_baseline == 1), "{fixed:?}");
+}
+
+/// A plan counts its tokens in the subwords the graph's chunks were cut
+/// in, whichever instance those are.
+#[tokio::test]
+async fn a_plan_counts_the_subwords_the_chunks_were_cut_in() {
+    let halves = || subwords("halves", 2);
+    let cut = |doc: &mut Document, key: Key<Subwords>| {
+        let budget = Budget { max: 12, target: 12, size_weight: 1000, overhead: 0 };
+        let (sentences, bounds) = (doc.get::<Sentences>().unwrap(), doc.get::<Boundaries>().unwrap());
+        let pieces = doc.get_key(&key).unwrap();
+        let (chunks,) = Chunker { budget }.annotate((sentences, pieces, bounds, None, None, None)).unwrap();
+        let mut by = Provenance::by("test");
+        by.reads = vec![Key::<Sentences>::DEFAULT.id(), key.id(), Key::<Boundaries>::DEFAULT.id()];
+        doc.add(&Key::DEFAULT, chunks, by).unwrap();
+    };
+    let mut alone = document(&whole_sentences(), &[], halves());
+    cut(&mut alone, Key::DEFAULT);
+    let mut beside = document(&whole_sentences(), &[], subwords("toy", 1));
+    beside.add(&Key::named("vectors"), halves(), Provenance::by("test")).unwrap();
+    cut(&mut beside, Key::named("vectors"));
+    for budgets in [vec![], vec![spec("twelve", 12, 12, true)]] {
+        let want = matrix(bytes(&alone), budgets.clone()).await;
+        assert!(!want.is_empty());
+        assert_eq!(matrix(bytes(&beside), budgets).await, want);
+    }
 }

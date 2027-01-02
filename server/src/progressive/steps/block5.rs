@@ -38,6 +38,7 @@ use turbo_structure::LayoutProjector;
 use super::super::normalize::{check_required_inputs, store_single};
 use super::EmbedContext;
 use super::norm::NormState;
+use super::subwords::SatStep;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::{REDACT_STEP, RedactStep, Redaction};
 use crate::proto::result::VocabularyBinding;
@@ -185,7 +186,7 @@ fn add_lexical_or_boundary_step(
         _ if is_sat_step(name) => {
             let cx = embed_cx
                 .ok_or_else(|| Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, "turbo:sat needs a loaded SaT bundle"))?;
-            builder.add(cx.scope(cx.sat_annotator()?))
+            builder.add(cx.scope(SatStep(cx.sat_annotator()?)))
         }
         "turbo-abbrev:schwartz-hearst" | "turbo-abbrev:abbreviations" | "turbo:abbreviations" => {
             builder.add(AbbreviationAnnotator)

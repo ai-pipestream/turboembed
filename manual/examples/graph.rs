@@ -11,7 +11,7 @@ use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::{
     AnalyzePipelineRequest, ChunkBudget, DocumentGraphResponse, OffsetMode, TypedDocumentResult, TypedResultOptions,
 };
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, named_model};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, the others may not.
@@ -33,10 +33,7 @@ pub async fn run(settings: &Settings) -> Answer {
     settings.only(&SETTINGS)?;
     let server = settings.server();
     let mut request = request_of(settings)?;
-    // The model the block names, or the first embedding model served.
-    if request.model.is_empty() {
-        request.model = first_served(&server, "TASK_EMBED").await?;
-    }
+    request.model = named_model(settings, "model", embeds).await?;
     let answer = analyzed(&server, request).await?;
     let typed = answer.typed.as_ref().ok_or("the answer has no typed projection")?;
     let mut out = printed(&answer, typed);

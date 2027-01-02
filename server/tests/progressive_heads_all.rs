@@ -119,7 +119,7 @@ fn push(m: &mut Value, heads: &[Value]) {
 #[tokio::test]
 async fn annotate_v1_runs_a_bundle_whose_only_entity_head_is_a_span_classifier() {
     let dir = bundle("v2-partial", |m| m["heads"][1] = span_head());
-    let (server, mut client) = serve_models(vec![model(&dir, "spans", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let mut want = vec![
         "turbo-structure:blocks",
@@ -155,7 +155,7 @@ async fn annotate_v1_runs_a_bundle_whose_only_entity_head_is_a_span_classifier()
 #[tokio::test]
 async fn annotate_v1_runs_a_bundle_with_only_a_part_of_speech_head() {
     let dir = bundle("pos-only", |m| m["heads"] = serde_json::json!([heads()[0].clone()]));
-    let (server, mut client) = serve_models(vec![model(&dir, "pos", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(caps.bundles[0].head_steps, ["turbo-tagger:pos"]);
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
@@ -186,7 +186,7 @@ async fn annotate_v1_runs_a_bundle_with_only_a_part_of_speech_head() {
 #[tokio::test]
 async fn annotate_v1_writes_morphology_both_entity_heads_and_relations() {
     let dir = bundle("v2-sentences", |m| push(m, &[morph_head(), span_head(), relation_head(&["PER", "LOC"])]));
-    let (server, mut client) = serve_models(vec![model(&dir, "heads", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     let profile = caps.profiles.iter().find(|p| p.name == "annotate-v1").unwrap();
     assert_eq!(profile.required_bundles, ANNOTATE_V1.required_bundles);
@@ -235,7 +235,7 @@ fn whole_bundle(name: &str) -> turbo_scratch::Scratch {
 #[tokio::test]
 async fn learned_sentences_word_splits_and_coreference_share_the_whole_view_read() {
     let dir = whole_bundle("v2-whole");
-    let (server, mut client) = serve_models(vec![model(&dir, "whole", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(
         caps.bundles[0].head_steps,
@@ -325,7 +325,7 @@ async fn competing_and_missing_head_selections_are_refused_by_name() {
         h
     };
     let dir = bundle("select", |m| push(m, &[second_pos]));
-    let (server, mut client) = serve_models(vec![model(&dir, "two-pos", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let base = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"];
     let refused = |steps: &[&str]| {
         let mut all = base.to_vec();
@@ -356,7 +356,7 @@ async fn competing_and_missing_head_selections_are_refused_by_name() {
 
     // A learned sentence step beside the rule one is ambiguous too.
     let dir = whole_bundle("select-sentences");
-    let (server, mut client) = serve_models(vec![model(&dir, "whole", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let err = client.analyze_document_progressive(refused(&["turbo-tagger:sentences"])).await.unwrap_err();
     assert!(err.message().contains("ambiguous output"), "{}", err.message());
     server.stop().await;

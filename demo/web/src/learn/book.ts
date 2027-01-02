@@ -5,6 +5,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { embedModels, embedOff } from "../embedmodels.js";
 import { AnalyzePipelineRequestSchema } from "../gen/turbo_analysis_pb.js";
 import { ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../gen/open_inference_grpc_pb.js";
 import { OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
@@ -16,6 +17,7 @@ import type { Context, Pick as Choice, Settings } from "./contract.js";
 import { where } from "./devices.js";
 import { choiceOf, countOf } from "./picks.js";
 import { listed, sampleFile, samplePick, sampleText } from "./sampletexts.js";
+import { modelChoice } from "./modelpick.js";
 
 /** The step that splits a text into sentences by rules, with no model, and the layer it makes. */
 const SPLIT = "turbo-sentdetect:rules";
@@ -29,18 +31,14 @@ const BINARY = "vectors_ubinary";
 /** The calibration sizes a reader may choose, after the block's own. */
 export const CALIBRATE = [2, 10, 100, 1000];
 
-/** The served embedding models, in the server's order. */
+/** The embedding models a block offers. */
 export function models(ctx: Pick<Context, "served">): string[] {
-  return (ctx.served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
+  return embedModels(ctx.served);
 }
 
 /** Why a block that embeds cannot run: its model is not served. */
 export function modelOff(settings: Settings, ctx: Pick<Context, "served">): string {
-  const [want, served] = [settings.one("model"), models(ctx)];
-  if (!ctx.served) return "";
-  if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  if (!served.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
-  return "";
+  return embedOff(settings.one("model"), ctx.served);
 }
 
 /** Why a block on a book cannot run: its model is not served, or the page has no sample texts. */
@@ -51,8 +49,7 @@ export function bookOff(settings: Settings, ctx: Pick<Context, "served">): strin
 /** The choice of the model, for a block whose settings name none. */
 export function modelPick(settings: Settings, ctx: Pick<Context, "served">): Choice[] {
   if (settings.one("model")) return [];
-  const named = (name: string): string => [name, where(ctx.served, name)].filter(Boolean).join(" on ");
-  return [{ kind: "choice", key: "model", label: "Model", options: models(ctx).map((name) => ({ value: name, label: named(name) })) }];
+  return [modelChoice(models(ctx), ctx.served)];
 }
 
 /** How many sentences the block's settings calibrate int8 on. */

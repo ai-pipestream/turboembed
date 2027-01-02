@@ -14,7 +14,7 @@ use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::{AnalyzePipelineRequest, LayerInfo};
 use turbo_client::{RemoteClient, RemoteEndpointConfig};
 use turbo_manual_examples::samples::sample;
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, named_model};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 4] = ["deadline-ms", "model", "sample", "stop-after"];
@@ -57,11 +57,7 @@ pub async fn stream(settings: &Settings, out: &mut impl Write) -> Result<(), Box
     let stop = settings.whole("stop-after", "how many events arrive before the program cancels the call")?;
     let deadline = settings.whole("deadline-ms", "the call's deadline in milliseconds")?;
     let server = settings.server();
-    // The model the block names, or the first embedding model served.
-    let model = match settings.one("model") {
-        Some(model) => model.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
-    };
+    let model = named_model(settings, "model", embeds).await?;
 
     let request = AnalyzePipelineRequest {
         doc_id: "lesson".into(),

@@ -36,7 +36,7 @@ async fn a_split_head_beside_tagging_heads_leaves_no_conllu_column_empty() {
         let h = heads();
         m["heads"] = json!([h[0].clone(), h[2].clone(), h[3].clone(), morph_head(), contraction_head()]);
     });
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
     assert!(layers(complete).iter().any(|(layer, _)| layer == "turbo:words"), "the split head ran");

@@ -8,7 +8,7 @@ use turbo_analysis_embed::{VoronoiCentroids, VoronoiOptions, train_voronoi_centr
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, named_model};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, the others may not.
@@ -48,11 +48,7 @@ pub async fn run(settings: &Settings) -> Answer {
         )
         .into());
     }
-    // The model the block names, or the first embedding model served.
-    let model = match settings.one("model") {
-        Some(name) => name.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
-    };
+    let model = named_model(settings, "model", embeds).await?;
 
     // One request: the texts, one row each.
     let request = ModelInferRequest {

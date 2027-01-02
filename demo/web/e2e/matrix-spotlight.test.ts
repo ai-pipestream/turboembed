@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import { chromium, type Page } from "playwright";
+import { choose } from "./lesson-page.js";
 import { ProjectChunksResponseSchema, type ProjectChunksResponse } from "../src/gen/turbo_analysis_pb.js";
 import { Hold } from "./hold.js";
 
@@ -55,6 +56,7 @@ async function open(page: Page): Promise<number> {
   await page.waitForSelector("#analyze-profile option", { state: "attached" });
   await page.fill("#analyze-text", TEXT);
   await page.selectOption("#analyze-profile", "default-v1");
+  await choose(page.locator("#tab-analyze"));
   await page.click("#analyze-run");
   await page.waitForSelector(`${OUT} svg .dot`);
   await page.waitForSelector(`${OUT} .matrix canvas`);

@@ -41,8 +41,12 @@ async fn served() -> (Server, String) {
     (server, at)
 }
 
+/// The program's printout for `text`, on the tiny model unless `extra` names one.
 async fn printed(at: &str, extra: &[(&str, &str)], text: &[&str]) -> Result<String, String> {
     let mut pairs = vec![("server", at)];
+    if !extra.iter().any(|(key, _)| *key == "model") {
+        pairs.push(("model", "tiny-bert"));
+    }
     pairs.extend_from_slice(extra);
     pairs.extend(text.iter().map(|t| ("text", *t)));
     tokens::run(&Settings::of(&pairs)).await.map_err(|why| why.to_string())

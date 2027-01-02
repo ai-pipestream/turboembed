@@ -404,14 +404,14 @@ fn block5_opt_in_steps_write_pii_masked_and_numeric_layers() {
 }
 
 #[test]
-fn sat_step_is_recognized_and_refuses_without_a_loaded_bundle() {
+fn sat_step_is_recognized_and_refused_without_a_model() {
     let doc = Document::new("One. Two.".to_string());
     let err = match compile_analyzer(&doc, &["turbo-sat:sat"]) {
         Ok(_) => panic!("SaT step unexpectedly compiled without a loaded bundle"),
         Err(e) => e,
     };
-    assert_eq!(err.code, turbo_kserve::api::TURBO_E_BUNDLE_NOT_FOUND);
-    assert!(!err.message.contains("unknown pipeline step"), "{}", err.message);
+    assert_eq!(err.code, turbo_kserve::api::TURBO_E_INVALID_ARGUMENT);
+    assert!(err.message.contains("turbo-sat:sat on a model and names none"), "{}", err.message);
 }
 
 #[test]

@@ -88,6 +88,7 @@ async fn serve_models(models: Vec<ModelConfig>) -> (Server, AnalysisServiceClien
     (server, client)
 }
 
+/// A call on the model served as `heads`.
 fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequest {
     AnalyzePipelineRequest {
         binding: None,
@@ -97,7 +98,7 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         offsets: OffsetMode::Utf8 as i32,
         profile: profile.into(),
         steps: steps.iter().map(|s| s.to_string()).collect(),
-        model: String::new(),
+        model: "heads".into(),
         initial_graph: Vec::new(),
         structure_seed: None,
         pii_output: None,
@@ -277,8 +278,8 @@ async fn capabilities_list_the_head_steps_of_each_loaded_bundle() {
     let profile = caps.profiles.iter().find(|p| p.name == "annotate-v1").unwrap();
     assert_eq!(profile.required_bundles, ANNOTATE_V1.required_bundles);
 
-    // With the plain bundle loaded too, the profile runs on the one with
-    // the heads.
+    // The profile runs on the model the call names, with the plain one
+    // loaded too.
     let events = run(&mut client, request("pick", "annotate-v1", &[])).await;
     let complete = complete(&events);
     assert!(complete.layers.iter().any(|l| l.layer == PosTags::ID && l.status == LayerWireStatus::Ok as i32));
@@ -288,7 +289,7 @@ async fn capabilities_list_the_head_steps_of_each_loaded_bundle() {
 
 #[tokio::test]
 async fn a_bundle_without_the_head_is_refused_naming_the_head() {
-    let (server, mut client) = serve().await;
+    let (server, mut client) = serve_models(vec![model(&common::tiny(), "heads")]).await;
     let err = client.analyze_document_progressive(request("no-heads", "annotate-v1", &[])).await.unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
     assert!(err.message().contains("head.any"), "{}", err.message());
@@ -313,7 +314,7 @@ async fn a_bundle_without_the_head_is_refused_naming_the_head() {
         "artifact": "weights-f32", "tensor_prefix": "heads.mentions"
     });
     let dir = bundle("spans", |m| m["heads"][1] = span_head);
-    let (server, mut client) = serve_models(vec![model(&dir, "spans")]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, "heads")]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(
         caps.bundles[0].head_steps,

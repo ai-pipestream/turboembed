@@ -16,6 +16,7 @@ import { howOf, narrated } from "../narrated.js";
 import { quantView } from "../quantview.js";
 import { rowWalk } from "../rowwalk.js";
 import { loadSample, sampleFile, sampleTitle } from "../sampletexts.js";
+import { modelIn } from "../modelpick.js";
 
 /** How long a frame stays while the figure plays, and how long its move takes. */
 const FRAME_MS = 4200;
@@ -49,7 +50,7 @@ export const quantize = recipe<ModelInferRequest, ModelInferResponse>({
   // The ranges come from the server, so before the first run the request has none.
   request(settings, ctx) {
     const want = textOf(settings);
-    const model = settings.one("model") ?? models(ctx)[0] ?? "";
+    const model = modelIn(settings, models(ctx));
     const request = formsRequest(model, [want.text], known(want.file, model, want.calibrate).calibration?.ranges);
     asked.set(request, want);
     return request;

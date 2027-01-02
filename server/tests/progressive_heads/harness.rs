@@ -19,6 +19,9 @@ use turbo_kserve::{Serve, Server};
 
 use crate::common::{Analysis, cpu};
 
+/// The name the tests serve their one model under.
+pub const MODEL: &str = "syntax";
+
 /// Pieces a row, special tokens included, for the multi-window tests.
 pub const MAX_SEQ: u32 = 12;
 
@@ -52,6 +55,7 @@ pub async fn serve_models(models: Vec<ModelConfig>) -> (Server, Analysis) {
     (server, client)
 }
 
+/// A call on [`MODEL`].
 pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequest {
     AnalyzePipelineRequest {
         binding: None,
@@ -61,7 +65,7 @@ pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequ
         offsets: OffsetMode::Utf8 as i32,
         profile: profile.into(),
         steps: steps.iter().map(|s| s.to_string()).collect(),
-        model: String::new(),
+        model: MODEL.into(),
         initial_graph: Vec::new(),
         structure_seed: None,
         pii_output: None,

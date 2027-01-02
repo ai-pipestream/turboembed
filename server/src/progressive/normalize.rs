@@ -259,6 +259,8 @@ impl SubwordPieces for turbo_gliner::GlinerSubwords {
 pub(super) struct NormalizedSubwordsStep<A: SubwordPieces> {
     pub(super) annotator: A,
     pub(super) norm_view: &'static str,
+    /// The instance of [`Subwords`] the step writes.
+    pub(super) instance: &'static str,
 }
 
 impl<A: SubwordPieces> Step for NormalizedSubwordsStep<A> {
@@ -287,7 +289,7 @@ impl<A: SubwordPieces> Step for NormalizedSubwordsStep<A> {
     }
 
     fn writes(&self) -> Vec<KeyId> {
-        vec![Key::<Subwords>::DEFAULT.id()]
+        vec![Key::<Subwords>::named(self.instance).id()]
     }
 
     fn anchors(&self) -> Vec<AnchorUse> {
@@ -330,7 +332,7 @@ impl<A: SubwordPieces> Step for NormalizedSubwordsStep<A> {
         let tok_id = Key::<Tokens>::DEFAULT.id();
         store_single(
             out,
-            Key::<Subwords>::DEFAULT,
+            Key::<Subwords>::named(self.instance),
             &self.annotator,
             |doc| {
                 let mut r = vec![view_id];

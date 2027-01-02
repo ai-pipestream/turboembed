@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "playwright";
-import { scrolled, scrubber, seek } from "./lesson-page.js";
+import { choose, scrolled, scrubber, seek } from "./lesson-page.js";
 
 export { counter, narration, open, pick, SCALE, scrolled, scrubber, seek, type Opened } from "./lesson-page.js";
 
@@ -24,13 +24,14 @@ export interface Blocks {
   languages: Locator;
 }
 
-/** Opens the lesson at `base` and waits until all four of its blocks are set up. */
+/** Opens the lesson at `base` and waits until all four of its blocks are set up, and chooses a model where one asks for it. */
 export async function lesson(page: Page, base: string): Promise<Blocks> {
   await page.goto(`${base}${LESSON}`);
   await page.waitForFunction(() => {
     const blocks = [...document.querySelectorAll<HTMLElement>("figure.turbo-block")];
     return blocks.length === 4 && blocks.every((b) => b.dataset.turboLive === "on" || b.dataset.turboLive === "off");
   });
+  await choose(page);
   const run = (name: string): Locator => page.locator(`figure.turbo-block[data-turbo-name="${name}"]`);
   return { first: run("centroids").nth(0), circle: run("centroid-circle"), kmeans: run("kmeans"), languages: run("centroids").nth(1) };
 }

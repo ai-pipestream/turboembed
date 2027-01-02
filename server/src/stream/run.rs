@@ -341,7 +341,6 @@ pub(crate) fn run_document_graph(
     let analyzer = match crate::progressive::compile_pipeline(
         &graph_docs[0],
         crate::progressive::DEFAULT_STEPS,
-        None,
         "",
         None,
         &docs[0].vocabulary,

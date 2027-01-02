@@ -142,16 +142,16 @@ fn rows(sentences: &[(&str, &str)]) -> Vec<String> {
     triples::rows(&written(sentences)).unwrap().into_iter().map(line).collect()
 }
 
-/// The program takes the first model that parses, prints a row for every
+/// The program runs on the model it is given and prints a row for every
 /// word, and the head and relation in it are the server's own.
 #[tokio::test]
-async fn parse_picks_a_model_that_parses_and_prints_a_row_for_each_word() {
+async fn parse_prints_a_row_for_each_word_from_the_model_it_is_given() {
     let models = [("embeds", testdata("tiny-bert-bundle")), ("parses", testdata("tiny-bert-heads-bundle"))];
     let (server, at) = serving(&models).await;
     let text = "Fogg’s ship left. Aouda, too, was on it!";
     let of = |more: &[(&str, &str)]| Settings::of(&[&[("server", at.as_str()), ("text", text)], more].concat());
-    let out = parse::run(&of(&[])).await.unwrap();
-    let trees = trees::trees_of(&of(&[])).await.unwrap();
+    let out = parse::run(&of(&[("model", "parses")])).await.unwrap();
+    let trees = trees::trees_of(&of(&[("model", "parses")])).await.unwrap();
     assert_eq!(parse::printed(&trees), out);
     let words: Vec<&str> = (0..trees.words.len()).map(|i| trees.written(i)).collect();
     assert_eq!(words, ["Fogg’s", "ship", "left", "Aouda", "too", "was", "on", "it"], "no comma is a word");
@@ -171,7 +171,7 @@ async fn parse_picks_a_model_that_parses_and_prints_a_row_for_each_word() {
     let why = parse::run(&of(&[("model", "nobody")])).await.unwrap_err().to_string();
     assert!(why.contains("nobody"), "{why}");
     // A text without a word has no tree to print, and no row.
-    let none = Settings::of(&[("server", at.as_str()), ("text", "?!")]);
+    let none = Settings::of(&[("server", at.as_str()), ("model", "parses"), ("text", "?!")]);
     assert_eq!(parse::run(&none).await.unwrap_err().to_string(), "the text has no word in it");
     assert_eq!(triples::run(&none).await.unwrap(), "None of the three patterns matched.\n");
     server.stop().await;
@@ -182,7 +182,7 @@ async fn a_command_that_cannot_run_says_why() {
     let (server, at) = serving(&[("embeds", testdata("tiny-bert-bundle"))]).await;
     let of = |pairs: &[(&str, &str)]| Settings::of(&[&[("server", at.as_str())], pairs].concat());
     for (pairs, why) in [
-        (vec![("text", "a")], format!("no model of the server at {at} parses: load one that does")),
+        (vec![("text", "a")], format!("the server at {at} serves no model for --model: load one")),
         (vec![], "the block has no text: give one or more --text 'line'".to_owned()),
         (
             vec![("text", "a"), ("language", "en")],
@@ -435,7 +435,10 @@ async fn an_embedding_of_the_words_cannot_tell_who_followed_whom() {
     says("*The detective followed Fogg. Fogg followed the detective.* The same four words tell two different stories.");
     let (server, at) = serving(&[("potion-base-8M", bundle)]).await;
     let pair = [("text", "The detective followed Fogg."), ("text", "Fogg followed the detective.")];
-    let out = cosine::run(&Settings::of(&[&[("server", at.as_str())][..], &pair].concat())).await.unwrap();
+    let out =
+        cosine::run(&Settings::of(&[&[("server", at.as_str()), ("model", "potion-base-8M")][..], &pair].concat()))
+            .await
+            .unwrap();
     assert!(out.contains("\ncosine 1.000,"), "{said}\n{out}");
     server.stop().await;
 }

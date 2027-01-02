@@ -4,8 +4,9 @@
 // a close-up of one word and two tables of every number.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
-import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent, type CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
+import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { OffsetMode, type TypedAnnotation, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
 import { analyzed, annotationsOf, typedOf } from "../analysis.js";
 import { clock, readingTimes } from "../clock.js";
@@ -16,36 +17,29 @@ import { where } from "../devices.js";
 import { rowWalk } from "../rowwalk.js";
 import { keepInSight } from "../readbar.js";
 import { textOf, WORDS } from "../viewdoc.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The step that finds the sentences, and the step that splits the text into a model's subwords. */
 export const SENTENCES = "turbo-sentdetect:rules";
 export const PIECES = "turbo:subwords";
 
-/** The served embedding models, in the server's order: the subwords are those of one of them. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
-
-/** The model a block's subwords come from: the one it names, else the first served. */
+/** The model a block's subwords come from: the one it names, else the reader's choice. */
 export function modelOf(settings: Settings, ctx: Context): string {
-  return settings.one("model") ?? models(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 
-/** The reader's choice of model, the block's own first: the page starts a choice on its first option. */
+/** The reader's choice of model, the block's own first. */
 export function modelPick(settings: Settings, ctx: Context): Pick {
-  const served = models(ctx.served);
   const own = settings.one("model");
-  const order = own && served.includes(own) ? [own, ...served.filter((m) => m !== own)] : served;
-  return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
+  const names = embedModels(ctx.served);
+  const order = own ? [own, ...names.filter((name) => name !== own)] : names;
+  return { ...modelChoice(order, ctx.served), ...(own ? { now: own } : {}) } as Pick;
 }
 
 export const tokens = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), models(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks: (settings, ctx) => [{ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true }, modelPick(settings, ctx)],
   request: (settings, ctx) =>

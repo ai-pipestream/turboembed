@@ -22,7 +22,7 @@ fn only_two_to_five_words_and_the_two_taught_joins() {
 #[tokio::test]
 async fn each_join_leaves_the_readers_index_alone() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/tiny-bert-bundle");
-    let model = ModelConfig::parse(&format!("bundle={path},device=cpu,sessions=1")).unwrap();
+    let model = ModelConfig::parse(&format!("name=tiny-bert,bundle={path},device=cpu,sessions=1")).unwrap();
     let server =
         Server::start("127.0.0.1:0".parse().unwrap(), vec![model], DEFAULT_MAX_MESSAGE_BYTES, Serve::default())
             .await
@@ -41,6 +41,7 @@ async fn each_join_leaves_the_readers_index_alone() {
     ] {
         let got = search::run(&Settings::of(&[
             ("server", &at),
+            ("model", "tiny-bert"),
             ("query", query),
             ("fusion", fusion),
             ("text", "A red kite circled the hill."),

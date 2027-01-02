@@ -141,10 +141,10 @@ fn folder(name: &str) -> Scratch {
     dir
 }
 
-/// Runs the graph program with the settings of `graph_block`, saving in
+/// Runs the graph program on `model` with the settings of `graph_block`, saving in
 /// `dir`, and gives the path of the saved file.
-async fn saved(at: &str, dir: &Path, graph_block: &[(String, String)]) -> String {
-    let mut pairs: Vec<(String, String)> = vec![("server".into(), at.into())];
+async fn saved(at: &str, model: &str, dir: &Path, graph_block: &[(String, String)]) -> String {
+    let mut pairs: Vec<(String, String)> = vec![("server".into(), at.into()), ("model".into(), model.into())];
     for (k, v) in graph_block {
         let v = if k == "save" { dir.join(v).display().to_string() } else { v.clone() };
         pairs.push((k.clone(), v));
@@ -213,7 +213,7 @@ async fn roundtrip_prints_the_lessons_block_and_its_changes() {
     let Some(bundle) = lesson_bundle() else { return };
     let (server, at) = serving(LESSON_MODEL, &bundle).await;
     let dir = folder("lesson");
-    let file = saved(&at, &dir, &block("graph")).await;
+    let file = saved(&at, LESSON_MODEL, &dir, &block("graph")).await;
     let settings = block("roundtrip");
     assert_eq!(settings, [("graph".to_owned(), "journey.graph".to_owned())], "the lesson's roundtrip block");
     let out = printed(&at, &file, None).await.unwrap();
@@ -282,7 +282,7 @@ async fn roundtrip_draws_a_refusal_as_its_answer() {
     let dir = folder("tiny");
     let mut graph_block = block("graph");
     graph_block.retain(|(k, _)| k != "max-tokens");
-    let file = saved(&at, &dir, &graph_block).await;
+    let file = saved(&at, "tiny-bert", &dir, &graph_block).await;
     refusals_hold(&at, &file).await;
     let n = std::fs::read(&file).unwrap().len();
     let out = printed(&at, &file, None).await.unwrap();

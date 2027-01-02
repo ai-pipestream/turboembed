@@ -16,8 +16,8 @@ pub mod trees;
 
 use std::error::Error;
 
-use turbo_client::proto::result::CapabilitiesRequest;
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_client::proto::result::{BundleCapabilities, CapabilitiesRequest, CapabilitiesResponse};
 
 /// Where the lessons start their server.
 pub const SERVER: &str = "http://127.0.0.1:8081";
@@ -142,13 +142,50 @@ pub fn causes(why: &dyn Error) -> String {
     out
 }
 
-/// The first model the server at `server` serves for `task`, such as
-/// `TASK_EMBED`: what a block runs on when its lesson names no model.
-pub async fn first_served(server: &str, task: &str) -> Result<String, Box<dyn Error>> {
+/// The name in the setting `key`. A program told no model stops with the
+/// names of the served ones that `fits` accepts, for its reader to name.
+pub async fn named_model(
+    settings: &Settings,
+    key: &str,
+    fits: impl Fn(&BundleCapabilities) -> bool,
+) -> Result<String, Box<dyn Error>> {
+    if let Some(name) = settings.one(key) {
+        return Ok(name.to_owned());
+    }
+    Ok(named_bundle(settings, key, served(&settings.server()).await?, fits)?.name)
+}
+
+/// The listing in `served` of the model that the setting `key` names.
+pub fn named_bundle(
+    settings: &Settings,
+    key: &str,
+    served: CapabilitiesResponse,
+    fits: impl Fn(&BundleCapabilities) -> bool,
+) -> Result<BundleCapabilities, String> {
+    let server = settings.server();
+    let mut fitting: Vec<_> = served.bundles.into_iter().filter(|b| fits(b)).collect();
+    let names = fitting.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ");
+    if names.is_empty() {
+        return Err(format!("the server at {server} serves no model for --{key}: load one"));
+    }
+    let Some(name) = settings.one(key) else {
+        return Err(format!("name a model with --{key}: the server at {server} serves {names}"));
+    };
+    match fitting.iter().position(|b| b.name == name) {
+        Some(at) => Ok(fitting.swap_remove(at)),
+        None => Err(format!("the server at {server} serves no {name} for --{key}: it serves {names}")),
+    }
+}
+
+/// What the server at `server` serves.
+pub async fn served(server: &str) -> Result<CapabilitiesResponse, Box<dyn Error>> {
     let mut client = AnalysisServiceClient::connect(server.to_owned()).await?;
-    let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-    let model = served.bundles.into_iter().find(|bundle| bundle.task == task);
-    Ok(model.ok_or_else(|| format!("the server at {server} serves no {task} model"))?.name)
+    Ok(client.capabilities(CapabilitiesRequest::default()).await?.into_inner())
+}
+
+/// An embedding model.
+pub fn embeds(bundle: &BundleCapabilities) -> bool {
+    bundle.task == "TASK_EMBED"
 }
 
 /// Check the rows of a decoded embedding matrix before comparing angles.

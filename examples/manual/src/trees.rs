@@ -9,12 +9,12 @@ use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::typed_annotation::Value;
 use turbo_client::proto::result::{
-    AnalyzePipelineRequest, CapabilitiesRequest, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
+    AnalyzePipelineRequest, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
 };
 
-use crate::Settings;
 use crate::book::MAX_MESSAGE;
 use crate::lines::text_of;
+use crate::{Settings, named_model};
 
 /// The steps, in the order they run. Only the last one needs the model.
 pub const STEPS: [&str; 3] = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:dependencies"];
@@ -68,21 +68,12 @@ impl Trees {
     }
 }
 
-/// Sends the block's text to a model that parses: the one its settings
-/// name, or the first that the server has.
+/// Sends the block's text to the model its settings name, which parses.
 pub async fn trees_of(settings: &Settings) -> Result<Trees, Box<dyn Error>> {
     let text = text_of(settings)?;
     let server = settings.server();
-    let mut client = AnalysisServiceClient::connect(server.clone()).await?.max_decoding_message_size(MAX_MESSAGE);
-    let model = match settings.one("model") {
-        Some(model) => model.to_owned(),
-        None => {
-            let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-            let parses = |steps: &[String]| steps.iter().any(|step| step == STEPS[2]);
-            let model = served.bundles.into_iter().find(|bundle| parses(&bundle.head_steps));
-            model.ok_or_else(|| format!("no model of the server at {server} parses: load one that does"))?.name
-        }
-    };
+    let mut client = AnalysisServiceClient::connect(server).await?.max_decoding_message_size(MAX_MESSAGE);
+    let model = named_model(settings, "model", |b| b.head_steps.iter().any(|step| step == STEPS[2])).await?;
     let request = AnalyzePipelineRequest {
         doc_id: "lesson".into(),
         text,

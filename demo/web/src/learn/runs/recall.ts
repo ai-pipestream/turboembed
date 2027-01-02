@@ -24,6 +24,7 @@ import { countOf } from "../picks.js";
 import { rowWalk } from "../rowwalk.js";
 import { loadSample, sampleFile, sampleTitle } from "../sampletexts.js";
 import { searchTabs } from "../searchtabs.js";
+import { modelIn } from "../modelpick.js";
 
 /** How long a frame stays while the figure plays, and how long its move takes. */
 const FRAME_MS = 4200;
@@ -74,7 +75,7 @@ export const recall = recipe<ModelInferRequest, ModelInferResponse>({
   // The sentences and the ranges come from the server, so before the first run the request has the queries alone.
   request(settings, ctx) {
     const want = askedOf(settings);
-    const model = settings.one("model") ?? models(ctx)[0] ?? "";
+    const model = modelIn(settings, models(ctx));
     const before = known(want.file, model, want.calibrate);
     const request = formsRequest(model, [...want.queries, ...(before.sentences ?? [])].slice(0, before.perCall), before.calibration?.ranges);
     asked.set(request, want);

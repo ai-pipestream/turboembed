@@ -1,6 +1,6 @@
 //! The same request as the Python and Java smoke programs.
 use turbo_client::{RemoteClient, RemoteEndpointConfig};
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, named_model};
 
 pub const SETTINGS: [&str; 2] = ["model", "text+"];
 
@@ -24,10 +24,7 @@ pub async fn run(settings: &Settings) -> Answer {
     if texts.is_empty() {
         return Err("Pass at least one --text.".into());
     }
-    let model = match settings.one("model") {
-        Some(name) => name.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
-    };
+    let model = named_model(settings, "model", embeds).await?;
     let client = RemoteClient::new(RemoteEndpointConfig::new(server));
     infer(&client, &model, &texts).await
 }

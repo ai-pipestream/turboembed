@@ -29,6 +29,17 @@ function texts(name: string, values: string[]) {
   return { name, datatype: "BYTES", shape: [BigInt(values.length)], contents: { bytesContents: values.map((t) => utf8.encode(t)) } };
 }
 
+/** The served models of `task`. */
+function servedFor(task: string): string[] {
+  return (caps?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+}
+
+/** The model of `task` a first visit has picked: the only one served; "" is none. */
+function firstPick(task: string): string {
+  const names = servedFor(task);
+  return names.length === 1 ? names[0] : "";
+}
+
 /** Output `name` of `reply` as a DataView over its raw bytes, with its shape. */
 export function output(reply: ModelInferResponse, name: string): { dv: DataView; shape: number[]; datatype: string } {
   const i = reply.outputs.findIndex((o) => o.name === name);
@@ -137,7 +148,7 @@ export function init(): void {
   // With nothing to pick, each select says why: no server, or none served.
   const served = (): void => {
     for (const [id, task, what] of kinds) {
-      const names = caps?.bundles.filter((b) => b.task === task).map((b) => b.name) ?? [];
+      const names = servedFor(task);
       // A task nothing serves has no select at all; the embedding model's stays, to say why it is empty.
       if (id !== "sem-embed") $(`${id}-pick`).hidden = names.length === 0;
       if (id === "sem-qa") $("sem-topk-pick").hidden = names.length === 0;
@@ -145,19 +156,19 @@ export function init(): void {
         options(select(id), [], undefined, whyNone(what));
         continue;
       }
-      // The first time a task has models, its first one is picked, unless
+      // The first time a task has models, its only one is picked, unless
       // a pick kept from before a reload (keep.ts) was just put back.
       const first = !select(id).dataset.filled;
       options(select(id), ["", ...names], ["none", ...names]);
       select(id).dataset.filled = "yes";
-      if (first && !offered(recall(id), ["", ...names])) select(id).value = names[0];
+      if (first && !offered(recall(id), ["", ...names])) select(id).value = firstPick(task);
     }
   };
-  // Reset to sample picks each task's first model again, as a first visit does.
+  // Reset to sample picks each task's only model again, as a first visit does.
   onReset("semantic", () => {
     for (const [id, task] of kinds) {
-      const first = caps?.bundles.find((b) => b.task === task)?.name;
-      if (first) select(id).value = first;
+      const first = firstPick(task);
+      if (servedFor(task).length) select(id).value = first;
     }
   });
   onCapabilities((c) => {

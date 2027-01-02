@@ -64,6 +64,7 @@ async function visit(page: Page, tab: string): Promise<void> {
     await page.click("#embed-run");
     await page.waitForSelector("#embed-results .card table.sim");
   } else if (tab === "semantic") {
+    await page.selectOption("#sem-embed", "tiny-bert-bundle");
     await page.click("#sem-run");
     await page.waitForSelector("#sem-sim table");
   } else if (tab === "analyze") {

@@ -41,7 +41,7 @@ test("typing the token turns off the writes the demo does not forward", async ()
 
     // A row's Delete and Unload are off too.
     // The bundle list is read after the status: Create asks for a bundle until it is filled.
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     await page.click("#search-create button[type=submit]");
     const row = page.locator("#search-indexes tr", { hasText: "demo" });
     await row.waitFor();

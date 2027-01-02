@@ -216,9 +216,16 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const showCommand = (): void => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   // The settings the reader writes line by line: a run needs a line in each.
   const lineKeys: string[] = [];
+  // The choices that start on none.
+  const asked: { key: string; ask: string }[] = [];
   // What each box starts with. A recipe may fill one from elsewhere, such as from a sample text, and then the settings do not have it.
   const given: Record<string, readonly string[]> = {};
-  const empty = (): boolean => lineKeys.some((k) => !(chosen[k] ?? given[k]).length);
+  /** What the reader has yet to give before a run, or "". */
+  const missing = (): string => {
+    const open = asked.find((a) => !chosen[a.key].length);
+    if (open) return `${open.ask[0].toUpperCase()}${open.ask.slice(1)} to run.`;
+    return lineKeys.some((k) => !(chosen[k] ?? given[k]).length) ? "Write at least one line to run." : "";
+  };
   let running: AbortController | null = null;
   let revision = 0;
   const changed = (key: string, values: string[]): void => {
@@ -235,9 +242,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     running?.abort();
     // The answer shown was for other settings: it goes, and the status says so.
     answer.replaceChildren();
-    run.disabled = running !== null || empty();
+    run.disabled = running !== null || missing() !== "";
     status.className = "turbo-status";
-    status.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
+    status.textContent = missing() || "Changed. Press Run.";
   };
 
   // What the reader may change. A block that is off keeps the lesson's own words.
@@ -252,11 +259,15 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       // available value (a relation run needs both served model names).
       if (p.options.length === 1) chosen[p.key] = [p.options[0].value];
       if (p.options.length < 2) continue;
-      const select = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
-      select.value = p.now ?? p.options[0].value;
-      chosen[p.key] = [select.value];
+      const start = p.now ?? (p.ask ? "" : p.options[0].value);
+      const offered = start || !p.ask ? p.options : [{ value: "", label: p.ask }, ...p.options];
+      const select = el("select", {}, offered.map((o) => el("option", { value: o.value, text: o.label })));
+      select.value = start;
+      const values = (): string[] => (select.value || !p.ask ? [select.value] : []);
+      if (!start && p.ask) asked.push({ key: p.key, ask: p.ask });
+      chosen[p.key] = values();
       select.addEventListener("change", () => {
-        changed(p.key, [select.value]);
+        changed(p.key, values());
         p.onChoice?.(select.value);
       });
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
@@ -324,6 +335,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
 
   // A model picked for the reader is named in the command too.
   showCommand();
+  if (!why.length && missing()) {
+    run.disabled = true;
+    status.textContent = missing();
+  }
 
   stop.addEventListener("click", () => running?.abort());
   run.addEventListener("click", async () => {
@@ -405,7 +420,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       }
       open.delete(mine);
       running = null;
-      run.disabled = empty();
+      run.disabled = missing() !== "";
       stop.hidden = true;
       block.removeAttribute("aria-busy");
       // A run may have learned what a part of its call is made of: an open panel shows it now.

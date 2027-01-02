@@ -8,9 +8,9 @@
 // by side.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
-import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
 import { length, unit } from "../../viz/centroids.js";
 import { kmeans, type Run } from "../../viz/kmeans.js";
@@ -22,6 +22,7 @@ import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const FRAME_MS = 3000;
 const MOVE_MS = 1300;
@@ -31,10 +32,6 @@ const SEED = 1;
 const RESTARTS = 50;
 /** The most seeds one press compares: each is a whole run. */
 const MOST_RESTARTS = 500;
-
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 
 /** A setting that must be a whole number of at least `least`; `otherwise` when the block does not give it. */
 export function whole(settings: Settings, key: string, otherwise: number, least: number): number {
@@ -72,16 +69,12 @@ export function compare(rows: number[][], k: number, restarts: number): { outcom
 export const kmeansRun = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), models(ctx.served)];
-    if (!ctx.served) return "";
-    if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-    return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+    return embedOff(settings.one("model"), ctx.served);
   },
   picks(settings, ctx) {
     const texts = { kind: "lines" as const, key: "text", label: "Sentences to group, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts];
-    const options = models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -91,7 +84,7 @@ export const kmeansRun = recipe<ModelInferRequest, ModelInferResponse>({
     const restarts = Math.min(MOST_RESTARTS, whole(settings, "restarts", RESTARTS, 0));
     if (texts.length < k) throw new Error(`k-means needs at least ${k} sentences to make ${k} clusters, and has ${texts.length}`);
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts.length)], contents: { bytesContents: texts.map((t) => encoder.encode(t)) } }],
     });
     sent.set(request, { texts, k, seed, restarts });

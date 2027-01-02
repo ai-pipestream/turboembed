@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page, type Route } from "playwright";
+import { choose } from "./lesson-page.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const OUT = "#entities-out";
@@ -23,6 +24,7 @@ async function analyze(page: Page, profile: string, text: string = TEXT): Promis
   await page.waitForSelector("#analyze-profile option", { state: "attached" });
   await page.fill("#analyze-text", text);
   await page.selectOption("#analyze-profile", profile);
+  await choose(page.locator("#tab-analyze"));
   await page.click("#analyze-run");
   await page.waitForSelector("#analyze-window .doc");
 }

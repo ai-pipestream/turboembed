@@ -88,7 +88,7 @@ fn shown() -> (String, String) {
 }
 
 async fn printed(at: &str, text: &str) -> String {
-    lemmas::run(&Settings::of(&[("server", at), ("text", text)])).await.unwrap()
+    lemmas::run(&Settings::of(&[("server", at), ("model", "tags"), ("text", text)])).await.unwrap()
 }
 
 /// The rows of a printout, each as its cells: the word, its tag, its stem and its lemma.
@@ -150,10 +150,7 @@ async fn a_command_that_cannot_run_says_why() {
     let (server, at) = serving(&[("embeds", testdata("tiny-bert-bundle"))]).await;
     let of = |pairs: &[(&str, &str)]| Settings::of(&[&[("server", at.as_str())], pairs].concat());
     for (pairs, why) in [
-        (
-            vec![("text", "a")],
-            format!("no model of the server at {at} gives both parts of speech and lemmas: load one that does"),
-        ),
+        (vec![("text", "a")], format!("the server at {at} serves no model for --model: load one")),
         (vec![], "the block has no text: give one or more --text 'line'".to_owned()),
         (
             vec![("text", "a"), ("language", "en")],

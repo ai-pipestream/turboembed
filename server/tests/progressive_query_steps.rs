@@ -229,7 +229,7 @@ async fn parity(device: u32) {
     // The recorded QA cases, each its own document.
     let mut answered = 0;
     for (question, context) in QA_CASES {
-        let (_, doc) = run(&mut a, request(context, &["turbo:extractive-qa"], query(question, "", ""))).await;
+        let (_, doc) = run(&mut a, request(context, &["turbo:extractive-qa"], query(question, "", "qa"))).await;
         let want = standalone_answer(&mut k, question, context).await;
         answered += usize::from(!want.0.is_empty());
         assert_eq!(answers_of(&doc), want, "{question:?} over {context:?}");
@@ -291,6 +291,16 @@ async fn a_wrong_query_is_refused_with_the_field_named() {
             "query.qa_model is set but the steps do not include turbo:extractive-qa",
         ),
         (
+            request(&text, &rerank, query("q", "", "")),
+            TURBO_E_INVALID_ARGUMENT,
+            "turbo:rerank requires query.rerank_model to name a served TASK_RERANK model",
+        ),
+        (
+            request(&text, &["turbo:extractive-qa"], query("q", "", " ")),
+            TURBO_E_INVALID_ARGUMENT,
+            "turbo:extractive-qa requires query.qa_model to name a served TASK_EXTRACTIVE_QA model",
+        ),
+        (
             request(&text, &rerank, query("q", "qa", "")),
             TURBO_E_BUNDLE_NOT_FOUND,
             "pipeline requires bundle 'TASK_RERANK', which model 'qa' does not provide",
@@ -317,11 +327,16 @@ async fn a_query_step_with_no_model_of_its_task_is_refused() {
     s.load().await.unwrap();
     let mut a = AnalysisServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
     let e = a
-        .analyze_document_progressive(request("Paris is in France.", &["turbo:extractive-qa"], query("Where?", "", "")))
+        .analyze_document_progressive(request(
+            "Paris is in France.",
+            &["turbo:extractive-qa"],
+            query("Where?", "", NAME),
+        ))
         .await
         .unwrap_err();
     assert_eq!(refusal(&e).1, TURBO_E_BUNDLE_NOT_FOUND, "{e:?}");
-    assert!(e.message().contains("requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded"), "{e:?}");
+    let says = format!("requires bundle 'TASK_EXTRACTIVE_QA', which model '{NAME}' does not provide");
+    assert!(e.message().contains(&says), "{e:?}");
     s.stop().await;
 }
 
@@ -426,7 +441,7 @@ async fn a_normalizer_keeps_rerank_and_qa_spans_on_the_source_view() {
     let mut answered = 0;
     for (question, context) in QA_CASES {
         let (_, qa_doc) =
-            run(&mut a, request(context, &["turbo:normalize", "turbo:extractive-qa"], query(question, "", ""))).await;
+            run(&mut a, request(context, &["turbo:normalize", "turbo:extractive-qa"], query(question, "", "qa"))).await;
         let qa_child = qa_doc.get_key(&Key::<View>::named("normalized")).unwrap();
         assert_eq!(answers_of(&qa_doc), standalone_answer(&mut k, question, context).await, "{question:?}");
         let layer = qa_doc.get::<Answers>().unwrap();

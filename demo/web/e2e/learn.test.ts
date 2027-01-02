@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { choose } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
@@ -114,10 +115,16 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       assert.equal(await block.locator(".turbo-fallback").isVisible(), false);
       assert.equal(await block.locator("figcaption").isVisible(), true);
       // The lesson names no model, so the reader may pick among those served.
-      const models = await block.locator("select option").allTextContents();
+      const [ask, ...models] = await block.locator("select option").allTextContents();
+      assert.equal(ask, "choose a model");
       assert.ok(models.length >= 2 && models.every((m) => / on CPU/.test(m)), models.join(" | "));
       assert.deepEqual(await faults(page), []);
 
+      // Nothing is sent until the reader has chosen.
+      assert.equal(await block.locator("button.turbo-run").isDisabled(), true);
+      assert.equal(await block.locator(".turbo-status").textContent(), "Choose a model to run.");
+      await block.locator("select").selectOption({ index: 1 });
+      assert.equal(await block.locator(".turbo-status").textContent(), "Changed. Press Run.");
       await block.locator("button.turbo-run").click();
       await block.locator("table.turbo-matrix").waitFor();
       const first = await cells(page);
@@ -160,7 +167,7 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       await block.locator("textarea").fill(`${TEXTS}\nInterest rates rose again in March.`);
       assert.equal(await block.locator("button.turbo-run").isDisabled(), false);
       assert.equal(await block.locator("textarea").evaluate((b) => b.scrollHeight <= b.clientHeight + 1), true, "the box grows with its lines");
-      await block.locator("select").selectOption({ index: 1 });
+      await block.locator("select").selectOption({ index: 2 });
       const again = await call.locator("table.turbo-fields tr").evaluateAll((trs) => trs.slice(1).map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent ?? "")));
       assert.equal(again.find((r) => r[0] === "model_name")?.[2], `"${models[1].split(" on ")[0]}"`);
       assert.match(again.find((r) => r[0] === "inputs")?.[2] ?? "", /shape: \[3\], contents: \{bytes_contents: \[.*"Interest rates rose again in March\."\]/);
@@ -306,6 +313,7 @@ test("Stop ends a call still open, and the block runs again", async () => {
     await page.goto(`${BASE}${LESSON}`);
     const block = page.locator("figure.turbo-block[data-turbo-live=on]");
     await block.waitFor();
+    await choose(block);
     const [run, stop, status] = [block.locator("button.turbo-run"), block.locator("button.turbo-stop"), block.locator(".turbo-status")];
     assert.equal(await stop.isVisible(), false);
     await run.click();
@@ -473,6 +481,7 @@ test("a lesson opened while the server loads its models waits, and turns on when
     ready = true;
     const on = page.locator("figure.turbo-block[data-turbo-live=on]");
     await on.waitFor();
+    await choose(on);
     assert.equal(await page.locator(".lesson-loading").count(), 0);
     assert.equal(await page.locator("li.lesson-need.unmet").count(), 0);
     // The block was set up more than once on the way: its program is still there, once.
@@ -615,12 +624,13 @@ test("editing text, resetting it or switching models cancels an outdated result"
     const page = await open(browser, 1280, 900, []);
     await page.goto(`${BASE}${LESSON}`);
     const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    await choose(block);
     const run = block.locator("button.turbo-run");
     const box = block.locator("textarea");
     for (const edit of [
       () => box.fill("My own sentence."),
       () => block.locator("button.turbo-reset").click(),
-      () => block.locator("select").selectOption({ index: 1 }),
+      () => block.locator("select").selectOption({ index: 2 }),
     ]) {
       const path = "**/inference.GRPCInferenceService/ModelInfer";
       let release!: () => void;

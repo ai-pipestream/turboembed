@@ -153,7 +153,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             offsets: OffsetMode::Utf8 as i32,
             profile: spec.name.into(),
             steps: Vec::new(),
-            model: String::new(),
+            model: if spec.required_bundles.is_empty() { "" } else { "splade-embed" }.into(),
             initial_graph: Vec::new(),
             structure_seed: None,
             pii_output: None,
@@ -251,7 +251,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
     // 1. Server with zero loaded models refuses `default-v1` naming `TASK_EMBED`.
     let (empty_server, mut empty_client) = serve_models(Vec::new()).await;
     let err = empty_client
-        .analyze_document_progressive(profile_req("no-embed", "Hello world.", "default-v1", "", Vec::new()))
+        .analyze_document_progressive(profile_req("no-embed", "Hello world.", "default-v1", NAME, Vec::new()))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
@@ -261,7 +261,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
     // 2. Server with `tiny-bert-bundle` (no MLM head) refuses `retrieval-v1` naming `embed.sparse`.
     let (dense_server, mut dense_client) = serve().await;
     let err = dense_client
-        .analyze_document_progressive(profile_req("no-sparse", "Hello world.", "retrieval-v1", "", Vec::new()))
+        .analyze_document_progressive(profile_req("no-sparse", "Hello world.", "retrieval-v1", NAME, Vec::new()))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
@@ -424,5 +424,68 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
 
     let offsets_table = doc.offsets(ViewId::SOURCE);
     verify_typed_offset_round_trips(&mut client, &complete.graph, source_text, offsets_table).await;
+    server.stop().await;
+}
+
+/// The digest of the manifest in `dir`.
+fn digest(dir: &std::path::Path) -> String {
+    sha256_hex(&fs::read(dir.join("manifest.json")).unwrap())
+}
+
+/// Sparse terms over a graph that holds the embedding model's subwords
+/// are those the sparse model gives the text alone.
+#[tokio::test]
+async fn sparse_terms_over_the_embedding_models_subwords_come_from_the_sparse_model() {
+    let splade = splade_bundle("seeded");
+    let config = |dir: &std::path::Path, name: &str| ModelConfig {
+        bundle: dir.to_str().unwrap().to_string(),
+        name: Some(name.into()),
+        device: Device::Index(0),
+        precision: 0,
+        max_batch: 8,
+        max_seq: 64,
+        sessions: 1,
+    };
+    let (sparse, dense) = (digest(&splade.0), digest(&tiny()));
+    let (server, mut client) = serve_models(vec![config(&splade.0, "splade"), config(&tiny(), "dense")]).await;
+    let text = "The team in Paris finished. London was next.";
+    let mut graph = Default::default();
+    let mut terms = Vec::new();
+    for (model, steps) in [
+        ("dense", &["turbo:subwords"][..]),
+        ("splade", &["turbo:sparse"]),
+        ("splade", &["turbo:subwords", "turbo:sparse"]),
+    ] {
+        let steps: Vec<String> = steps.iter().map(|s| (*s).to_owned()).collect();
+        let seeded = steps == ["turbo:sparse"];
+        let mut request = profile_req("seeded", if seeded { "" } else { text }, "", model, steps);
+        if seeded {
+            request.initial_graph = Vec::from(std::mem::take(&mut graph));
+        }
+        let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+        let mut complete = None;
+        while let Some(event) = stream.next().await {
+            if let Some(Event::Complete(done)) = event.unwrap().event {
+                complete = Some(done);
+            }
+        }
+        let complete = complete.unwrap();
+        for l in &complete.layers {
+            assert_eq!(l.status, LayerWireStatus::Ok as i32, "{l:?}");
+        }
+        let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+        if let Some(t) = doc.get::<SparseTerms<View>>() {
+            assert_eq!(t.model.sha256, sparse);
+            assert!(!t.term.is_empty());
+            terms.push((t.term.clone(), t.weight.clone()));
+        }
+        if seeded {
+            assert_eq!(doc.get::<Subwords>().unwrap().model.sha256, dense);
+            assert_eq!(doc.get_key(&Key::<Subwords>::named("sparse")).unwrap().model.sha256, sparse);
+        }
+        graph = complete.graph;
+    }
+    assert_eq!(terms.len(), 2);
+    assert_eq!(terms[0], terms[1]);
     server.stop().await;
 }

@@ -135,6 +135,7 @@ test("every run button is off and counts while its call runs, and Stop is on onl
     ];
     for (const [tab, button, label, done, stop] of runs) {
       await page.click(`nav.tabs button[data-tab=${tab}]`);
+      if (button === "#sem-run") await page.selectOption("#sem-embed", "tiny-bert-bundle");
       if (button === "#wire-roundtrip") await page.click("#analyze-wire summary");
       const { during, after } = await watchRun(page, button, done, stop);
       assert.equal(during.length > 0, true, `${button} showed a busy state`);
@@ -169,7 +170,7 @@ test("a delete asks in place, and only Yes calls the server", async () => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`${stack.url}/#search`);
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     await page.click("#search-create button[type=submit]");
     const row = page.locator("#search-indexes tr", { hasText: "demo" });
     await row.waitFor();

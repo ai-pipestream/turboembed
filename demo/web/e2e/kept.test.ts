@@ -20,7 +20,7 @@ async function opened(browser: Browser, url: string, tab: string): Promise<Page>
 
 const picked = (page: Page, id: string): Promise<string> => page.locator(`#${id}`).evaluate((s) => (s as HTMLSelectElement).value);
 
-test("a model picked on Semantic is back after a reload, and Reset picks the first again", async () => {
+test("a model picked on Semantic is back after a reload, and Reset puts the first choice back", async () => {
   const browser = await chromium.launch();
   try {
     const page = await opened(browser, BASE, "semantic");
@@ -51,7 +51,7 @@ test("a new index stays picked after an upload reads the list again, and after a
   try {
     const page = await opened(browser, stack.url, "search");
     await page.waitForSelector("#search-create:not(.off)");
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     for (const name of ["older", "newer"]) {
       await page.fill("#search-create-name", name);
       await page.click("#search-create button[type=submit]");

@@ -65,8 +65,12 @@ export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => voi
  * lines of text, which the reader may replace with theirs.
  */
 export type Pick =
-  /** `now` is the option chosen at first: the first one when it is left out. */
-  | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[]; now?: string; onChoice?: (value: string) => void }
+  /**
+   * `now` is the option chosen at first. Left out, it is the first one,
+   * or with `ask` and several options none: the menu then starts on the
+   * words of `ask`, and the block runs once the reader has chosen.
+   */
+  | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[]; now?: string; ask?: string; onChoice?: (value: string) => void }
   /** A box with a value on each line. With `whole` it is one text, sent just as it stands, for a recipe that reads the escapes of its lines. */
   | { kind: "lines"; key: string; label: string; values: string[]; whole?: boolean; lessonSource?: boolean }
   /** One line of the reader's own, such as a query or a date; an `optional` one may be left empty for a run. */

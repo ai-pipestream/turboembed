@@ -439,7 +439,7 @@ async fn graph_prints_every_layer_of_the_answer_and_saves_its_bytes() {
     let dir = folder("tiny");
     let file = dir.join("one.graph").display().to_string();
     let text = [("text", "# Ships"), ("text", "The steamer left Suez. It sailed to Bombay.")];
-    let mut pairs = vec![("server", at.as_str()), ("save", file.as_str())];
+    let mut pairs = vec![("server", at.as_str()), ("model", "tiny-bert"), ("save", file.as_str())];
     pairs.extend(text);
     let out = graph::run(&Settings::of(&pairs)).await.unwrap();
     let saved = std::fs::read(&file).unwrap();
@@ -459,7 +459,8 @@ async fn graph_prints_every_layer_of_the_answer_and_saves_its_bytes() {
         assert!(!from.is_empty() && row.ends_with(&from.join(", ")), "{row}");
     }
     // Without `save` the printout stops after the table, and no file is written.
-    let plain = graph::run(&Settings::of(&[("server", at.as_str()), text[0], text[1]])).await.unwrap();
+    let plain =
+        graph::run(&Settings::of(&[("server", at.as_str()), ("model", "tiny-bert"), text[0], text[1]])).await.unwrap();
     assert_eq!(plain, graph::printed(&answer, typed));
     server.stop().await;
 }
