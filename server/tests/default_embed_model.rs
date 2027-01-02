@@ -48,7 +48,7 @@ fn request(profile: &str, steps: &[&str]) -> AnalyzePipelineRequest {
     }
 }
 
-/// The final answer of a call that names no model, or its refusal.
+/// The final answer to `request`, or its refusal.
 async fn answer(a: &mut Analysis, request: AnalyzePipelineRequest) -> Result<DocumentGraphResponse, tonic::Status> {
     let mut events = a.analyze_document_progressive(request).await?.into_inner();
     while let Some(event) = events.message().await? {

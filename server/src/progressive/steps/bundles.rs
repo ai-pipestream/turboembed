@@ -1,8 +1,9 @@
 //! Which served `TASK_EMBED` bundle each step of a progressive call runs
 //! on. A call that names a model runs every step on it. One that names
-//! none runs its vectors and subwords on the server's default embedding
-//! model, and its head, sparse and boundary steps each on the first
-//! loaded bundle that serves them.
+//! none runs its vectors on the server's default embedding model, its
+//! head, sparse and boundary steps each on the first loaded bundle that
+//! serves them, and its subwords on the vectors' bundle, or without
+//! vectors on the one of those steps.
 
 use std::sync::Arc;
 
