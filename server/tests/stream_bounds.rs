@@ -8,7 +8,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

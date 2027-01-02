@@ -11,9 +11,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use turbo_kserve::AuthConfig;
 
-use crate::http::{self, JSON, Reply, call, get, post, post_with};
-use crate::kserve::*;
-use crate::{EMBEDDINGS, MODELS, edge, serve_edge, tiny_edge};
+use crate::json_edge::http::{self, JSON, Reply, call, get, post, post_with};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{EMBEDDINGS, MODELS, edge, serve_edge, tiny_edge};
 
 fn hello() -> Value {
     json!({ "model": NAME, "input": "hello world" })
@@ -168,7 +168,7 @@ async fn refusals_are_the_calls_own_under_the_http_status_of_the_page() {
 
     let reply = get(addr, EMBEDDINGS).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("POST")));
-    let reply = get(addr, crate::COHERE_EMBED).await;
+    let reply = get(addr, crate::json_edge::COHERE_EMBED).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("POST")));
     let reply = post(addr, MODELS, &hello()).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("GET")));

@@ -704,10 +704,10 @@ jobs:
           cargo test -p turbo-pii --features reversible --lib --test reversible --test reversible_policy
       - name: test (server pii-reversible)
         if: env.SERVER == 'true'
-        run: >-
-          scripts/test-in-scratch.sh
-          cargo test -p turbo-kserve --features pii-reversible --lib
-          --test pii_reversible --test pii_policy_strategies --test pii_policy_refusals --test pii_policy_digest --test pii_encryption_keys
+        run: |
+          scripts/test-in-scratch.sh cargo test -p turbo-kserve --features pii-reversible --lib
+          scripts/test-in-scratch.sh cargo test -p turbo-kserve --features pii-reversible --test suite -- \
+            pii_reversible:: pii_policy_strategies:: pii_policy_refusals:: pii_policy_digest:: pii_encryption_keys::
       # A release build skips the typed projection's validation (#1906),
       # and the PII value release relies on it before its audit call, so
       # it validates there itself (#2541). The other server tests run in

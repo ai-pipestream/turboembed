@@ -16,13 +16,8 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 use turbo_scratch::Scratch;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/blocks.rs"]
-mod blocks;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/context.rs"]
-mod context;
+use crate::examples::blocks;
+use crate::examples::context;
 
 use blocks::{Block, path};
 use context::{Page, Passage, heading, in_context, places};

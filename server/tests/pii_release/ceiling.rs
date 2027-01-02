@@ -22,10 +22,10 @@ use turbo_kserve::results::document::codecs;
 use turbo_pii::rewrite::REDACTED;
 use turbo_pii::{Pii, PiiEdits};
 
-use crate::certs::client_fingerprint;
-use crate::fixture::*;
-use crate::policy::{builtin, entry, rule};
-use crate::{SECOND, ask, forms, reason};
+use crate::pii_release::certs::client_fingerprint;
+use crate::pii_release::fixture::*;
+use crate::pii_release::policy::{builtin, entry, rule};
+use crate::pii_release::{SECOND, ask, forms, reason};
 
 /// A policy whose email rule has `ceiling` and whose phone kind has no
 /// rule, at `revision`.
@@ -36,7 +36,7 @@ pub fn wire(ceiling: Option<&[PiiValueForm]>, revision: u64) -> pb::RedactionPol
         vec![entry(Strategy::StaticText(pb::PiiStaticStrategy { replacement: "[E]".into() }))],
     );
     email.release_ceiling = ceiling.map(|f| pb::PiiReleaseCeiling { forms: f.iter().map(|&f| f as i32).collect() });
-    let mut p = crate::policy::policy(vec![email]);
+    let mut p = crate::pii_release::policy::policy(vec![email]);
     p.revision = revision;
     p
 }

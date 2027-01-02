@@ -7,7 +7,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "search_projection/fixture.rs"]
 mod fixture;
 

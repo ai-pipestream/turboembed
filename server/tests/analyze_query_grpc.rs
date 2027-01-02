@@ -7,7 +7,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

@@ -6,10 +6,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "pii_policy/common.rs"]
-mod common;
-#[path = "pii_redact/fixture.rs"]
-mod fixture;
+use crate::pii_policy_common as common;
 
 use common::*;
 use pb::pii_rewrite_strategy::Strategy;
@@ -62,8 +59,8 @@ mod enabled {
     use turbo_pii::PiiStrategyKind;
     use turbo_pii::rewrite::{AesGcmEncryptor, Ff1Alphabet, Ff1Encryptor, RewriteStrategy};
 
-    use super::fixture::*;
     use super::*;
+    use crate::pii_redact_fixture::*;
 
     fn native(s: Strategy) -> RewriteStrategy {
         let p = RedactionPolicy::from_proto(&one(s), &TestRegistry).expect("the policy converts");

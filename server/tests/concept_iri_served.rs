@@ -6,13 +6,10 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "gliner2_progressive/fixture.rs"]
-mod gliner2_fixture;
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner_fixture;
-#[path = "glirel_progressive/fixture.rs"]
-mod glirel_fixture;
+use crate::common;
+use crate::gliner_progressive_fixture as gliner_fixture;
+use crate::gliner2_progressive_fixture as gliner2_fixture;
+use crate::glirel_progressive_fixture as glirel_fixture;
 #[path = "concept_iri_served/refusals.rs"]
 mod refusals;
 

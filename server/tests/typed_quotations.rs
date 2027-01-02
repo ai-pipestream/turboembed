@@ -2,9 +2,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "typed_quotations/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::typed_quotations_fixture as fixture;
 use turbo_analysis::{
     Key, Layer, ViewId,
     export::{DocumentGraph, export, import},

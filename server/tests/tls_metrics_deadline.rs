@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "tls_metrics_deadline/wire.rs"]
 mod wire;
 

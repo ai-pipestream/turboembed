@@ -2,9 +2,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "inspect_safety/common.rs"]
-#[allow(dead_code)]
-mod common;
+use crate::inspect_safety_common as common;
 use common::*;
 use turbo_analysis::{Document, Key, Provenance, Span, View, ViewBuilder};
 use turbo_analysis_layers::SparseTerms;

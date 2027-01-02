@@ -7,9 +7,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/search.rs"]
-mod search;
+use crate::examples::search;
 
 #[test]
 fn only_two_to_five_words_and_the_two_taught_joins() {

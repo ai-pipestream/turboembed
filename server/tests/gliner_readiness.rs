@@ -2,11 +2,9 @@
 
 #![cfg(feature = "full")]
 
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner;
-#[path = "gliner2_progressive/fixture.rs"]
-mod gliner2;
-mod kserve;
+use crate::gliner_progressive_fixture as gliner;
+use crate::gliner2_progressive_fixture as gliner2;
+use crate::kserve;
 
 use kserve::*;
 use turbo_kserve::api::TURBO_E_BUNDLE_NOT_FOUND;

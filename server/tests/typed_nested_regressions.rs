@@ -2,7 +2,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "typed_nested/context.rs"]
 mod context;
 

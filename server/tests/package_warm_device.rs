@@ -9,14 +9,9 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "gliner2_progressive/fixture.rs"]
-mod gliner2_fixture;
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner_fixture;
-#[allow(dead_code)]
-#[path = "glirel_progressive/support.rs"]
-mod support;
+use crate::gliner_progressive_fixture as gliner_fixture;
+use crate::gliner2_progressive_fixture as gliner2_fixture;
+use crate::glirel_progressive_support as support;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

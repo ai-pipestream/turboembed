@@ -12,10 +12,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use turbo_kserve::AuthConfig;
 
-use crate::guards::counted;
-use crate::http::{JSON, Reply, call, get};
-use crate::kserve::*;
-use crate::{EMBEDDINGS, MODELS, serve_edge, tiny_edge};
+use crate::json_edge::guards::counted;
+use crate::json_edge::http::{JSON, Reply, call, get};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{EMBEDDINGS, MODELS, serve_edge, tiny_edge};
 
 const MODEL_INFER: &str = "inference.GRPCInferenceService/ModelInfer";
 const CAPABILITIES: &str = "turbo.result.v1.AnalysisService/Capabilities";

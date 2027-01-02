@@ -10,8 +10,8 @@ use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
 use turbo_kserve::proto::result::{AnalyzePipelineRequest, ChunkBudget, OffsetMode, TypedResultOptions};
 use turbo_kserve::results::document::codecs;
 
-use crate::common;
-use crate::fixtures::{Wire, bbox_msg, prov_bbox, ref_msg, run_progressive, text_item};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, bbox_msg, prov_bbox, ref_msg, run_progressive, text_item};
 
 fn append_nested_group_cells(doc: &mut Wire) {
     doc.msg(6, |g| {

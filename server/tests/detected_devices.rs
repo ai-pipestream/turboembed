@@ -6,8 +6,7 @@
 //! runtime itself lists here, so a host with a GPU checks the GPU rows
 //! and a host without checks the CPU row and the empty backends.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;

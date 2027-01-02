@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use tokio_stream::StreamExt as _;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;

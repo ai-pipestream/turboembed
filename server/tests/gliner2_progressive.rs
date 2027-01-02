@@ -1,8 +1,7 @@
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "gliner2_progressive/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::gliner2_progressive_fixture as fixture;
 
 use std::sync::Arc;
 

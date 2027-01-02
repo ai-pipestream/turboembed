@@ -2,7 +2,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use turbo_analysis::{Ix, Key};
 use turbo_analysis_embed::Reranked;

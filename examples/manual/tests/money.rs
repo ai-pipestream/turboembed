@@ -16,10 +16,7 @@ use turbo_manual_examples::pii::{analyzed, layer};
 use turbo_manual_examples::{Settings, samples};
 use turbo_numeric::EcbRates;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/money.rs"]
-mod money;
+use crate::examples::money;
 
 #[path = "money/rates.rs"]
 mod rates;

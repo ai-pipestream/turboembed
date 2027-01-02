@@ -9,7 +9,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use common::*;
 use tonic::Code;
@@ -244,7 +244,7 @@ async fn bundle_dir_serves_on_its_named_device_or_holds_index_0_to_the_rule() {
 
 /// Build fixtures/incomplete-levelzero.c as libze_loader.so.1 with
 /// `cc -shared -fPIC`. Put its directory first on LD_LIBRARY_PATH and run
-/// `cargo test -p turbo-kserve --features npu --test device_named -- --ignored`.
+/// `cargo test -p turbo-kserve --features npu --test suite device_named:: -- --ignored`.
 #[cfg(all(feature = "npu", target_os = "linux"))]
 #[tokio::test]
 #[ignore = "requires the incomplete Level Zero loader fixture"]

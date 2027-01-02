@@ -8,8 +8,8 @@ use turbo::tokenizer::Tokenizer;
 use turbo_kserve::proto::ModelInferRequest;
 use turbo_kserve::proto::infer_parameter::ParameterChoice;
 
-use crate::common::*;
-use crate::support::*;
+use crate::request_batching::common::*;
+use crate::request_batching::support::*;
 
 /// A rerank call's `input_tokens` is every window of its own pairs
 /// (`turbo_session_pair_tokens`): per window the pair's three specials,

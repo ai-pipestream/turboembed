@@ -1,8 +1,7 @@
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "typed_document/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::typed_document_fixture as fixture;
 
 use std::sync::Arc;
 use turbo_analysis::export::{LayerRef, export};

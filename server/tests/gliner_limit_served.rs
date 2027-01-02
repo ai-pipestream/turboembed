@@ -12,8 +12,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "gliner_progressive/fixture.rs"]
-mod fixture;
+use crate::gliner_progressive_fixture as fixture;
 
 use tokio_stream::StreamExt as _;
 use turbo_kserve::api::TURBO_E_CAPACITY;

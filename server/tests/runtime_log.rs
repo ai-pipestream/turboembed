@@ -5,7 +5,7 @@
 //! above is a line on stderr, and the warnings and errors are kept and
 //! listed, typed, by `Capabilities`.
 
-mod common;
+use crate::common;
 
 use common::*;
 use turbo_kserve::proto::result::{CapabilitiesRequest, RuntimeLogEntry};

@@ -8,8 +8,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "typed_envelope/fixtures.rs"]
-mod fixtures;
+use crate::typed_envelope_fixtures as fixtures;
 
 use turbo_analysis::{Alignment, Document, Edit, Span, ViewBuilder, ViewId};
 use turbo_kserve::api::TURBO_E_CAPACITY;

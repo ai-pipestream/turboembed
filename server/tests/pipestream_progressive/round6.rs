@@ -12,8 +12,8 @@ use turbo_kserve::proto::result::{
 };
 use turbo_kserve::results::document::codecs;
 
-use crate::common;
-use crate::fixtures::{Wire, prov_bbox, ref_msg, run_progressive};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, prov_bbox, ref_msg, run_progressive};
 
 fn push_wrapped_text(
     doc: &mut Wire,

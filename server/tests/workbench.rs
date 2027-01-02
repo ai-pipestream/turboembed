@@ -6,13 +6,10 @@
 //! asked for and closes with the server.
 #![cfg(feature = "workbench")]
 
-#[allow(dead_code)]
-#[path = "pii_release/certs.rs"]
-mod certs;
+use crate::certs;
 #[path = "workbench/http.rs"]
 mod http;
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 #[path = "workbench/limits.rs"]
 mod limits;
 

@@ -2,8 +2,7 @@
 //! testdata/tiny-bert-bundle: NOT_SERVING while it loads, SERVING once
 //! ready, a model by name, and an unknown name refused.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use std::time::Duration;
 

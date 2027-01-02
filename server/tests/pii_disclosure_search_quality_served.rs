@@ -5,9 +5,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "search_quality/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::search_quality_fixture as fixture;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

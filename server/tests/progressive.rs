@@ -6,7 +6,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use tokio_stream::StreamExt as _;
 use tonic::Code;

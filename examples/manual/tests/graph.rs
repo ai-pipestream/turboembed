@@ -23,10 +23,7 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 use turbo_scratch::Scratch;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/graph.rs"]
-mod graph;
+use crate::examples::graph;
 
 const LESSON_MODEL: &str = "potion-base-8M";
 

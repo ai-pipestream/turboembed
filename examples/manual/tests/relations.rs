@@ -4,9 +4,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/relations.rs"]
-mod relations;
+use crate::examples::relations;
 
 fn example(server: &str, text: &str, labels: &str) -> Settings {
     Settings::of(&[

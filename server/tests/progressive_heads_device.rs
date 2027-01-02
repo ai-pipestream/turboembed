@@ -9,9 +9,8 @@
 
 #![cfg(feature = "full")]
 
-#[path = "progressive_heads/bundle.rs"]
-mod bundle;
-mod common;
+use crate::common;
+use crate::progressive_heads_bundle as bundle;
 
 use std::path::Path;
 use std::sync::Arc;

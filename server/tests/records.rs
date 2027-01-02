@@ -6,7 +6,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use turbo_analysis::{Layer, Span, Spans, Tag, TagSet, ViewId};
 use turbo_kserve::offsets::OffsetMode;

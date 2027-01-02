@@ -16,10 +16,10 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName}
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use turbo_kserve::tls::TlsConfig;
 
-use crate::certs::*;
-use crate::http::{JSON, Reply, send};
-use crate::kserve::*;
-use crate::{EMBEDDINGS, MODELS, edge};
+use crate::json_edge::certs::*;
+use crate::json_edge::http::{JSON, Reply, send};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{EMBEDDINGS, MODELS, edge};
 
 struct Pems(PathBuf);
 
@@ -183,7 +183,7 @@ async fn a_request_head_inside_the_window_is_served_over_tls() {
     tokio::time::resume();
     stream.write_all(b"127.0.0.1\r\n\r\n").await.unwrap();
     stream.flush().await.unwrap();
-    let reply = crate::timeouts::read_one(&mut stream).await;
+    let reply = crate::json_edge::timeouts::read_one(&mut stream).await;
     assert_eq!(reply.status, 200, "a TLS head completed inside 10 seconds is served");
     s.stop().await;
 }
@@ -198,7 +198,7 @@ async fn a_second_kept_alive_request_works_over_tls_until_the_idle_timer() {
     let head = b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
     stream.write_all(head).await.unwrap();
     stream.flush().await.unwrap();
-    let first = crate::timeouts::read_one(&mut stream).await;
+    let first = crate::json_edge::timeouts::read_one(&mut stream).await;
     assert_eq!(first.status, 200);
     for _ in 0..50 {
         tokio::task::yield_now().await;
@@ -209,7 +209,7 @@ async fn a_second_kept_alive_request_works_over_tls_until_the_idle_timer() {
     }
     stream.write_all(head).await.unwrap();
     stream.flush().await.unwrap();
-    let second = crate::timeouts::read_one(&mut stream).await;
+    let second = crate::json_edge::timeouts::read_one(&mut stream).await;
     assert_eq!(second.status, 200, "a second TLS request inside the idle window is served");
     for _ in 0..50 {
         tokio::task::yield_now().await;

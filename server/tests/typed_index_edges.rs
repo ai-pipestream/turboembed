@@ -1,8 +1,7 @@
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "typed_document/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::typed_document_fixture as fixture;
 
 use turbo_analysis::{Ix, Provenance, Span, Tag, export::export};
 use turbo_kserve::proto::result::{InspectDocumentGraphRequest, OffsetMode, typed_annotation::Value};

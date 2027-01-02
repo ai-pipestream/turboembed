@@ -10,10 +10,10 @@ use turbo_kserve::pii_policy::PolicyFiles;
 use turbo_kserve::proto::result::{PiiValueForm, TypedDocumentResult, pii_value};
 use turbo_kserve::release::ReleaseConfig;
 
-use crate::ceiling::{inline, redacted, sent, under, wire};
-use crate::certs::client_fingerprint;
-use crate::fixture::*;
-use crate::{SECOND, forms, reason};
+use crate::pii_release::ceiling::{inline, redacted, sent, under, wire};
+use crate::pii_release::certs::client_fingerprint;
+use crate::pii_release::fixture::*;
+use crate::pii_release::{SECOND, forms, reason};
 
 /// An mTLS server granting the client clear for every kind, with the
 /// setting `require`.

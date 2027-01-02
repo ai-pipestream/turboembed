@@ -5,7 +5,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 type SourceEdit = fn(&mut serde_json::Map<String, serde_json::Value>);
 

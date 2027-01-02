@@ -3,7 +3,7 @@
 
 #[path = "http_probes_and_otel/collectors.rs"]
 mod collectors;
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

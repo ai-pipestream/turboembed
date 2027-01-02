@@ -1,6 +1,6 @@
 //! What the Open Inference Protocol tests share: the served tiny bundle,
 //! a tonic client, the request builders, and the bundle's reference.
-//! Each test binary uses its own subset.
+//! Each test uses its own subset.
 #![allow(dead_code, unused_imports)]
 
 pub use std::collections::HashMap;

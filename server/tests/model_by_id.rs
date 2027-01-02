@@ -9,7 +9,7 @@
 
 #![cfg(all(feature = "full", feature = "catalog-http"))]
 
-mod model_by_id_support;
+use crate::model_by_id_support;
 
 use std::sync::atomic::Ordering;
 

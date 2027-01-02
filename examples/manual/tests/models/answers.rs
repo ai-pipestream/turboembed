@@ -11,7 +11,7 @@ use turbo_client::proto::result::{
     TypedLayer,
 };
 
-use crate::models;
+use crate::models::models;
 
 fn annotation(start: usize, end: usize, value: Value) -> TypedAnnotation {
     TypedAnnotation {

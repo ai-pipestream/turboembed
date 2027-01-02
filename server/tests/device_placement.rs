@@ -9,8 +9,7 @@
 //! says what it skipped. A build with the cpu backend alone has nothing
 //! to place and says so.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 

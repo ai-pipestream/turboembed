@@ -1,5 +1,5 @@
 //! Real deadline and gRPC regressions for client timeout budgets.
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

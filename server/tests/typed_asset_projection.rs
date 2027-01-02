@@ -2,7 +2,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 use turbo_analysis::{Document, Key, Provenance, Span, View, ViewBuilder, ViewId, export::export};
 use turbo_kserve::{
     proto::result::{

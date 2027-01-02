@@ -4,11 +4,9 @@
 
 #![cfg(feature = "full")]
 
-#[path = "progressive_heads/bundle.rs"]
-mod bundle;
-mod common;
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner_fixture;
+use crate::common;
+use crate::gliner_progressive_fixture as gliner_fixture;
+use crate::progressive_heads_bundle as bundle;
 #[path = "progressive_rule_entities/support.rs"]
 mod support;
 #[path = "progressive_rule_entities/times_split.rs"]

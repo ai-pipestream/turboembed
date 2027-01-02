@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod vocab;
+use crate::vocab;
 
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, import};

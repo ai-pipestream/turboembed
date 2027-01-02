@@ -12,10 +12,7 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 use turbo_manual_examples::book::{Forms, Model, Ranges, evenly, sentences};
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/recall.rs"]
-mod recall;
+use crate::examples::recall;
 
 use recall::{Found, hamming, nearest, recall as share, report, rescored, search, sizes};
 

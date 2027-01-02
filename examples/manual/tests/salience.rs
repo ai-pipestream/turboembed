@@ -4,9 +4,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/salience.rs"]
-mod salience;
+use crate::examples::salience;
 
 const TEXT: &str = "The express train left the station at noon. A second train waited at the station. The express train crossed the river.";
 

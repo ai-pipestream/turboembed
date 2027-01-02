@@ -1,11 +1,11 @@
 //! The speed bar of issue #722, release only (`cargo test --release -p
-//! turbo-kserve --test stream_speed -- --ignored`): the same documents
+//! turbo-kserve --test suite stream_speed:: -- --ignored`): the same documents
 //! through one AnalyzeStream must answer at least as fast as the same
 //! documents as concurrent single-document calls, on the same server,
 //! CPU and thread count. Rounds alternate which side runs first, so a
 //! warm cache or a lazy allocator never decides the answer.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

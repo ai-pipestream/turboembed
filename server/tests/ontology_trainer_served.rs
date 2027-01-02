@@ -17,7 +17,7 @@
 
 #[path = "ontology_trainer_served/automatic_runs.rs"]
 mod automatic_runs;
-mod common;
+use crate::common;
 #[path = "ontology_trainer_served/deleted_spans.rs"]
 mod deleted_spans;
 #[path = "ontology_trainer_served/helpers.rs"]

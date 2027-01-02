@@ -10,10 +10,10 @@ use turbo_kserve::proto::result::{
 };
 use turbo_kserve::results::{MAX_GRAPH_BYTES, MAX_RERANK_ITEMS};
 
-use crate::guards::{refused_as, says};
-use crate::http::{JSON, call};
-use crate::kserve::*;
-use crate::{CHUNKS, RERANK, analysis, serve_edge, tiny_edge};
+use crate::json_edge::guards::{refused_as, says};
+use crate::json_edge::http::{JSON, call};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{CHUNKS, RERANK, analysis, serve_edge, tiny_edge};
 
 /// Posts `body` and holds the refusal to `want`, with `names` in the message.
 async fn refuses(addr: std::net::SocketAddr, path: &str, body: &[u8], want: (u16, String, String), names: &str) {

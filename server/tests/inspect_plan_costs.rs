@@ -3,8 +3,7 @@
 //! close each of the optimizer's choices was (issue #4480). Runs in both
 //! server builds.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 use turbo_analysis::export::export;

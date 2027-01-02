@@ -2,7 +2,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use turbo_analysis::{
     Document, Evidence, EvidenceStep, Execution, Key, ModelRef, Provenance, Span, Spans, Tag, TagSet, View, ViewId,

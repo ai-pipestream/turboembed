@@ -4,9 +4,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/entities.rs"]
-mod entities;
+use crate::examples::entities;
 
 const TEXT: &str = "Phileas Fogg left London on October 2, 1872. In Bombay, Fogg paid £2,000 for an elephant.";
 

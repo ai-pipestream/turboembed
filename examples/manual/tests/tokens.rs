@@ -15,10 +15,7 @@ use turbo_manual_examples::Settings;
 use turbo_sentdetect::RuleSentenceDetector;
 use turbo_tokenize::UntypedWordTokenizer;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/tokens.rs"]
-mod tokens;
+use crate::examples::tokens;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

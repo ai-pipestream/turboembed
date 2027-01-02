@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use common::*;
 use tokio_stream::StreamExt as _;

@@ -6,10 +6,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use turbo_kserve::AuthConfig;
 
-use crate::guards::{counted, refused_as, says};
-use crate::http::{JSON, call, post, post_with};
-use crate::kserve::*;
-use crate::{COHERE_EMBED, certs, int_param, serve_edge, tiny_edge};
+use crate::json_edge::guards::{counted, refused_as, says};
+use crate::json_edge::http::{JSON, call, post, post_with};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{COHERE_EMBED, certs, int_param, serve_edge, tiny_edge};
 
 pub(crate) fn float_rows(answer: &Value) -> Vec<Vec<f32>> {
     answer["embeddings"]["float"]
@@ -293,7 +293,7 @@ async fn output_dimension_zero_equal_and_over_match_model_infer() {
 /// not the model's, which ModelInfer would refuse as the wrong shape.
 #[tokio::test]
 async fn a_declared_narrower_width_cuts_every_type_as_model_infer_does() {
-    let bundle = crate::parity::matryoshka("mrl-cohere");
+    let bundle = crate::json_edge::parity::matryoshka("mrl-cohere");
     let (s, mut c, addr) = serve_edge(vec![model(&bundle, 1)], MAX, Serve::default()).await;
     let name = bundle.file_name().unwrap().to_str().unwrap().to_owned();
     let inputs = ["hello world", "a second text"];

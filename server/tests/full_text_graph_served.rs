@@ -18,7 +18,7 @@
 //!
 //! ```sh
 //! GLINER_PACKAGE=... GLINER2_PACKAGE=... cargo test -p turbo-kserve \
-//!     --test full_text_graph_served -- --ignored
+//!     --test suite full_text_graph_served:: -- --ignored
 //! ```
 
 #![cfg(feature = "full")]

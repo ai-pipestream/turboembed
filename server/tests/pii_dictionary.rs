@@ -7,9 +7,8 @@
 
 #![cfg(feature = "full")]
 
-#[path = "pii_policy/common.rs"]
-mod common;
-mod vocab;
+use crate::pii_policy_common as common;
+use crate::vocab;
 
 use common::*;
 use pb::pii_rewrite_strategy::Strategy;

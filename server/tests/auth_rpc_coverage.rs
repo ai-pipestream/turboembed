@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use tonic::metadata::MetadataValue;
 use tonic::{Code, Request};

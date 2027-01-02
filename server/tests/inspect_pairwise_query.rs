@@ -3,8 +3,7 @@
 //! stored vectors are the served model's own answers to `ModelInfer`, and
 //! every expected number is computed here from them.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 use turbo_analysis::export::export;

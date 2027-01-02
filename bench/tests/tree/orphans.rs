@@ -57,15 +57,16 @@ fn parent(path: &str) -> &str {
 
 /// The files cargo builds as targets of the crate at `dir`: its build
 /// script, library and binaries, and each test, example and bench, as a
-/// file or as a directory with a `main.rs`.
-fn is_target(dir: &str, path: &str) -> bool {
+/// file or as a directory with a `main.rs`. With `listed_tests` the
+/// manifest names the tests, and the others are no targets.
+fn is_target(dir: &str, path: &str, listed_tests: bool) -> bool {
     let inside = match path.strip_prefix(dir) {
         Some(rest) if dir.is_empty() => rest,
         Some(rest) if rest.starts_with('/') => &rest[1..],
         _ => return false,
     };
     let parts: Vec<&str> = inside.split('/').collect();
-    let listed = |at: usize| ["tests", "examples", "benches"].contains(&parts[at]);
+    let listed = |at: usize| ["examples", "benches"].contains(&parts[at]) || (parts[at] == "tests" && !listed_tests);
     match parts.len() {
         1 => parts[0] == "build.rs",
         2 => (parts[0] == "src" && ["lib.rs", "main.rs"].contains(&parts[1])) || listed(0),
@@ -163,16 +164,17 @@ impl Walk<'_> {
 }
 
 /// The files of `files` (path and text) that no target of the crates at
-/// `crates` reaches, sorted. `manifest_paths` are the `path = "..."`
-/// targets of the Cargo manifests, from the workspace root.
+/// `crates` reaches, sorted. Each crate says whether its manifest lists its
+/// tests. `manifest_paths` are the targets the Cargo manifests name, from the
+/// workspace root.
 pub fn orphans(
     files: &BTreeMap<String, String>,
-    crates: &BTreeSet<String>,
+    crates: &BTreeMap<String, bool>,
     manifest_paths: &BTreeSet<String>,
 ) -> Vec<String> {
     let mut walk = Walk { files, seen: BTreeSet::new() };
     for path in files.keys() {
-        if manifest_paths.contains(path) || crates.iter().any(|dir| is_target(dir, path)) {
+        if manifest_paths.contains(path) || crates.iter().any(|(dir, listed)| is_target(dir, path, *listed)) {
             walk.visit(path, parent(path));
         }
     }
@@ -180,23 +182,51 @@ pub fn orphans(
     files.keys().filter(|path| !reached.contains(path.as_str())).cloned().collect()
 }
 
+/// The value of `key = value` in a manifest line: a string without its
+/// quotes, anything else without the comment after it.
+fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let (name, rest) = line.split_once('=')?;
+    let rest = rest.trim_start();
+    if name.trim() != key {
+        return None;
+    }
+    match rest.chars().next().filter(|c| ['"', '\''].contains(c)) {
+        Some(quote) => rest[1..].split(quote).next(),
+        None => rest.split('#').next().map(str::trim_end),
+    }
+}
+
 /// Reads the Cargo manifest of `dir`: a manifest with a `[package]` makes
 /// `dir` a crate (a virtual workspace has no targets of its own), and each
-/// `path = "x.rs"` or `build = "x.rs"` in it names a target.
-pub fn manifest(dir: &str, text: &str, crates: &mut BTreeSet<String>, manifest_paths: &mut BTreeSet<String>) {
-    if !text.lines().any(|l| l.trim() == "[package]") {
-        return;
+/// `path = "x.rs"` or `build = "x.rs"` in it names a target. With
+/// `autotests = false` cargo builds only the tests the manifest lists, each
+/// from its `path`, or from `tests/<name>.rs` or `tests/<name>/main.rs`.
+pub fn manifest(dir: &str, text: &str, crates: &mut BTreeMap<String, bool>, manifest_paths: &mut BTreeSet<String>) {
+    // each table's header, and its lines
+    let mut tables: Vec<(&str, Vec<&str>)> = vec![("", Vec::new())];
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            tables.push((line.split('#').next().unwrap().trim_end(), Vec::new()));
+        } else {
+            tables.last_mut().unwrap().1.push(line);
+        }
     }
-    crates.insert(dir.to_owned());
-    let names_a_file = |l: &&str| ["path", "build"].iter().any(|key| l.trim_start().starts_with(key));
-    for line in text.lines().filter(names_a_file) {
-        if let Some(target) = line.split('"').nth(1).filter(|t| t.ends_with(".rs")) {
+    let Some((_, package)) = tables.iter().find(|(header, _)| *header == "[package]") else { return };
+    let listed_tests = package.iter().any(|l| value(l, "autotests") == Some("false"));
+    crates.insert(dir.to_owned(), listed_tests);
+    for (header, lines) in &tables {
+        let of = |key: &str| lines.iter().find_map(|l| value(l, key));
+        for target in [of("path"), of("build")].into_iter().flatten().filter(|t| t.ends_with(".rs")) {
             manifest_paths.insert(join(dir, target));
+        }
+        if let (true, "[[test]]", None, Some(name)) = (listed_tests, *header, of("path"), of("name")) {
+            manifest_paths.insert(join(dir, &format!("tests/{name}.rs")));
+            manifest_paths.insert(join(dir, &format!("tests/{name}/main.rs")));
         }
     }
 }
 
-type Tree = (BTreeMap<String, String>, BTreeSet<String>, BTreeSet<String>);
+type Tree = (BTreeMap<String, String>, BTreeMap<String, bool>, BTreeSet<String>);
 
 /// The committed Rust files of the workspace's crates, the crates'
 /// directories, and the target paths their manifests name. Receipts under

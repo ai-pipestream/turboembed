@@ -7,7 +7,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use turbo::quantize::{self, Quantization};
 use turbo::{TURBO_QUANTIZE_INT8, TURBO_QUANTIZE_UBINARY};

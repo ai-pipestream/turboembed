@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use tonic::Code;
 
-use crate::common::*;
-use crate::support::*;
+use crate::request_batching::common::*;
+use crate::request_batching::support::*;
 
 /// Per-dimension minimums, then maximums, across the F32 rows of `resp`.
 fn ranges_from(resp: &turbo_kserve::proto::ModelInferResponse) -> Vec<f32> {

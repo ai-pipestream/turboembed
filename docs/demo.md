@@ -1071,7 +1071,7 @@ the server's prost types. Nothing is mocked.
   frame bytes returns HTTP 200 with every item accepted. A PUT with one byte
   more returns HTTP 413 before the client finishes sending the request body.
 
-`cargo test -p turbo-kserve --test workbench` covers the workbench in
+`cargo test -p turbo-kserve --test suite workbench::` covers the workbench in
 the server (`server/tests/workbench.rs`), again with nothing mocked: no
 second port without the flag; `Capabilities` and `ServerMetadata`
 through the workbench answering the bytes the gRPC listener answers,

@@ -11,8 +11,8 @@ use turbo_kserve::proto::result::{AnalyzePipelineRequest, OffsetMode, TypedResul
 use turbo_kserve::results::MAX_GRAPH_BYTES;
 use turbo_kserve::{Serve, Server};
 
-use crate::common;
-use crate::fixtures::{Wire, ref_msg, run_progressive, sample_pipestream_document, text_item};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, ref_msg, run_progressive, sample_pipestream_document, text_item};
 
 /// A megabyte over the graph limit, so no rounding decides a case.
 const OVER: usize = MAX_GRAPH_BYTES as usize + (1 << 20);

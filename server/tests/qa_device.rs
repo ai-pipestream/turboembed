@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use std::collections::HashMap;
 use turbo::qa::{Answer, DecodeOptions, ExtractiveQa, QaOptions};
 #[cfg(feature = "cuda")]

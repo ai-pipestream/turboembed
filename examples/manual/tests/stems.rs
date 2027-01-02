@@ -11,10 +11,7 @@ use turbo_manual_examples::Settings;
 use turbo_stem::NormalizationProfiles;
 use turbo_stopword::{StopwordLanguage, StopwordList};
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/stems.rs"]
-mod stems;
+use crate::examples::stems;
 
 use stems::{LANGUAGES, Word, words};
 

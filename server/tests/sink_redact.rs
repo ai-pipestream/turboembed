@@ -6,11 +6,9 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "pii_redact/fixture.rs"]
-mod fixture;
-#[path = "pii_policy/common.rs"]
-mod policy;
+use crate::common;
+use crate::pii_policy_common as policy;
+use crate::pii_redact_fixture as fixture;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

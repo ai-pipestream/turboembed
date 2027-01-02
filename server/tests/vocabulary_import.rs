@@ -6,7 +6,7 @@
 
 #![cfg(feature = "full")]
 
-mod vocab;
+use crate::vocab;
 
 use tonic::Code;
 use turbo_glossary::{Case, Glossary, MappedGlossaryWriter, TbxDialect, write_tbx};

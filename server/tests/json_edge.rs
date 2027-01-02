@@ -7,9 +7,7 @@
 #[cfg(feature = "full")]
 #[path = "json_edge/bounds.rs"]
 mod bounds;
-#[allow(dead_code)]
-#[path = "pii_release/certs.rs"]
-mod certs;
+use crate::certs;
 // The chunks and rerank routes answer only in the full build, so their
 // tests (bounds, chunks, lanes, rerank) are full-only; the light build's
 // answer for them is held in json_edge/light.rs.
@@ -20,14 +18,12 @@ mod chunks;
 mod cohere_embed;
 #[path = "json_edge/cohere_one_run.rs"]
 mod cohere_one_run;
-#[path = "common/mod.rs"]
-mod common;
+use crate::common;
 #[path = "json_edge/guards.rs"]
 mod guards;
 #[path = "json_edge/http.rs"]
 mod http;
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 #[cfg(feature = "full")]
 #[path = "json_edge/lanes.rs"]
 mod lanes;
