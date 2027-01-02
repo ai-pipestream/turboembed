@@ -840,8 +840,13 @@ server and there is no JSON.
     (mentions of one name and kind gathered, whatever the case), sized
     by how often it is mentioned and coloured by its kind, with each
     relation the graph holds as a labelled arrow from subject to
-    object. Entities mentioned in one sentence are joined by a dotted
-    line, which is what places the nodes when no relation model ran.
+    object. A relation between two mentions of one entity is a loop at
+    its node, one loop for both directions, and a table of its own under
+    the relations lists each such relation with the UTF-16 spans of its
+    two mentions. Links from an edge layer, drawn when no relation layer
+    has any, get no loops. Entities mentioned in one sentence are joined
+    by a dotted line, which is what places the nodes when no relation
+    joins two of them.
     The mention strips have a row per entity with a mark at each
     mention along the document, under the chunks; pointing at a mark
     shows its sentence. With more than one entity layer a select picks
@@ -1224,7 +1229,10 @@ the page makes goes through the demo to the server.
   object, a relation found twice is one arrow that says so and keeps
   its best score, the legend names the arrows, a pointed-at entity
   lights its arrows and the status line names its relations, and the
-  relations are a second table (`entity-relations.test.ts`).
+  relations are a second table. A third file holds relations between
+  two mentions of one name: they are drawn as loops at that node, inside
+  the figure, and a third table lists each with its direction and the
+  UTF-16 spans of its mentions (`entity-relations.test.ts`).
 
 `demo/web/e2e/learn.test.ts` reads a lesson at both widths: the run
 block holds the lesson's texts, Run draws the similarity matrix and

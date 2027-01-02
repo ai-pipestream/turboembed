@@ -9170,12 +9170,13 @@ function gather(mentions) {
   });
   return { entities: entities2, of: of2 };
 }
-function link(relations2, of2) {
+function link(relations2, of2, loops2 = true) {
   const edges = /* @__PURE__ */ new Map();
   for (const r of relations2) {
     const from2 = of2[r.subject];
     const to2 = of2[r.object];
-    if (from2 === void 0 || to2 === void 0 || from2 < 0 || to2 < 0 || from2 === to2) continue;
+    if (from2 === void 0 || to2 === void 0 || from2 < 0 || to2 < 0 || r.subject === r.object) continue;
+    if (from2 === to2 && !loops2) continue;
     const key4 = `${from2}\0${to2}\0${r.kind}`;
     const e = edges.get(key4);
     if (e) {
@@ -9184,6 +9185,51 @@ function link(relations2, of2) {
     } else edges.set(key4, { from: from2, to: to2, kind: r.kind, support: 1, score: r.score });
   }
   return [...edges.values()];
+}
+function within(relations2, of2) {
+  return relations2.filter((r) => r.subject !== r.object && of2[r.subject] >= 0 && of2[r.subject] === of2[r.object]);
+}
+var LINE = 13;
+function loops([x, y], r, names4, others, w, h, below = true, near = []) {
+  if (!names4.length) return [];
+  const reach2 = (k) => r + 26 + 8 * Math.min(k, 4);
+  const far = reach2(names4.length - 1);
+  const wide2 = Math.min(w - 8, 6.2 * Math.max(...names4.map((t) => t.length)));
+  const tall = LINE * names4.length;
+  const side = below ? -1 : 1;
+  const inward = x <= w / 2 ? 1 : -1;
+  const ways = [[inward, 0], [inward, side], [0, side], [-inward, side], [-inward, 0]];
+  const place6 = ([dx, dy]) => {
+    const d = Math.hypot(dx, dy);
+    const [ux2, uy2] = [dx / d, dy / d];
+    const [ax, ay] = [x + ux2 * far, y + uy2 * far];
+    const anchor2 = dx > 0 ? "start" : dx < 0 ? "end" : "middle";
+    const left2 = dx > 0 ? ax + 4 : dx < 0 ? ax - 4 - wide2 : ax - wide2 / 2;
+    const top2 = dx !== 0 ? ay - tall / 2 : dy < 0 ? ay - 3 - tall : ay + 3;
+    return { ux: ux2, uy: uy2, ax, ay, anchor: anchor2, left: left2, top: top2 };
+  };
+  const turn3 = (ax, ay, bx, by) => Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+  const worth = (way, i) => {
+    const p = place6(way);
+    const out = Math.max(0, -p.left, p.left + wide2 - w) + Math.max(0, -p.top, p.top + tall - h) + Math.max(0, 12 - p.ax, p.ax + 12 - w, 12 - p.ay, p.ay + 12 - h);
+    const room = Math.min(Math.PI / 2, ...others.map(([ox, oy]) => turn3(p.ux, p.uy, ox - x, oy - y)));
+    const [cx, cy] = [p.left + wide2 / 2, p.top + tall / 2];
+    const crowd = near.reduce((sum3, [ox, oy]) => sum3 + Math.max(0, 40 - Math.hypot(ox - p.ax, oy - p.ay)) + Math.max(0, 1 - Math.hypot((ox - cx) / (wide2 / 2 + 24), (oy - cy) / (tall / 2 + 30))) * 40, 0);
+    return room - out / 10 - crowd / 20 - i * 0.01;
+  };
+  const best2 = ways.map((way, i) => ({ way, worth: worth(way, i) })).sort((a2, b) => b.worth - a2.worth)[0].way;
+  const { ux, uy, anchor, left, top } = place6(best2);
+  const lx = Math.max(4, Math.min(w - 4 - wide2, left));
+  const ly = Math.max(2, Math.min(h - 2 - tall, top));
+  const tx = anchor === "start" ? lx : anchor === "end" ? lx + wide2 : lx + wide2 / 2;
+  const at7 = (u, v) => [x + ux * u - uy * v, y + uy * u + ux * v];
+  const rim = (radius, v) => at7(radius * Math.cos(0.6), v * radius * Math.sin(0.6));
+  return names4.map((_, k) => {
+    const [u0, u3] = [(r + 2) * Math.cos(0.6), (r + 4) * Math.cos(0.6)];
+    const c = (8 * reach2(k) - u0 - u3) / 6;
+    const spread2 = r * 1.2 + 16 + 8 * Math.min(k, 4);
+    return { curve: [rim(r + 2, -1), at7(c, -spread2), at7(c, spread2), rim(r + 4, 1)], label: [tx, ly + LINE * k + 10], anchor };
+  });
 }
 function layout(n3, edges, w, h, pad2 = 40) {
   if (n3 === 0) return [];
@@ -11019,7 +11065,8 @@ var W = 640;
 var KINDS = 8;
 function constellation(v, info, light, onLight) {
   const H4 = v.entities.length > 12 ? 420 : 320;
-  const at7 = layout(v.entities.length, v.edges.length ? v.edges : v.pairs, W, H4, 46);
+  const joins = v.edges.filter((e) => e.from !== e.to);
+  const at7 = layout(v.entities.length, joins.length ? joins : v.pairs, W, H4, 46);
   const most2 = Math.max(...v.entities.map((e) => e.mentions.length));
   const size2 = (e) => 7 + 13 * Math.sqrt(e.mentions.length / most2);
   const svg = figure(W, H4, `Entity graph: ${count(v.entities.length, "entity", "entities")}, ${count(v.edges.length, "relation")}`);
@@ -11033,6 +11080,12 @@ function constellation(v, info, light, onLight) {
   const pairKey = (e) => `${Math.min(e.from, e.to)}/${Math.max(e.from, e.to)}`;
   const totals = /* @__PURE__ */ new Map(), used = /* @__PURE__ */ new Map();
   for (const edge2 of v.edges) totals.set(pairKey(edge2), (totals.get(pairKey(edge2)) ?? 0) + 1);
+  const above = (i) => Boolean(v.listParallel) && at7[i][1] < H4 / 2;
+  const looped = v.entities.map((e, i) => {
+    const names4 = v.edges.filter((x) => x.from === i && x.to === i).map((x) => x.kind);
+    const others = [...joins, ...v.pairs].filter((x) => x.from === i || x.to === i).map((x) => at7[x.from === i ? x.to : x.from]);
+    return loops(at7[i], size2(e), names4, others, W, H4, !above(i), at7.filter((_, j) => j !== i));
+  });
   const lines2 = v.edges.map((e) => {
     const [ax, ay] = at7[e.from];
     const [bx, by] = at7[e.to];
@@ -11045,11 +11098,13 @@ function constellation(v, info, light, onLight) {
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
     const x2 = bx + (cx - bx) * rb / db, y2 = by + (cy - by) * rb / db;
+    const loop = e.from === e.to ? looped[e.from][lane2] : void 0;
+    const p = loop?.curve.map(([x, y]) => `${n(x)},${n(y)}`);
     const g = s(
       "g",
       { class: "edge" },
-      s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
-      v.listParallel && totals.get(key4) > 1 ? null : s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      s("path", { d: p ? `M${p[0]} C${p[1]} ${p[2]} ${p[3]}` : `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
+      v.listParallel && totals.get(key4) > 1 ? null : s("text", { x: n(loop ? loop.label[0] : (x1 + 2 * cx + x2) / 4), y: n(loop ? loop.label[1] : (y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": loop?.anchor ?? "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === void 0 ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`)
     );
     svg.append(g);
@@ -11058,7 +11113,7 @@ function constellation(v, info, light, onLight) {
   const nodes = v.entities.map((e, i) => {
     const [x, y] = at7[i];
     const r = size2(e);
-    const labelY = v.listParallel && y < H4 / 2 ? y - r - 6 : y + r + 13;
+    const labelY = above(i) ? y - r - 6 : y + r + 13;
     const g = s(
       "g",
       { class: "node", tabindex: 0, role: "button", "aria-label": `${e.name}, ${e.kind}, ${count(e.mentions.length, "mention")}` },
@@ -11159,11 +11214,11 @@ function relationsOf(r, entities2) {
   for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities2))) {
     for (const a2 of l.annotations) if (a2.value.case === "relation") out.push({ subject: a2.value.value.subjectEntity, object: a2.value.value.objectEntity, kind: a2.value.value.kind, score: a2.probability });
   }
-  if (out.length) return out;
+  if (out.length) return { relations: out, named: true };
   for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities2))) {
     for (const a2 of l.annotations) if (a2.value.case === "edge") out.push({ subject: a2.value.value.fromIndex, object: a2.value.value.toIndex, kind: a2.value.value.kind, score: a2.value.value.score });
   }
-  return out;
+  return { relations: out, named: false };
 }
 function show(r) {
   const ensemble = r.layers.some(isVoter);
@@ -11186,7 +11241,10 @@ function show(r) {
   const sure = drawn(r, layer3);
   const left = mentions.length - sure;
   const all = gather(mentions);
-  const edgesAll = link(relationsOf(r, layer3), all.of);
+  const { relations: relations2, named: named11 } = relationsOf(r, layer3);
+  const edgesAll = link(relations2, all.of, named11);
+  const sameName = named11 ? within(relations2, all.of) : [];
+  const span5 = (m) => `${m.text} [${m.start}, ${m.end})`;
   const entities2 = all.entities.slice(0, MOST);
   const edges = edgesAll.filter((e) => e.from < MOST && e.to < MOST);
   const slots = kindSlots(all.entities.map((e) => e.kind), KINDS);
@@ -11225,7 +11283,9 @@ function show(r) {
       el("summary", { text: "As tables" }),
       table(["entity", "kind", "mentions", "at"], all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(", ")])),
       take("Entities", () => [["entity", "kind", "mentions", "starts"], ...all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(" ")])]),
-      edgesAll.length ? table(["subject", "relation", "object", "score", "found"], edgesAll.map((e) => [all.entities[e.from].name, e.kind, all.entities[e.to].name, e.score === void 0 ? "" : e.score.toFixed(3), String(e.support)])) : ""
+      edgesAll.length ? table(["subject", "relation", "object", "score", "found"], edgesAll.map((e) => [all.entities[e.from].name, e.kind, all.entities[e.to].name, e.score === void 0 ? "" : e.score.toFixed(3), String(e.support)])) : "",
+      sameName.length ? el("h4", { text: "Relations between mentions grouped under one name" }) : "",
+      sameName.length ? table(["subject (UTF-16 span)", "relation", "object (UTF-16 span)", "score"], sameName.map((e) => [span5(mentions[e.subject]), e.kind, span5(mentions[e.object]), e.score === void 0 ? "" : e.score.toFixed(3)])) : ""
     )
   );
 }
@@ -14393,7 +14453,7 @@ function bounce(t) {
   const u = (c - 0.72) / 0.28;
   return 1 - 0.12 * 4 * u * (1 - u);
 }
-function within(t, when2) {
+function within2(t, when2) {
   if (!when2) return clamp(t);
   const [from2, to2] = when2;
   return to2 > from2 ? clamp((t - from2) / (to2 - from2)) : t >= to2 ? 1 : 0;
@@ -14405,7 +14465,7 @@ function mixDot(a2, b, t, turning, was) {
     return o > 1e-3 ? { ...a2, opacity: o, halo: a2.halo * (1 - t) } : null;
   }
   if (!b) return null;
-  const u = within(t, b.when);
+  const u = within2(t, b.when);
   if (!a2) {
     if (u <= 0) return null;
     if (b.drops) return { ...b, lift: b.lift + DROP * (1 - bounce(u)), opacity: b.opacity * settle2(u * 3), halo: Math.max(b.halo, Math.sin(Math.PI * clamp((u - 0.6) / 0.4))) };
@@ -14429,7 +14489,7 @@ function mixPin(a2, b, t, turning, was) {
     return o > 1e-3 ? { ...a2, opacity: o, spoke: a2.spoke * (1 - t) } : null;
   }
   if (!b) return null;
-  const u = within(t, b.when);
+  const u = within2(t, b.when);
   if (!a2) {
     if (u <= 0) return null;
     const moving = b.from !== void 0 && b.from !== b.reach;
@@ -14446,7 +14506,7 @@ function mixLink(a2, b, t) {
     return o > 1e-3 ? { ...a2, opacity: o } : null;
   }
   if (!b) return null;
-  const u = within(t, b.when);
+  const u = within2(t, b.when);
   if (!a2) return u > 0 ? { ...b, drawn: b.drawn * settle2(u) } : null;
   return { ...b, opacity: lerp(a2.opacity, b.opacity, smooth(u)), drawn: lerp(a2.drawn, b.drawn, smooth(u)) };
 }
@@ -14456,13 +14516,13 @@ function mixRing(a2, b, t) {
     return o > 1e-3 ? { ...a2, opacity: o } : null;
   }
   if (!b) return null;
-  const u = within(t, b.when);
+  const u = within2(t, b.when);
   if (!a2) return u > 0 ? { ...b, opacity: b.opacity * settle2(u) } : null;
   const e = smooth(u);
   return { ...b, at: slerp(a2.at, b.at, e), cosine: lerp(a2.cosine, b.cosine, e), opacity: lerp(a2.opacity, b.opacity, e) };
 }
 function flashed(link2, t) {
-  const u = within(t, link2.when);
+  const u = within2(t, link2.when);
   if (u <= 0 || u >= 1) return null;
   return { ...link2, drawn: link2.drawn * settle2(u / 0.45), opacity: link2.opacity * (1 - smooth((u - 0.55) / 0.4)) };
 }
@@ -14470,7 +14530,7 @@ function mixWash(a2, b, t) {
   const e = smooth(t);
   if (a2.sites.length !== b.sites.length || !a2.opacity) return { ...b, opacity: b.opacity * Math.min(1, e * 4), spread: b.spread * e };
   if (!b.opacity) return { ...a2, opacity: a2.opacity * Math.min(1, (1 - e) * 4), spread: a2.spread * (1 - e) };
-  const u = smooth(within(t, b.when));
+  const u = smooth(within2(t, b.when));
   return {
     ...b,
     sites: b.sites.map((s2, i) => ({ at: slerp(a2.sites[i].at, s2.at, u), hue: s2.hue })),
@@ -16133,17 +16193,17 @@ function reservedSays(sent5) {
 // demo/web/src/viz/blocktree.ts
 function pageOf(text, found3) {
   const blocks3 = [];
-  const within3 = /* @__PURE__ */ new Map();
+  const within4 = /* @__PURE__ */ new Map();
   for (const [i, b] of found3.entries()) {
     const parent = b.parent === void 0 ? void 0 : blocks3[b.parent];
     if (b.parent !== void 0 && !parent) throw new Error(`block ${i} is in block ${b.parent}, which does not come before it`);
     const block = { ...b, i, level: parent ? parent.level + 1 : 1 };
     blocks3.push(block);
-    const beside = within3.get(b.parent ?? -1);
+    const beside = within4.get(b.parent ?? -1);
     if (beside) beside.push(block);
-    else within3.set(b.parent ?? -1, [block]);
+    else within4.set(b.parent ?? -1, [block]);
   }
-  return { text, blocks: blocks3, levels: blocks3.reduce((n3, b) => Math.max(n3, b.level), 0), bytes: new TextEncoder().encode(text), within: within3 };
+  return { text, blocks: blocks3, levels: blocks3.reduce((n3, b) => Math.max(n3, b.level), 0), bytes: new TextEncoder().encode(text), within: within4 };
 }
 var textAt = (page2, start4, end2) => spanDecoder.decode(page2.bytes.subarray(start4, end2));
 var textOf2 = (page2, b) => textAt(page2, b.start, b.end);
@@ -16270,7 +16330,7 @@ var CUT = "The picture has only the start of the page. The table has every block
 
 // demo/web/src/viz/pagelayers.ts
 var CELL = 7.8;
-var LINE = 21;
+var LINE2 = 21;
 var EMPTY3 = 10;
 var ROUND = 4;
 var NARROW = 44;
@@ -16297,7 +16357,7 @@ function layersOf(page2) {
   for (const [n3, line2] of lines2.entries()) {
     const at7 = byte2;
     row3 += 1;
-    tops.push(tops[row3] + (line2.some((ch) => ch.trim()) ? LINE : EMPTY3));
+    tops.push(tops[row3] + (line2.some((ch) => ch.trim()) ? LINE2 : EMPTY3));
     let col = 0;
     let from2 = cells8.length;
     for (const ch of line2) {
@@ -16307,7 +16367,7 @@ function layersOf(page2) {
         while (cut5 > from2 && cells8[cut5 - 1].ch.trim()) cut5 -= 1;
         if (cut5 === from2) cut5 = cells8.length;
         row3 += 1;
-        tops.push(tops[row3] + LINE);
+        tops.push(tops[row3] + LINE2);
         col = 0;
         for (const moved of cells8.slice(cut5)) {
           moved.row = row3;
@@ -16855,7 +16915,7 @@ function hueKey(page2) {
 var lerp2 = (a2, b, t) => a2 + (b - a2) * t;
 var RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 function words2(cells8, top, cls) {
-  const [y, text] = [n(top + LINE - 6), cells8.map((c) => c.ch).join("")];
+  const [y, text] = [n(top + LINE2 - 6), cells8.map((c) => c.ch).join("")];
   if (RIGHT_TO_LEFT.test(text)) {
     const [first3, last4] = [cells8[0], cells8[cells8.length - 1]];
     const [left, right] = [first3.col * CELL, (last4.col + last4.wide) * CELL];
@@ -19804,10 +19864,10 @@ function sentAs(text) {
   return say2`Sent to the model: ${code(some3)}${/[.!?\u2026\u3002]$/.test(some3) ? "" : "."}`;
 }
 function passageReads(doc2, i, context2, scored2 = true) {
-  const [passage, alone2, within3, total] = [doc2.passages[i], doc2.alone[i], doc2.within[i], grouped(doc2.passages.length)];
+  const [passage, alone2, within4, total] = [doc2.passages[i], doc2.alone[i], doc2.within[i], grouped(doc2.passages.length)];
   if (!context2) return say2`${sentAs(passage.alone)} Its cosine to the question is ${f33(alone2.cosine)}, and it comes ${ordinal(alone2.place)} of ${total}.`;
   if (!scored2) return say2`${sentAs(inContext(passage))} By itself it came ${ordinal(alone2.place)} of ${total}, with a cosine of ${f33(alone2.cosine)}.`;
-  return say2`${sentAs(inContext(passage))} Its cosine is ${f33(within3.cosine)}, and it comes ${ordinal(within3.place)} of ${total}. By itself it came ${ordinal(alone2.place)}, with ${f33(alone2.cosine)}.`;
+  return say2`${sentAs(inContext(passage))} Its cosine is ${f33(within4.cosine)}, and it comes ${ordinal(within4.place)} of ${total}. By itself it came ${ordinal(alone2.place)}, with ${f33(alone2.cosine)}.`;
 }
 function contextRows(doc2) {
   return doc2.passages.map((_, i) => i).sort((a2, b) => doc2.within[a2].place - doc2.within[b].place).map((i) => ({ passage: i, cells: [doc2.passages[i].alone, doc2.passages[i].around.join(JOIN), ...[doc2.alone[i], doc2.within[i]].flatMap((p) => [String(p.place), f33(p.cosine)])] }));
@@ -30659,7 +30719,7 @@ function cellsOf4(text, span5) {
     return { ch: c.ch, code: codeOf2(c.ch.codePointAt(0)), start: c.start, end: c.end, look: d.look, label: d.label, context: i < first3 || i >= last4 };
   });
 }
-var within2 = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
+var within3 = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
 function overlaps3(a2, b) {
   if (a2.start === a2.end) return a2.start > b.start && a2.start < b.end || b.start === b.end && a2.start === b.start;
   if (b.start === b.end) return b.start > a2.start && b.start < a2.end;
@@ -30737,7 +30797,7 @@ function cardLayout(source2, text, marks2, upper3, lower, width, folds = /* @__P
       });
       continue;
     }
-    if (!within2(m.upper, extUp) || !within2(m.lower, extLow)) continue;
+    if (!within3(m.upper, extUp) || !within3(m.lower, extLow)) continue;
     const context2 = !overlaps3(m.upper, upper3) && !overlaps3(m.lower, lower);
     const u = indexRange(rows6[0], m.upper);
     const l = indexRange(rows6[1], m.lower);
@@ -31934,7 +31994,7 @@ var TAG = 15;
 var LABEL2 = 16;
 var GAP3 = [14, 5];
 var LEGS = 18;
-var LINE2 = 32;
+var LINE3 = 32;
 var RISE2 = 23;
 var REACH3 = 13;
 var DROP2 = [54, 70];
@@ -32024,11 +32084,11 @@ function columnOf(words4, widths2, room, tagged) {
   const left = most(high) * REACH3 + 20;
   const long = words4.map((_, i) => widths2.words[i] + 8 + widths2.labels[i]);
   const indent = Math.max(8, Math.min(INDENT, ...words4.map((_, i) => deep[i] ? (room - 12 - NAME[1] - long[i]) / deep[i] : INDENT)));
-  const step2 = LINE2 + (tagged ? TAG : 0);
+  const step2 = LINE3 + (tagged ? TAG : 0);
   const line2 = { words: [], labels: [], arcs: [] };
   const tree3 = { words: [], labels: [], arcs: [] };
   words4.forEach((w, i) => {
-    const y = i * step2 + (LINE2 - WORD) / 2;
+    const y = i * step2 + (LINE3 - WORD) / 2;
     const middle = y + WORD / 2;
     const [flat, moved] = [left, 12 + deep[i] * indent];
     line2.words.push(at4(flat, y));
@@ -32041,7 +32101,7 @@ function columnOf(words4, widths2, room, tagged) {
       tree3.arcs.push(straight(at4(0, middle), at4(moved - 4, middle)));
       return;
     }
-    const top = w.head * step2 + (LINE2 - WORD) / 2;
+    const top = w.head * step2 + (LINE3 - WORD) / 2;
     const [a2, b] = [top + WORD / 2 + port.from[i], middle + port.to[i]];
     const out = flat - 4 - high[i] * REACH3 / 0.75;
     line2.arcs.push([at4(flat - 4, a2), at4(out, a2), at4(out, b), at4(flat - 5, b)]);
@@ -34189,9 +34249,9 @@ var ROWS4 = [
 var STRIPS = 207;
 var CARD2 = STRIPS + 10;
 var PIN = CARD2 + 36;
-var LINE3 = CARD2 + 107;
-var ENDS2 = LINE3 + 21;
-var CLOSE_TOP = LINE3 + 33;
+var LINE4 = CARD2 + 107;
+var ENDS2 = LINE4 + 21;
+var CLOSE_TOP = LINE4 + 33;
 var CLOSE_H = 50;
 var HEIGHT = CLOSE_TOP + CLOSE_H + 1;
 var TURN2 = {
@@ -34235,14 +34295,14 @@ function quantView(doc2, dims2, reads8) {
   const key4 = s("g", { class: "qz-key" }, s("circle", { class: "qz-dot", cx: 4, cy: -4, r: 3 }), s("text", { x: 11 }, "a calibration sentence"));
   const sides = [s("rect", { class: "qz-side" }), s("rect", { class: "qz-side qz-one" })];
   const sideSays = [text("qz-bit", "bit 0"), text("qz-bit", "bit 1")];
-  const line2 = s("line", { class: "qz-line", y1: LINE3, y2: LINE3 });
-  const ruled = s("line", { class: "qz-steps", y1: LINE3 + 4.5, y2: LINE3 + 4.5 });
-  const range2 = s("rect", { class: "qz-range", y: PIN + 6, height: LINE3 - PIN - 6 });
-  const walls = [0, 1].map(() => s("line", { class: "qz-wall", y1: PIN + 6, y2: LINE3 + 9 }));
+  const line2 = s("line", { class: "qz-line", y1: LINE4, y2: LINE4 });
+  const ruled = s("line", { class: "qz-steps", y1: LINE4 + 4.5, y2: LINE4 + 4.5 });
+  const range2 = s("rect", { class: "qz-range", y: PIN + 6, height: LINE4 - PIN - 6 });
+  const walls = [0, 1].map(() => s("line", { class: "qz-wall", y1: PIN + 6, y2: LINE4 + 9 }));
   const ends2 = [text("qz-end"), text("qz-end")];
-  const zero = s("g", { class: "qz-nought" }, s("line", { y1: LINE3 - 4, y2: LINE3 + 9 }), s("text", { y: ENDS2 }, "0"));
+  const zero = s("g", { class: "qz-nought" }, s("line", { y1: LINE4 - 4, y2: LINE4 + 9 }), s("text", { y: ENDS2 }, "0"));
   const dots = doc2.samples.map(() => s("circle", { class: "qz-dot" }));
-  const pin = s("g", { class: "qz-pin" }, s("line", { y1: PIN + 3, y2: LINE3 }), s("circle", { cy: LINE3, r: 4.2 }));
+  const pin = s("g", { class: "qz-pin" }, s("line", { y1: PIN + 3, y2: LINE4 }), s("circle", { cy: LINE4, r: 4.2 }));
   const pinSays = text("qz-value");
   const back = s("path", { class: "qz-pushed" });
   const fan = s("path", { class: "qz-fan" });
@@ -34327,7 +34387,7 @@ function quantView(doc2, dims2, reads8) {
     set3(title, { x: 12, y: CARD2 + 19 });
     key4.setAttribute("transform", `translate(${n(width - 146)} ${CARD2 + 18})`);
     fade(key4, part3(at7.rain, 0, 0.3));
-    const room = LINE3 - PIN - 10;
+    const room = LINE4 - PIN - 10;
     const r = dotSize(doc2.samples.length, width, room);
     const places = [from2, shown4].map((dim, k) => {
       const map2 = k ? b : a2;
@@ -34336,7 +34396,7 @@ function quantView(doc2, dims2, reads8) {
     });
     dots.forEach((dot7, i) => {
       const own4 = clamp2((at7.rain * 1.6 - i / dots.length * 0.6) / 1);
-      const y = LINE3 - lerp5(places[0].ups[i], places[1].ups[i], slide);
+      const y = LINE4 - lerp5(places[0].ups[i], places[1].ups[i], slide);
       set3(dot7, { r, cx: lerp5(places[0].xs[i], places[1].xs[i], slide), cy: lerp5(CARD2 + 6, y, fall(own4)) });
       fade(dot7, part3(own4, 0, 0.35));
     });
@@ -34368,7 +34428,7 @@ function quantView(doc2, dims2, reads8) {
     fade(ruled, comb > 0 ? part3(at7.code, 0, 0.3) : 0);
     const open3 = m.cells.length ? smooth2(part3(at7.code, 0.15, 0.7)) * (slide < 1 ? Math.abs(2 * slide - 1) : 1) : 0;
     const foot = lerp5(CLOSE_TOP, CLOSE_TOP + CLOSE_H, open3);
-    fan.setAttribute("d", `M${n(m.window.from)} ${LINE3 + 9}H${n(Math.max(m.window.from + 1, m.window.to))}L${n(lerp5(m.window.to, width - 6, open3))} ${CLOSE_TOP}H${n(lerp5(m.window.from, 6, open3))}Z`);
+    fan.setAttribute("d", `M${n(m.window.from)} ${LINE4 + 9}H${n(Math.max(m.window.from + 1, m.window.to))}L${n(lerp5(m.window.to, width - 6, open3))} ${CLOSE_TOP}H${n(lerp5(m.window.from, 6, open3))}Z`);
     fade(fan, open3);
     drawClose(m, d, foot, open3);
     const inner = (v) => 6 + v * (width - 12) / width;
@@ -34376,7 +34436,7 @@ function quantView(doc2, dims2, reads8) {
     const into = smooth2(part3(at7.code, 0.55, 1));
     if (m.dot === null) fade(runner, 0);
     else {
-      set3(runner, { cx: lerp5(x, inner(m.dot), into), cy: lerp5(LINE3, spot2, into) });
+      set3(runner, { cx: lerp5(x, inner(m.dot), into), cy: lerp5(LINE4, spot2, into) });
       fade(runner, into > 0 && slide === 1 ? 1 : 0);
     }
     const read = smooth2(at7.back);
@@ -34392,17 +34452,17 @@ function quantView(doc2, dims2, reads8) {
     const past = d.side !== "inside" && at7.back > 0 && slide === 1;
     const end2 = d.side === "above" ? high : low;
     const way = end2 < x ? 1 : -1;
-    back.setAttribute("d", past ? `M${n(x)} ${LINE3 - 26}H${n(end2 + way * 3)}m${way * 5} -4l${way * -5} 4l${way * 5} 4` : "");
+    back.setAttribute("d", past ? `M${n(x)} ${LINE4 - 26}H${n(end2 + way * 3)}m${way * 5} -4l${way * -5} 4l${way * 5} 4` : "");
     const cut5 = Math.min(width - 2, Math.max(2, m.zero ?? (d.value > 0 ? 2 : width - 2)));
     const half2 = [
       { x: 2, w: cut5 - 2 },
       { x: cut5, w: width - 2 - cut5 }
     ];
     sides.forEach((e, k) => {
-      set3(e, { x: half2[k].x, width: Math.max(0, half2[k].w), y: PIN + 6, height: LINE3 - PIN - 6 });
+      set3(e, { x: half2[k].x, width: Math.max(0, half2[k].w), y: PIN + 6, height: LINE4 - PIN - 6 });
       fade(e, at7.bits);
       e.classList.toggle("own", d.bit === k);
-      set3(sideSays[k], { x: k ? width - 8 : 8, y: LINE3 - 7 });
+      set3(sideSays[k], { x: k ? width - 8 : 8, y: LINE4 - 7 });
       sideSays[k].setAttribute("text-anchor", k ? "end" : "start");
       sideSays[k].classList.toggle("own", d.bit === k);
       fade(sideSays[k], half2[k].w > 34 ? at7.bits : 0);
@@ -35120,10 +35180,10 @@ function withinWords(s2) {
 function countSays(s2, n3, plans3) {
   const filled2 = s2.priced === 1 ? "One candidate chunk was enough to fill the table." : `${s2.priced} candidate chunks were enough to fill the table.`;
   if (n3 === 1) return `${filled2} A text of one sentence is always one chunk.`;
-  const within3 = withinWords(s2);
-  if (plans3 === 1n) return `${filled2} There is one way to split these ${n3} sentences ${within3}, and it costs ${s2.total}.`;
+  const within4 = withinWords(s2);
+  if (plans3 === 1n) return `${filled2} There is one way to split these ${n3} sentences ${within4}, and it costs ${s2.total}.`;
   const ways = plans3 > 1000000000000n ? "more than a million million" : grouped4(plans3);
-  return `${filled2} There are ${ways} ways to split these ${n3} sentences ${within3}, and none of them costs less than ${s2.total}.`;
+  return `${filled2} There are ${ways} ways to split these ${n3} sentences ${within4}, and none of them costs less than ${s2.total}.`;
 }
 var EMPTY_SAYS = "The table has one entry for each sentence: the lowest cost of splitting the text from that sentence on. It is filled from the last sentence back.";
 function story15(s2, n3, plans3, max) {
@@ -35611,10 +35671,10 @@ function cutsLine(s2) {
 }
 function countLine2(s2, ways) {
   const compared3 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
-  const within3 = withinWords(s2);
-  if (ways === 1n) return `${compared3} One way to split the text ${within3}.`;
+  const within4 = withinWords(s2);
+  if (ways === 1n) return `${compared3} One way to split the text ${within4}.`;
   const count8 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
-  return `${compared3} ${count8} ways to split the text ${within3}.`;
+  return `${compared3} ${count8} ways to split the text ${within4}.`;
 }
 var solveRun = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,

@@ -57,15 +57,18 @@ export function gather(mentions: Mention[]): { entities: Entity[]; of: number[] 
 /**
  * Relations between mentions as edges between entities: the same pair
  * and kind met again adds to `support` and keeps the best score. A
- * relation naming a mention that is not there, or an entity with
- * itself, is left out.
+ * relation between two mentions of one entity is an edge from that
+ * entity to itself, whichever way it points, or is left out when
+ * `loops` is false. A relation that names a mention that is not there,
+ * or one mention twice, is left out.
  */
-export function link(relations: Relation[], of: number[]): Edge[] {
+export function link(relations: Relation[], of: number[], loops = true): Edge[] {
   const edges = new Map<string, Edge>();
   for (const r of relations) {
     const from = of[r.subject];
     const to = of[r.object];
-    if (from === undefined || to === undefined || from < 0 || to < 0 || from === to) continue;
+    if (from === undefined || to === undefined || from < 0 || to < 0 || r.subject === r.object) continue;
+    if (from === to && !loops) continue;
     const key = `${from}\u0000${to}\u0000${r.kind}`;
     const e = edges.get(key);
     if (e) {
@@ -74,6 +77,68 @@ export function link(relations: Relation[], of: number[]): Edge[] {
     } else edges.set(key, { from, to, kind: r.kind, support: 1, score: r.score });
   }
   return [...edges.values()];
+}
+
+/** The relations between two different mentions of one entity, each as it was given and in that order. */
+export function within(relations: Relation[], of: number[]): Relation[] {
+  return relations.filter((r) => r.subject !== r.object && of[r.subject] >= 0 && of[r.subject] === of[r.object]);
+}
+
+/** One loop at a node: the four points of its curve, and where its name goes. */
+export type Loop = { curve: [number, number][]; label: [number, number]; anchor: "start" | "middle" | "end" };
+
+const LINE = 13;
+
+/**
+ * `names.length` loops that leave the rim of the node at `[x, y]` with
+ * radius `r` and come back to it, in a box `w` by `h`. They are nested,
+ * the first innermost, and point away from the node's own name (`below`
+ * or above it), from the neighbours in `others` that lines join it to and
+ * from the nodes in `near`, inside the box. Their names are stacked past
+ * the outermost loop.
+ */
+export function loops([x, y]: [number, number], r: number, names: string[], others: [number, number][], w: number, h: number, below = true, near: [number, number][] = []): Loop[] {
+  if (!names.length) return [];
+  const reach = (k: number): number => r + 26 + 8 * Math.min(k, 4);
+  const far = reach(names.length - 1);
+  const wide = Math.min(w - 8, 6.2 * Math.max(...names.map((t) => t.length)));
+  const tall = LINE * names.length;
+  const side = below ? -1 : 1;
+  const inward = x <= w / 2 ? 1 : -1;
+  // The way out, in the order preferred on a tie: level and toward the middle first.
+  const ways: [number, number][] = [[inward, 0], [inward, side], [0, side], [-inward, side], [-inward, 0]];
+  const place = ([dx, dy]: [number, number]) => {
+    const d = Math.hypot(dx, dy);
+    const [ux, uy] = [dx / d, dy / d];
+    const [ax, ay] = [x + ux * far, y + uy * far];
+    const anchor: Loop["anchor"] = dx > 0 ? "start" : dx < 0 ? "end" : "middle";
+    const left = dx > 0 ? ax + 4 : dx < 0 ? ax - 4 - wide : ax - wide / 2;
+    const top = dx !== 0 ? ay - tall / 2 : dy < 0 ? ay - 3 - tall : ay + 3;
+    return { ux, uy, ax, ay, anchor, left, top };
+  };
+  const turn = (ax: number, ay: number, bx: number, by: number): number => Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+  const worth = (way: [number, number], i: number): number => {
+    const p = place(way);
+    const out = Math.max(0, -p.left, p.left + wide - w) + Math.max(0, -p.top, p.top + tall - h) + Math.max(0, 12 - p.ax, p.ax + 12 - w, 12 - p.ay, p.ay + 12 - h);
+    const room = Math.min(Math.PI / 2, ...others.map(([ox, oy]) => turn(p.ux, p.uy, ox - x, oy - y)));
+    const [cx, cy] = [p.left + wide / 2, p.top + tall / 2];
+    const crowd = near.reduce((sum, [ox, oy]) => sum + Math.max(0, 40 - Math.hypot(ox - p.ax, oy - p.ay)) + Math.max(0, 1 - Math.hypot((ox - cx) / (wide / 2 + 24), (oy - cy) / (tall / 2 + 30))) * 40, 0);
+    return room - out / 10 - crowd / 20 - i * 0.01;
+  };
+  const best = ways.map((way, i) => ({ way, worth: worth(way, i) })).sort((a, b) => b.worth - a.worth)[0].way;
+  const { ux, uy, anchor, left, top } = place(best);
+  const lx = Math.max(4, Math.min(w - 4 - wide, left));
+  const ly = Math.max(2, Math.min(h - 2 - tall, top));
+  const tx = anchor === "start" ? lx : anchor === "end" ? lx + wide : lx + wide / 2;
+  const at = (u: number, v: number): [number, number] => [x + ux * u - uy * v, y + uy * u + ux * v];
+  const rim = (radius: number, v: number): [number, number] => at(radius * Math.cos(0.6), v * radius * Math.sin(0.6));
+  return names.map((_, k): Loop => {
+    const [u0, u3] = [(r + 2) * Math.cos(0.6), (r + 4) * Math.cos(0.6)];
+    // The middle of a cubic curve lies an eighth of the way to each end and three eighths to each control.
+    const c = (8 * reach(k) - u0 - u3) / 6;
+    const spread = r * 1.2 + 16 + 8 * Math.min(k, 4);
+    return { curve: [rim(r + 2, -1), at(c, -spread), at(c, spread), rim(r + 4, 1)], label: [tx, ly + LINE * k + 10], anchor };
+  });
 }
 
 /**
