@@ -7,7 +7,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "metrics_exposition/parse.rs"]
 mod parse;
 

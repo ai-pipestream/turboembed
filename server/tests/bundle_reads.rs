@@ -6,7 +6,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use common::*;
 use turbo::TURBO_TASK_EMBED;

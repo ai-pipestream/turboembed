@@ -6,12 +6,9 @@
 
 #![cfg(feature = "full")]
 
-#[path = "common/mod.rs"]
-mod common;
-#[path = "glirel_progressive/fixture.rs"]
-mod fixture;
-#[path = "glirel_progressive/support.rs"]
-mod support;
+use crate::common;
+use crate::glirel_progressive_fixture as fixture;
+use crate::glirel_progressive_support as support;
 
 use tonic::Code;
 use turbo::sentencepiece::SentencePiece;

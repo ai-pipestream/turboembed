@@ -489,7 +489,7 @@ public rule tokenizer.
 
 ```sh
 cargo test --locked -p turbo-trainer-recipes --test sentences
-cargo test --locked -p turbo-kserve --features full --test progressive_heads_sentence_input
+cargo test --locked -p turbo-kserve --features full --test suite progressive_heads_sentence_input::
 ```
 
 The first test checks the source gold and fitted synthetic head. The

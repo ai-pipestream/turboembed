@@ -19,16 +19,9 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::trees::{self, Trees, Word};
 use turbo_manual_examples::{Settings, causes};
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/cosine.rs"]
-mod cosine;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/parse.rs"]
-mod parse;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/triples.rs"]
-mod triples;
+use crate::examples::cosine;
+use crate::examples::parse;
+use crate::examples::triples;
 
 const LESSON_MODEL: &str = "turbo-en-ewt-deps-modernbert-base-lora16-1";
 

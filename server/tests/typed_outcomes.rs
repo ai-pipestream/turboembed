@@ -8,8 +8,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "typed_envelope/fixtures.rs"]
-mod fixtures;
+use crate::typed_envelope_fixtures as fixtures;
 
 use turbo_analysis::{
     Analyzer, Document, EvidenceStep, IxRange, Key, Layer, Provenance, Span, SpanOutcome, Spans, Tag, TagSet, View,

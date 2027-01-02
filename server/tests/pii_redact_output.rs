@@ -7,10 +7,8 @@
 
 #![cfg(feature = "full")]
 
-#[path = "pii_policy/common.rs"]
-mod common;
-#[path = "pii_redact/fixture.rs"]
-mod fixture;
+use crate::pii_policy_common as common;
+use crate::pii_redact_fixture as fixture;
 
 use common::*;
 use fixture::*;

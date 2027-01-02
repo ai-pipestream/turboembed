@@ -7,9 +7,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/answers.rs"]
-mod answers;
+use crate::examples::answers;
 
 #[test]
 fn the_surface_must_match_the_code_points_and_abstentions_are_explicit() {

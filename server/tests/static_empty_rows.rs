@@ -2,7 +2,7 @@
 //! counts all-zero FP32 vectors for text and token requests. Quantized
 //! responses omit the vector count.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::path::Path;

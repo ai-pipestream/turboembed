@@ -1,8 +1,7 @@
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "gliner_progressive/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::gliner_progressive_fixture as fixture;
 
 use std::path::PathBuf;
 

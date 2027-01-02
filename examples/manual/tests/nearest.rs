@@ -10,10 +10,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/nearest.rs"]
-mod nearest;
+use crate::examples::nearest;
 
 /// A server with the tiny test model loaded, and its address. The test
 /// model is not the lesson's, so the numbers here are its own.

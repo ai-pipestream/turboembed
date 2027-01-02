@@ -4,10 +4,8 @@
 
 #![cfg(feature = "full")]
 
-#[path = "common/mod.rs"]
-mod common;
-#[path = "glirel_progressive/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::glirel_progressive_fixture as fixture;
 
 use std::path::PathBuf;
 use std::sync::Arc;

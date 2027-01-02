@@ -1,6 +1,6 @@
 //! What the analysis result-layer tests share: the served tiny bundle, a
 //! real client, the sample in-process results, and the request builders.
-//! Each test binary uses its own subset.
+//! Each test uses its own subset.
 #![allow(dead_code)]
 
 use std::collections::HashMap;

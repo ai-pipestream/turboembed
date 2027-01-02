@@ -12,10 +12,7 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 use turbo_manual_examples::book::{Model, Ranges, evenly, sentences};
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/quantize.rs"]
-mod quantize;
+use crate::examples::quantize;
 
 use quantize::{bit, f4, report};
 

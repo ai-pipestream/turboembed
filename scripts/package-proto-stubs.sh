@@ -157,7 +157,7 @@ if [[ -n "$SMOKE_ADDR" ]]; then
   # Run the same conformance client with a verified certificate and a live audit service.
   TURBO_JAVA_CONFORMANCE_CP="$JAVA_SMOKE_CLASSES:$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
     cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p turbo-kserve \
-      --test java_result_conformance -- --ignored
+      --test suite java_result_conformance:: -- --ignored
 
   # The docling example's Java client, held to the summary the Rust and
   # Python clients print (examples/docling, docs/integration.md).
@@ -200,5 +200,5 @@ PY
   # (server/tests/python_client.rs, clients/python/client_test.py).
   TURBO_PYTHON_CLIENT="$SMOKE_VENV_DIR/bin/python" \
     cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p turbo-kserve \
-      --test python_client -- --ignored
+      --test suite python_client:: -- --ignored
 fi

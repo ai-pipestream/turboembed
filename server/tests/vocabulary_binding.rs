@@ -4,9 +4,8 @@
 
 #![cfg(feature = "full")]
 
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner_fixture;
-mod vocab;
+use crate::gliner_progressive_fixture as gliner_fixture;
+use crate::vocab;
 
 use tokio_stream::StreamExt;
 use tonic::Code;

@@ -8,9 +8,7 @@ use turbo_kserve::{
 use turbo_manual_examples::Settings;
 use turbo_scratch::Scratch;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/catalog.rs"]
-mod catalog;
+use crate::examples::catalog;
 
 #[tokio::test]
 async fn the_index_describes_a_permissive_bundle_and_a_share_alike_model_before_installation() {

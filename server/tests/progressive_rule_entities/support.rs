@@ -18,7 +18,7 @@ use turbo_kserve::proto::result::*;
 use turbo_kserve::results::document::codecs;
 use turbo_kserve::{Serve, Server};
 
-use crate::common;
+use crate::progressive_rule_entities::common;
 
 pub type Client = AnalysisServiceClient<Channel>;
 

@@ -7,9 +7,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "training_stream/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::training_stream_fixture as fixture;
 
 use std::fs;
 

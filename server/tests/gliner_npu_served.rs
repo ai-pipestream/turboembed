@@ -6,17 +6,15 @@
 //!
 //! ```sh
 //! GLINER_PACKAGE=<package> GLINER2_PACKAGE=<package> TURBO_TEST_DEVICE=npu \
-//!     cargo test --release -p turbo-kserve --features npu --test gliner_npu_served -- \
+//!     cargo test --release -p turbo-kserve --features npu --test suite gliner_npu_served:: -- \
 //!     --ignored --nocapture --test-threads 1
 //! ```
 
 #![cfg(feature = "full")]
 
-mod common;
-mod gliner_compiled;
-#[allow(dead_code)]
-#[path = "glirel_progressive/support.rs"]
-mod support;
+use crate::common;
+use crate::gliner_compiled;
+use crate::glirel_progressive_support as support;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

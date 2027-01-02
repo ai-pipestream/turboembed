@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lib]
 name = "turbo_kserve"
@@ -12,6 +13,47 @@ path = "src/lib.rs"
 [[bin]]
 name = "turbo-kserve"
 path = "src/main.rs"
+
+# Each test program links the whole server, so the tests are modules of one,
+# tests/suite.rs. Each of the others is separate for the reason beside it.
+[[test]]
+name = "suite"
+
+# CI runs it by itself on Windows.
+[[test]]
+name = "catalog_data"
+
+# The device suite runs it with real checkpoints.
+[[test]]
+name = "glirel_real_served"
+
+# CI runs it against a packaged archive.
+[[test]]
+name = "grpc_quickstart_doc"
+
+# The release runs it against the built image.
+[[test]]
+name = "image_smoke"
+
+# CI runs it in release mode.
+[[test]]
+name = "pii_release_policy"
+
+# It counts rows over its whole process.
+[[test]]
+name = "progressive_heads_rows"
+
+# The stub packaging script runs it.
+[[test]]
+name = "proto_stubs_package"
+
+# It counts allocations with a global allocator.
+[[test]]
+name = "rerank_allocations"
+
+# The zoo image scripts run it.
+[[test]]
+name = "zoo_image_smoke"
 
 # These examples run services only the full build has.
 [[example]]

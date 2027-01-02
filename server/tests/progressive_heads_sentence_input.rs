@@ -1,11 +1,8 @@
 //! The native sentence head's V1 input contract over the actual progressive RPC.
 #![cfg(feature = "full")]
 
-#[path = "progressive_heads/bundle.rs"]
-mod bundle;
-mod common;
-#[path = "progressive_heads/harness.rs"]
-mod harness;
+use crate::progressive_heads_bundle as bundle;
+use crate::progressive_heads_harness as harness;
 
 use bundle::*;
 use harness::*;

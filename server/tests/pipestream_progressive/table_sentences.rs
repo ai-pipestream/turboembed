@@ -7,8 +7,8 @@ use turbo_analysis_layers::Sentences;
 use turbo_kserve::proto::result::AnalyzePipelineRequest;
 use turbo_kserve::results::document::codecs;
 
-use crate::common;
-use crate::fixtures::{Wire, ref_msg, run_progressive, text_item};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, ref_msg, run_progressive, text_item};
 
 const WRAPPED: &str = "The quick brown fox jumps over\nthe lazy dog and keeps running\nfor a while longer.";
 

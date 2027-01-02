@@ -9,11 +9,9 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "gliner_progressive/fixture.rs"]
-mod gliner;
-#[path = "gliner2_progressive/fixture.rs"]
-mod gliner2;
+use crate::common;
+use crate::gliner_progressive_fixture as gliner;
+use crate::gliner2_progressive_fixture as gliner2;
 
 use std::time::Duration;
 

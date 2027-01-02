@@ -6,8 +6,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "typed_envelope/fixtures.rs"]
-mod fixtures;
+use crate::typed_envelope_fixtures as fixtures;
 
 use turbo_analysis::export::{FORMAT_VERSION, export, graph_content_digest};
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, View, ViewId, ViewTextDigest};

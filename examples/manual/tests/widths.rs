@@ -5,9 +5,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/widths.rs"]
-mod widths;
+use crate::examples::widths;
 
 async fn serve(bundle: &Path) -> (Server, String) {
     let model =

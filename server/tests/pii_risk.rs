@@ -6,9 +6,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "pii_redact/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::pii_redact_fixture as fixture;
 
 use fixture::{CARD, EMAIL, TEXT};
 use prost::Message;

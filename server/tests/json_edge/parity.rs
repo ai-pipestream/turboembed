@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use turbo_kserve::proto::result::CapabilitiesRequest;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 
-use crate::http::{get, post};
-use crate::kserve::*;
-use crate::{EMBEDDINGS, MODELS, certs, int_param, serve_edge, tiny_edge};
+use crate::json_edge::http::{get, post};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{EMBEDDINGS, MODELS, certs, int_param, serve_edge, tiny_edge};
 
 /// The rows of a float answer as the little-endian float32 bytes a
 /// client holds once it has read each JSON number.

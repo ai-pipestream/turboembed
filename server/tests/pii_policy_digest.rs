@@ -14,8 +14,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "pii_policy/common.rs"]
-mod common;
+use crate::pii_policy_common as common;
 
 use std::time::Instant;
 

@@ -4,7 +4,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use tonic::Code;
 use turbo_analysis::View;

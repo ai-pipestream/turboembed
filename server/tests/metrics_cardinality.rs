@@ -3,7 +3,7 @@
 //! a flood of distinct junk paths leaves the series count and the scrape
 //! size where they were.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -6,8 +6,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "search_quality/fixture.rs"]
-mod fixture;
+use crate::search_quality_fixture as fixture;
 
 use fixture::*;
 use turbo_kserve::offsets::OffsetMode;

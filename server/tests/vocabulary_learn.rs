@@ -5,7 +5,7 @@
 
 #![cfg(feature = "full")]
 
-mod vocab;
+use crate::vocab;
 
 use tonic::Code;
 use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};

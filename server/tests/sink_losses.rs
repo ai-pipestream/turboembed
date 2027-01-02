@@ -6,7 +6,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, mpsc};

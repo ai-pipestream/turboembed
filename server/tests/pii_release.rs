@@ -8,16 +8,12 @@
 
 #[path = "pii_release/ceiling.rs"]
 mod ceiling;
-#[path = "pii_release/certs.rs"]
-mod certs;
+use crate::certs;
 #[cfg(feature = "pii-reversible")]
 #[path = "pii_release/cipher.rs"]
 mod cipher;
-mod common;
-#[path = "pii_release/fixture.rs"]
-mod fixture;
-#[path = "pii_policy/common.rs"]
-mod policy;
+use crate::pii_policy_common as policy;
+use crate::pii_release_fixture as fixture;
 #[path = "pii_release/recorded.rs"]
 mod recorded;
 

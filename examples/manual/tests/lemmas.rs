@@ -21,10 +21,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/lemmas.rs"]
-mod lemmas;
+use crate::examples::lemmas;
 
 use lemmas::Word;
 

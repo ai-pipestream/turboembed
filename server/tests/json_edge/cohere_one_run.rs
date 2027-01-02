@@ -7,11 +7,11 @@ use std::time::Duration;
 use serde_json::json;
 use turbo_kserve::config::BatchingConfig;
 
-use crate::cohere_embed::{float_rows, signed_rows, string_param, with_int8};
-use crate::guards::counted;
-use crate::http::{post, post_with};
-use crate::kserve::*;
-use crate::{COHERE_EMBED, int_param, serve_edge, tiny_edge};
+use crate::json_edge::cohere_embed::{float_rows, signed_rows, string_param, with_int8};
+use crate::json_edge::guards::counted;
+use crate::json_edge::http::{post, post_with};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{COHERE_EMBED, int_param, serve_edge, tiny_edge};
 
 /// Forward passes of the tiny model so far.
 fn passes(s: &Server) -> u64 {

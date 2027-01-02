@@ -6,10 +6,10 @@
 use serde_json::json;
 use turbo_kserve::proto::result::{AnalyzePipelineRequest, RerankAndHighlightRequest};
 
-use crate::guards::{counted, refused_as, says};
-use crate::http::{get, post};
-use crate::kserve::*;
-use crate::{CHUNKS, EMBEDDINGS, MODELS, RERANK, analysis, tiny_edge};
+use crate::json_edge::guards::{counted, refused_as, says};
+use crate::json_edge::http::{get, post};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{CHUNKS, EMBEDDINGS, MODELS, RERANK, analysis, tiny_edge};
 
 #[tokio::test]
 async fn the_rerank_and_chunks_routes_answer_their_calls_unimplemented() {

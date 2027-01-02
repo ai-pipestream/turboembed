@@ -10,8 +10,7 @@
 
 #![cfg(all(feature = "full", feature = "pii-reversible"))]
 
-#[path = "pii_policy/common.rs"]
-mod common;
+use crate::pii_policy_common as common;
 
 use std::path::{Path, PathBuf};
 

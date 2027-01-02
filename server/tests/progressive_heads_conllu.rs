@@ -5,11 +5,9 @@
 
 #![cfg(feature = "full")]
 
-#[path = "progressive_heads/bundle.rs"]
-mod bundle;
-mod common;
-#[path = "progressive_heads/harness.rs"]
-mod harness;
+use crate::common;
+use crate::progressive_heads_bundle as bundle;
+use crate::progressive_heads_harness as harness;
 
 use bundle::*;
 use harness::*;

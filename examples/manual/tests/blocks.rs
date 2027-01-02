@@ -14,168 +14,82 @@ use turbo_manual::{BlockKind, Manual, Options};
 use turbo_manual_examples::Settings;
 
 // An example is a program: its `main` is not called here, its `run` is.
+use crate::examples::clients;
 use distill::embed;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/clients.rs"]
-mod clients;
 // Run against a server in `tests/centroids.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/centroids.rs"]
-mod centroids;
+use crate::examples::centroids;
 // Run against a server in `tests/kmeans.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/kmeans.rs"]
-mod kmeans;
+use crate::examples::kmeans;
 // Run against a server in `tests/nearest.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/nearest.rs"]
-mod nearest;
+use crate::examples::nearest;
 // Run against a server in `tests/cosine.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/cosine.rs"]
-mod cosine;
+use crate::examples::cosine;
 // Run against a server in `tests/cuts.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/cuts.rs"]
-mod cuts;
+use crate::examples::cuts;
 // Run against a server in `tests/solve.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/solve.rs"]
-mod solve;
+use crate::examples::solve;
 // Run against a server in `tests/views.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/views.rs"]
-mod views;
+use crate::examples::views;
 // Run against a server in `tests/normalize.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/normalize.rs"]
-mod normalize;
+use crate::examples::normalize;
 // Run against a server in `tests/pairs.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/pairs.rs"]
-mod pairs;
+use crate::examples::pairs;
 // Run against a server in `tests/recall.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/recall.rs"]
-mod recall;
+use crate::examples::recall;
 // Run against a server in `tests/quantize.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/quantize.rs"]
-mod quantize;
+use crate::examples::quantize;
 // Run against a server in `tests/offsets.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/offsets.rs"]
-mod offsets;
+use crate::examples::offsets;
 // Run against a server in `tests/tokens.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/tokens.rs"]
-mod tokens;
+use crate::examples::tokens;
 // Run against a server in `tests/stream.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/answers.rs"]
-mod answers;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/atlas.rs"]
-mod atlas;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/catalog.rs"]
-mod catalog;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/distill.rs"]
-mod distill;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/drift.rs"]
-mod drift;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/pooled.rs"]
-mod pooled;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/relations.rs"]
-mod relations;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/salience.rs"]
-mod salience;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/search.rs"]
-mod search;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/stream.rs"]
-mod stream;
+use crate::examples::answers;
+use crate::examples::atlas;
+use crate::examples::catalog;
+use crate::examples::distill;
+use crate::examples::drift;
+use crate::examples::pooled;
+use crate::examples::relations;
+use crate::examples::salience;
+use crate::examples::search;
+use crate::examples::stream;
 // Run against a server in `tests/values.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/values.rs"]
-mod values;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/widths.rs"]
-mod widths;
+use crate::examples::values;
+use crate::examples::widths;
 // Run against a server in `tests/filters.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/filters.rs"]
-mod filters;
+use crate::examples::filters;
 // Run against a server in `tests/graph.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/graph.rs"]
-mod graph;
+use crate::examples::graph;
 // Run against a server in `tests/roundtrip.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/roundtrip.rs"]
-mod roundtrip;
+use crate::examples::roundtrip;
 // Run against a server in `tests/export.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/export.rs"]
-mod export;
+use crate::examples::export;
 // Run against a server in `tests/models.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/models.rs"]
-mod models;
+use crate::examples::models;
 // Run against a server in `tests/structure.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/blocks.rs"]
-mod blocks;
+use crate::examples::blocks;
 // Run against a server in `tests/structure.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/context.rs"]
-mod context;
+use crate::examples::context;
 // Run against a server in `tests/stems.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/stems.rs"]
-mod stems;
+use crate::examples::stems;
 // Run against a server in `tests/lemmas.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/lemmas.rs"]
-mod lemmas;
+use crate::examples::lemmas;
 // Run against a server in `tests/entities.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/entities.rs"]
-mod entities;
+use crate::examples::entities;
 // Run against a server in `tests/trees.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/parse.rs"]
-mod parse;
+use crate::examples::parse;
 // Run against a server in `tests/trees.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/triples.rs"]
-mod triples;
+use crate::examples::triples;
 // Run against a server in `tests/pii.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/checks.rs"]
-mod checks;
+use crate::examples::checks;
 // Run against a server in `tests/pii.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/pii.rs"]
-mod pii;
+use crate::examples::pii;
 // Run against a server in `tests/money.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/money.rs"]
-mod money;
+use crate::examples::money;
 // Run against a server in `tests/copies.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/tiers.rs"]
-mod tiers;
+use crate::examples::tiers;
 // Run against a server in `tests/copies.rs`; here for its settings.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/trips.rs"]
-mod trips;
+use crate::examples::trips;
 
 /// The examples this crate's tests run.
 const RUN: [&str; 44] = [

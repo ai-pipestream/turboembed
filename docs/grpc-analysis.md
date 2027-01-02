@@ -2910,6 +2910,6 @@ tagging heads as CoNLL-U and finds every column filled.
 `AnalyzeStream` answers, progressive receipts and sink items:
 copied as given, absent when not sent, the projection and its receipt
 agreeing, and the refusals of an orphan digest and a disagreeing item.
-`cargo test --release -p turbo-kserve --test speed --
---ignored` measures the encoding and decoding speed bar against the
+`cargo test --release -p turbo-kserve --test suite speed:: --
+--ignored --skip stream_speed` measures the encoding and decoding speed bar against the
 current vector and span messages (docs/receipts/server-723/README.md).

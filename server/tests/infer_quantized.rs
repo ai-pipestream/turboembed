@@ -4,8 +4,7 @@
 //! refusals by field; and the code outputs `vectors_int8` and
 //! `vectors_ubinary`, which one run answers beside `vectors`.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 use turbo::quantize::{self, Quantization};

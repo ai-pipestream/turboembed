@@ -3,8 +3,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "pii_policy/common.rs"]
-mod common;
+use crate::pii_policy_common as common;
 
 use common::*;
 use pb::pii_rewrite_strategy::Strategy;

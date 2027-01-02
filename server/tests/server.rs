@@ -2,8 +2,7 @@
 //! with testdata/tiny-bert-bundle: every RPC, against the bundle's
 //! reference vectors and the statuses docs/kserve.md gives.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use kserve::*;
 use turbo_scratch::Scratch;

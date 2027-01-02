@@ -2,13 +2,8 @@
 
 #![cfg(feature = "full")]
 
-#[allow(dead_code)]
-#[path = "pii_release/certs.rs"]
-mod certs;
-mod common;
-#[allow(dead_code)]
-#[path = "pii_release/fixture.rs"]
-mod fixture;
+use crate::certs;
+use crate::pii_release_fixture as fixture;
 
 use std::process::Command;
 use std::time::Duration;

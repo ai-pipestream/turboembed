@@ -12,8 +12,8 @@ use turbo_kserve::proto::result::{
 };
 use turbo_kserve::results::document::codecs;
 
-use crate::common;
-use crate::fixtures::{Wire, bbox_msg, ref_msg, run_progressive};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, bbox_msg, ref_msg, run_progressive};
 
 fn prov_charspan_msg(page: i32, bbox: &[u8], start: i32, end: i32) -> Vec<u8> {
     let mut w = Wire::default();

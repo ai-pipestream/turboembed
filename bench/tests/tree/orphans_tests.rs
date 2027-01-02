@@ -10,7 +10,7 @@ fn tree(files: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 /// The orphans of `files` in one crate at `a`, with no manifest targets.
 fn found(files: &[(&str, &str)]) -> Vec<String> {
-    orphans(&tree(files), &BTreeSet::from(["a".to_owned()]), &BTreeSet::new())
+    orphans(&tree(files), &BTreeMap::from([("a".to_owned(), false)]), &BTreeSet::new())
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn each_way_of_naming_a_file_counts() {
         ("a/build.rs", ""),
         ("a/tools/gen.rs", ""),
     ];
-    let crates = BTreeSet::from(["a".to_owned()]);
+    let crates = BTreeMap::from([("a".to_owned(), false)]);
     let manifest: BTreeSet<String> = ["a/tools/gen.rs".to_owned()].into();
     assert_eq!(orphans(&tree(&files), &crates, &manifest), Vec::<String>::new());
     // without the manifest entry the tool is nobody's
@@ -142,7 +142,7 @@ fn a_crate_inside_another_crate_has_its_own_targets() {
         ("a-extra/src/lib.rs", ""),
         ("a/other/tests/t.rs", ""),
     ];
-    let crates = BTreeSet::from(["a".to_owned(), "a/inner".to_owned()]);
+    let crates = BTreeMap::from([("a".to_owned(), false), ("a/inner".to_owned(), false)]);
     assert_eq!(orphans(&tree(&files), &crates, &BTreeSet::new()), ["a-extra/src/lib.rs", "a/other/tests/t.rs"]);
 }
 
@@ -182,14 +182,32 @@ fn every_path_of_a_module_with_one_per_platform_is_followed() {
 
 #[test]
 fn a_manifest_gives_a_crate_only_when_it_is_a_package() {
-    let (mut crates, mut paths) = (BTreeSet::new(), BTreeSet::new());
+    let (mut crates, mut paths) = (BTreeMap::new(), BTreeSet::new());
     // a virtual workspace has no targets: its examples/ holds crates, not examples
     manifest("", "[workspace]\nmembers = [\"a\"]\n[workspace.package]\nedition = \"2024\"\n", &mut crates, &mut paths);
     assert!(crates.is_empty() && paths.is_empty());
     let text = "[package]\nname = \"a\"\nbuild = \"gen/script.rs\"\n\n[[bin]]\nname = \"t\"\npath = \"tools/t.rs\"\n\n[dependencies]\nb = { path = \"../b\" }\n";
     manifest("a", text, &mut crates, &mut paths);
-    assert_eq!(crates, BTreeSet::from(["a".to_owned()]));
+    assert_eq!(crates, BTreeMap::from([("a".to_owned(), false)]));
     assert_eq!(paths, BTreeSet::from(["a/gen/script.rs".to_owned(), "a/tools/t.rs".to_owned()]));
     let files = [("a/gen/script.rs", ""), ("a/tools/t.rs", ""), ("examples/stray.rs", ""), ("tests/stray.rs", "")];
     assert_eq!(orphans(&tree(&files), &crates, &paths), ["examples/stray.rs", "tests/stray.rs"]);
+}
+
+#[test]
+fn a_test_file_no_listed_test_names_is_reported() {
+    let (mut crates, mut paths) = (BTreeMap::new(), BTreeSet::new());
+    let text = "[package]\nname = \"a\"\nautotests = false\n\n[[test]]\nname = \"suite\"\n\n[[test]]\nname = \"alone\"\n\n[[example]]\nname = \"e\"\n";
+    manifest("a", text, &mut crates, &mut paths);
+    assert_eq!(crates, BTreeMap::from([("a".to_owned(), true)]));
+    let files = [
+        ("a/src/lib.rs", ""),
+        ("a/tests/suite.rs", "mod named;\n"),
+        ("a/tests/named.rs", ""),
+        ("a/tests/alone.rs", ""),
+        ("a/tests/forgotten.rs", ""),
+        ("a/tests/dir/main.rs", ""),
+        ("a/examples/e.rs", ""),
+    ];
+    assert_eq!(orphans(&tree(&files), &crates, &paths), ["a/tests/dir/main.rs", "a/tests/forgotten.rs"]);
 }

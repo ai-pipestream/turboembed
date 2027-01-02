@@ -5,9 +5,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "typed_document/fixture.rs"]
-mod fixture;
+use crate::common;
+use crate::typed_document_fixture as fixture;
 
 use turbo_analysis::{Edge, Edges, Ix, IxRange, Key, Provenance, Span, Tag, export::export};
 use turbo_analysis_layers::{Entities, Tokens};

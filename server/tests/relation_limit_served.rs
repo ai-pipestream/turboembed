@@ -9,8 +9,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "gliner_progressive/fixture.rs"]
-mod fixture;
+use crate::gliner_progressive_fixture as fixture;
 
 use std::fs;
 use std::path::{Path, PathBuf};

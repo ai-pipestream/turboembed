@@ -11,11 +11,11 @@ use turbo_kserve::proto::result::{
     OffsetMode, RerankAndHighlightRequest, RerankAndHighlightResponse, RerankCandidateInputProto, RerankHighlightMode,
 };
 
-use crate::common::{Analysis, BundleDir, make_rerank_bundle};
-use crate::guards::{counted, refused_as, says};
-use crate::http::{call, get, post, post_with};
-use crate::kserve::*;
-use crate::{RERANK, analysis, serve_edge};
+use crate::json_edge::common::{Analysis, BundleDir, make_rerank_bundle};
+use crate::json_edge::guards::{counted, refused_as, says};
+use crate::json_edge::http::{call, get, post, post_with};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{RERANK, analysis, serve_edge};
 
 const RERANK_AND_HIGHLIGHT: &str = "turbo.result.v1.AnalysisService/RerankAndHighlight";
 

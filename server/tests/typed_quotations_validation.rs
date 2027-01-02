@@ -2,10 +2,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "typed_quotations/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
+use crate::common;
+use crate::typed_quotations_fixture as fixture;
 use turbo_analysis::{Layer, export::export};
 use turbo_analysis_layers::Quotations;
 use turbo_kserve::{

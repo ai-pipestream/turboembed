@@ -5,7 +5,7 @@
 //! refused class) and licences the zoo does not know are asked about like
 //! accept-first ones; permissive bundles load as before.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

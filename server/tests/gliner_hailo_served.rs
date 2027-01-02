@@ -6,13 +6,13 @@
 //!
 //! ```sh
 //! GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-kserve \
-//!     --features hailo --test gliner_hailo_served -- --ignored --nocapture
+//!     --features hailo --test suite gliner_hailo_served:: -- --ignored --nocapture
 //! ```
 
 #![cfg(feature = "full")]
 
-mod common;
-mod gliner_compiled;
+use crate::common;
+use crate::gliner_compiled;
 
 use std::path::PathBuf;
 

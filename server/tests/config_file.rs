@@ -1,7 +1,7 @@
 //! Serving models from `--config FILE` produces identical inference answers
 //! and metadata to serving the same models from `--model` and `--batching`.
 
-mod common;
+use crate::common;
 
 use turbo_kserve::config::Args;
 use turbo_kserve::proto::ModelMetadataRequest;

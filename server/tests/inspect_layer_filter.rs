@@ -1,8 +1,6 @@
 #![cfg(feature = "full")]
 
-#[allow(dead_code)]
-#[path = "inspect_safety/common.rs"]
-mod common;
+use crate::inspect_safety_common as common;
 use common::*;
 use turbo_analysis::{Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::Tokens;

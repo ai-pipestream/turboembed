@@ -7,11 +7,10 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "concepts_served/fixture.rs"]
 mod fixture;
-#[path = "progressive_heads/bundle.rs"]
-mod head_bundle;
+use crate::progressive_heads_bundle as head_bundle;
 
 use common::refusal;
 use fixture::{

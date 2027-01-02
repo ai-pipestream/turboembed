@@ -5,11 +5,9 @@
 
 #![cfg(feature = "full")]
 
-mod common;
 #[path = "gliner_real_served/parity.rs"]
 mod parity;
-#[path = "glirel_progressive/support.rs"]
-mod support;
+use crate::glirel_progressive_support as support;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

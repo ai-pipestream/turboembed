@@ -17,13 +17,8 @@ use turbo_manual_examples::Settings;
 use turbo_manual_examples::checkdigits::{Kind, LETTERS, checks_in, left, luhn};
 use turbo_pii::checksum;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/checks.rs"]
-mod checks;
-#[allow(dead_code)]
-#[path = "../../../manual/examples/pii.rs"]
-mod pii;
+use crate::examples::checks;
+use crate::examples::pii;
 
 type Given = Vec<(String, String)>;
 

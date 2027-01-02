@@ -13,7 +13,7 @@ use turbo_kserve::results::typed::round_trip_typed_document;
 use turbo_kserve::{Serve, Server};
 use turbo_numeric::EcbRates;
 
-use crate::common::{Analysis, serve_with};
+use crate::document_region::common::{Analysis, serve_with};
 
 pub(crate) async fn serve(rates: Option<&str>) -> (Server, Analysis) {
     let exchange_rates = rates.map(|table| Arc::new(EcbRates::parse(table).unwrap()));

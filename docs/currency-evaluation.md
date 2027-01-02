@@ -115,7 +115,7 @@ Run the [server comparison](../server/tests/document_region/stress.rs)
 from the repository root.
 
 ```sh
-cargo test --locked -p turbo-kserve --test document_region stress::
+cargo test --locked -p turbo-kserve --test suite document_region::stress::
 ```
 
 The test specifies what the writer meant for 12 prices in 6 made-up

@@ -8,8 +8,7 @@
 
 #![cfg(feature = "full")]
 
-#[path = "typed_envelope/fixtures.rs"]
-mod fixtures;
+use crate::typed_envelope_fixtures as fixtures;
 
 use prost::Message;
 use turbo_analysis::ViewId;

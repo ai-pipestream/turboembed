@@ -11,8 +11,8 @@ use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
 use turbo_kserve::proto::result::{AnalyzePipelineRequest, ChunkBudget, OffsetMode, TypedResultOptions};
 use turbo_kserve::results::document::codecs;
 
-use crate::common;
-use crate::fixtures::{Wire, bbox_msg, prov_bbox, ref_msg, run_progressive, text_item};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{Wire, bbox_msg, prov_bbox, ref_msg, run_progressive, text_item};
 
 fn append_body_items(doc: &mut Wire) {
     let p1 = prov_bbox(1, 50.0, 80.0, 520.0, 120.0, 1);

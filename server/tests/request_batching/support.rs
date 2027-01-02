@@ -13,7 +13,7 @@ use turbo_kserve::proto::model_infer_request::{InferInputTensor, InferRequestedO
 use turbo_kserve::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
 use turbo_kserve::{Serve, Server};
 
-use crate::common::*;
+use crate::request_batching::common::*;
 
 /// A wait no healthy run comes near.
 pub const NO_ANSWER: Duration = Duration::from_secs(30);

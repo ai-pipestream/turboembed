@@ -12,9 +12,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "progressive_heads/bundle.rs"]
-mod head_bundle;
+use crate::common;
+use crate::progressive_heads_bundle as head_bundle;
 
 use std::fs;
 use std::path::Path;

@@ -6,9 +6,8 @@
 
 #![cfg(feature = "full")]
 
-mod common;
-#[path = "pii_policy/common.rs"]
-mod pii;
+use crate::common;
+use crate::pii_policy_common as pii;
 
 use common::*;
 use prost::Message as _;

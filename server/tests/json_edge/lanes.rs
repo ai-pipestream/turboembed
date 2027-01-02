@@ -10,10 +10,10 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::task::JoinHandle;
 
-use crate::common::{BundleDir, make_rerank_bundle};
-use crate::http::{Reply, post};
-use crate::kserve::*;
-use crate::{CHUNKS, RERANK, serve_edge};
+use crate::json_edge::common::{BundleDir, make_rerank_bundle};
+use crate::json_edge::http::{Reply, post};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{CHUNKS, RERANK, serve_edge};
 
 const RERANK_MODEL: &str = "rerank";
 

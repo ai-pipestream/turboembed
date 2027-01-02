@@ -7,10 +7,8 @@
 
 #![cfg(feature = "full")]
 
-#[allow(dead_code)]
-#[path = "pii_release/certs.rs"]
-mod certs;
-mod common;
+use crate::certs;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

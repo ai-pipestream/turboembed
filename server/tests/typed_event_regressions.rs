@@ -1,6 +1,6 @@
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 
 use turbo_analysis::export::export;
 use turbo_analysis::{Document, IxRange, Key, Provenance, Span, Spans, Tag, TagSet, ViewId};

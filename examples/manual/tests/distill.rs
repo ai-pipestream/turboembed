@@ -9,9 +9,7 @@ use turbo_kserve::{
 use turbo_manual_examples::Settings;
 use turbo_scratch::Scratch;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/distill.rs"]
-mod distill;
+use crate::examples::distill;
 
 #[tokio::test]
 async fn the_model_is_verified_used_and_removed() {

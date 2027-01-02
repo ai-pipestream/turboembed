@@ -5,7 +5,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "pipestream_progressive/document_limit.rs"]
 mod document_limit;
 #[path = "pipestream_progressive/fixtures.rs"]

@@ -1,5 +1,6 @@
 //! The speed bar of docs/receipts/server-723/README.md, release only
-//! (`cargo test --release -p turbo-kserve --test speed -- --ignored`):
+//! (`cargo test --release -p turbo-kserve --test suite speed:: -- --ignored
+//! --skip stream_speed`):
 //! encoding and decoding each new result message, per byte, against the
 //! current vector message (the vendored protocol's InferTensorContents
 //! fp32 contents) and span pairs as that protocol's int contents carries

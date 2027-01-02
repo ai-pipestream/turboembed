@@ -1,7 +1,6 @@
 #![cfg(feature = "full")]
 
-#[path = "inspect_safety/common.rs"]
-mod common;
+use crate::inspect_safety_common as common;
 use common::*;
 use tonic::Code;
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId};

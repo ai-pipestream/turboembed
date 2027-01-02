@@ -416,7 +416,7 @@ no value, as a lesson does.
 A new program also gets its name in `RUN` in
 `examples/manual/tests/blocks.rs`, its `SETTINGS` in the test there
 that holds them to `manual/blocks.md`, and a test that starts a server
-in the process, calls `run`, and holds what it prints against the same
+in the process, in a file named in `examples/manual/tests/suite.rs`, calls `run`, and holds what it prints against the same
 answer fetched another way.
 
 ### A block that saves for a later block
@@ -1212,7 +1212,7 @@ turbo-kserve --listen 127.0.0.1:8081 \
 
 ```sh
 TURBO_MANUAL_ENTITIES_SERVER=http://127.0.0.1:8081 \
-    cargo test -p turbo-manual-examples --test entities
+    cargo test -p turbo-manual-examples --test suite entities::
 ```
 
 ## Checking the local preset
@@ -1240,7 +1240,7 @@ listener. Both tests send the examples from the lesson.
 ```sh
 TURBO_E2E_RELATIONS_URL=http://127.0.0.1:8080 bash scripts/e2e-web.sh
 TURBO_MANUAL_RELATIONS_SERVER=http://127.0.0.1:8081 \
-  cargo test --locked -p turbo-manual-examples --test relations
+  cargo test --locked -p turbo-manual-examples --test suite relations::
 ```
 
 Without those variables the missing-model and request checks still run.

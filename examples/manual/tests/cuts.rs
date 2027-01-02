@@ -16,10 +16,7 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
-// An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/cuts.rs"]
-mod cuts;
+use crate::examples::cuts;
 
 /// A server with the tiny test model loaded, and its address. The test
 /// model is not the lesson's: its chunks carry 2 tokens of their own and

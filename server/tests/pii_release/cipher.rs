@@ -15,9 +15,9 @@ use turbo_kserve::results::disclosure::PiiOutputPolicy;
 use turbo_pii::PiiKind;
 use turbo_pii::rewrite::AesGcmEncryptor;
 
-use crate::certs::client_fingerprint;
-use crate::fixture::*;
-use crate::{SECOND, ask, forms, reason};
+use crate::pii_release::certs::client_fingerprint;
+use crate::pii_release::fixture::*;
+use crate::pii_release::{SECOND, ask, forms, reason};
 
 /// What the encryption key file holds; it must never reach any output.
 const ENCRYPTION_KEY: [u8; 32] = *b"planted-encryption-key-32-bytes!";

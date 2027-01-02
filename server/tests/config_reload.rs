@@ -5,7 +5,7 @@
 //! NOT_SERVING; a failed load answers its turbo-code and leaves the old
 //! model serving.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

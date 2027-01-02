@@ -17,7 +17,7 @@ use turbo_kserve::results::Wire;
 use turbo_kserve::results::document::round_trip_document;
 use turbo_kserve::results::layers::ChunkLevels;
 
-mod common;
+use crate::common;
 
 // Accented Latin, an astral emoji, CJK, Gothic (astral), a musical
 // symbol (astral): every offset width class in one line.

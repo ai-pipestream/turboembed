@@ -16,11 +16,11 @@ use turbo_kserve::proto::result::{
     AnalysisStepFailure, AnalyzePipelineRequest, ChunkBudget, OffsetMode, TypedDocumentResult, TypedResultOptions,
 };
 
-use crate::common::Analysis;
-use crate::guards::{counted, refused_as, says};
-use crate::http::{get, post, post_with};
-use crate::kserve::*;
-use crate::{CHUNKS, analysis, serve_edge, tiny_edge};
+use crate::json_edge::common::Analysis;
+use crate::json_edge::guards::{counted, refused_as, says};
+use crate::json_edge::http::{get, post, post_with};
+use crate::json_edge::kserve::*;
+use crate::json_edge::{CHUNKS, analysis, serve_edge, tiny_edge};
 
 const ANALYZE_PROGRESSIVE: &str = "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive";
 

@@ -5,7 +5,7 @@
 
 #[path = "request_batching/coded.rs"]
 mod coded;
-mod common;
+use crate::common;
 #[path = "request_batching/rerank_tokens.rs"]
 mod rerank_tokens;
 #[path = "request_batching/support.rs"]

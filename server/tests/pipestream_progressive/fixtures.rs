@@ -5,7 +5,7 @@ use tokio_stream::StreamExt as _;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::{AnalyzePipelineRequest, DocumentGraphResponse, ProcessingReceipt};
 
-use crate::common;
+use crate::pipestream_progressive::common;
 
 #[derive(Default)]
 pub(crate) struct Wire {

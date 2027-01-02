@@ -11,9 +11,7 @@ use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 use turbo_scratch::Scratch;
 
-#[allow(dead_code)]
-#[path = "../../../manual/examples/drift.rs"]
-mod drift;
+use crate::examples::drift;
 
 #[test]
 fn an_incomplete_vocabulary_cannot_supply_the_baseline() {

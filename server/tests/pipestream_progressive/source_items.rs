@@ -13,8 +13,8 @@ use turbo_kserve::proto::result::{
 use turbo_kserve::results::document::codecs;
 use turbo_structure::pipestream::seed_document;
 
-use crate::common;
-use crate::fixtures::{run_progressive, sample_pipestream_document};
+use crate::pipestream_progressive::common;
+use crate::pipestream_progressive::fixtures::{run_progressive, sample_pipestream_document};
 
 fn layer<'a>(typed: &'a TypedDocumentResult, id: &str) -> &'a TypedLayer {
     typed.layers.iter().find(|l| l.id == id).unwrap_or_else(|| panic!("no {id} in the typed result"))

@@ -6,8 +6,7 @@
 //! KServe v2, projects the chunks of the graph it built from those vectors,
 //! and gets UNIMPLEMENTED naming the build from every full-only call.
 
-#[path = "kserve/mod.rs"]
-mod kserve;
+use crate::kserve;
 
 use std::path::Path;
 use std::time::Duration;

@@ -1108,7 +1108,7 @@ has not seen. A package is tested on the board with
 GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-gliner \
     --features turbo/hailo --test hailo -- --ignored --nocapture --test-threads=1
 GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-kserve \
-    --features hailo --test gliner_hailo_served -- --ignored --nocapture
+    --features hailo --test suite gliner_hailo_served:: -- --ignored --nocapture
 ```
 
 The first one's results for these packages, ten short texts at threshold 0.5 and

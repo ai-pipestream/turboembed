@@ -5,7 +5,7 @@
 
 #![cfg(feature = "full")]
 
-mod common;
+use crate::common;
 #[path = "document_region/fixture.rs"]
 mod fixture;
 #[path = "document_region/stress.rs"]
