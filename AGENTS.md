@@ -19,6 +19,7 @@ These rules apply to the whole repository. Follow the pull request template and 
 - Every touched Rust source file must remain at most 600 lines.
 - No literal em dash characters, workstation paths, or hostnames in code, documentation, commits, or pull request comments.
 - AI attribution trailers (such as `Co-Authored-By`) and generated footers are allowed in commits, pull request descriptions, and comments. They are never a reason to block a review.
+- A comment describes what the code does, and nothing else. A comment that explains a bug, an odd case that is really a bug, or the author's own struggle with the problem is not accepted: fix the bug in the same change. Writing a problem down in a comment or a note does not make the work done.
 - Keep documentation and mechanical tree checks in step with moved, added, or removed files.
 - If your change breaks a lesson's example, update the lesson under `manual/` in the same pull request: the program, the numbers it shows and what it says about them (docs/manual.md, "Keeping the lessons working"). This applies to every change, fixes included.
 - Never use destructive worktree cleanup or history rewriting to clear an obstacle. Fix forward with ordinary commits.
