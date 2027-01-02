@@ -217,6 +217,13 @@ message CapabilitiesResponse
   // Absent when the server does not report this limit. The server still
   // checks every request, including those made after this response.
   optional bool pii_rewritten_text_allowed = 11;
+
+  // The served name of the embedding model a call runs on when it names
+  // none and needs only vectors or subwords: the first loaded TASK_EMBED
+  // bundle without task heads, a classifier, learned sparse terms or a
+  // token projection, else the first loaded TASK_EMBED bundle. Empty when
+  // no TASK_EMBED bundle is loaded.
+  string default_embed_model = 12;
 }
 
 // Capability summary of one loaded ontology concept scheme.

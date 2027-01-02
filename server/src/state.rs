@@ -138,8 +138,10 @@ pub(crate) struct Loaded {
     pub(crate) device_info: turbo::turbo_device_info,
     pub(crate) revision: String,
     /// The default token budget of an embedding text row; 0 for other
-    /// tasks (`tasks::truncate_seq`).
+    /// tasks (`tasks::EmbedRows`).
     pub(crate) truncate_limit: u32,
+    /// Whether the bundle only embeds text (`tasks::EmbedRows`).
+    pub(crate) text_embedder: bool,
     /// The head steps the bundle provides (`progressive::heads::available`).
     #[cfg(feature = "full")]
     pub(crate) head_steps: Vec<String>,
@@ -444,6 +446,17 @@ impl State {
     /// in serve order.
     pub(crate) fn listing(&self) -> Vec<Arc<Served>> {
         self.models.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The embedding model of a call that names none and needs only
+    /// vectors or subwords: the first loaded bundle that only embeds text,
+    /// else the first loaded `TASK_EMBED` bundle.
+    pub(crate) fn default_embed(&self) -> Option<(Arc<Served>, Arc<Loaded>)> {
+        let embeds = |m: Arc<Served>| {
+            let loaded = m.loaded.get().filter(|l| l.task == turbo::TURBO_TASK_EMBED)?.clone();
+            Some((m, loaded))
+        };
+        self.listing().into_iter().filter_map(embeds).min_by_key(|(_, l)| !l.text_embedder)
     }
 
     /// Starts serving a model: it lists from here on, not loaded yet, and

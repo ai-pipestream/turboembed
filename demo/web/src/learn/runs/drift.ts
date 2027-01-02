@@ -1,6 +1,7 @@
 // Learn a small vocabulary, use it as a fixed baseline and read the
 // collection's stream one upload at a time. The upload result is a check.
 import { create, equals } from "@bufbuild/protobuf";
+import { embedBundles } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { indexBody, learnBody } from "../../frames.js";
 import { TurboSearchService, VocabularyDriftReportSchema, WatchCollectionRequestSchema, type CollectionEvent, type WatchCollectionRequest } from "../../gen/turbo_search_pb.js";
@@ -112,7 +113,7 @@ async function watch(box: HTMLElement, request: WatchCollectionRequest, settings
   const { signal, clients: { search, vocabulary } } = ctx;
   const indexName = request.collectionName;
   const collectionName = indexName;
-  const bundle = ctx.served?.bundles.find((b) => b.task === "TASK_EMBED");
+  const bundle = embedBundles(ctx.served)[0];
   if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
   const { id, revision, sha256 } = bundle.model;
   const [collections, existing] = await Promise.all([search.listCollections({}, { signal, timeoutMs }), vocabulary.listVocabularies({}, { signal, timeoutMs })]);

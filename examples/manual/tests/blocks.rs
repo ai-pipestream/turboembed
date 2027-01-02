@@ -257,7 +257,7 @@ async fn embed_prints_the_cosine_of_every_pair_of_its_texts() {
     pairs.extend(texts.map(|text| ("text", text)));
     let out = embed::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the first embedding model the server serves.
+    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 3 vectors of 32 numbers", "{out}");
     assert!(out.ends_with('\n') && lines.len() == 4, "{out}");
     // The same vectors by the client library's own call, and their cosines.

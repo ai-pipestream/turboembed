@@ -144,11 +144,13 @@ fn with_devices(state: &State, found: devices::Detected) -> api::Result<Capabili
             ));
         }
     }
+    let default_embed_model = state.default_embed().map(|(m, _)| m.name.clone()).unwrap_or_default();
     // No runtime only when it could not be created: nothing was logged.
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
     Ok(CapabilitiesResponse {
         pii_rewritten_text_allowed: None,
+        default_embed_model,
         bundles,
         limits: Some(result_limits()),
         server: Some(server_limits()),

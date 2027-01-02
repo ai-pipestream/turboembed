@@ -5,7 +5,7 @@
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
-use turbo_manual_examples::{Answer, Settings, finish, first_served, require_directions};
+use turbo_manual_examples::{Answer, Settings, default_embed_model, finish, require_directions};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` is
 /// given twice, `model` once at most.
@@ -29,10 +29,10 @@ pub async fn run(settings: &Settings) -> Answer {
         let given = if texts.len() == 1 { "1 was given".to_owned() } else { format!("{} were given", texts.len()) };
         return Err(format!("the block takes exactly two --text, and {given}").into());
     }
-    // The model the block names, or the first embedding model served.
+    // The model the block names, or the server's default embedding model.
     let model = match settings.one("model") {
         Some(name) => name.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
+        None => default_embed_model(&server).await?,
     };
 
     // One request: the two texts, one row each.

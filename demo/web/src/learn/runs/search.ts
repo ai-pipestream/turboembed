@@ -1,5 +1,6 @@
 // Each run owns one fresh index. A failed create never authorizes a delete.
 import { create } from "@bufbuild/protobuf";
+import { embedBundles } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { indexBody } from "../../frames.js";
 import { FusionStrategy, SearchRequestSchema, TurboSearchService, type SearchRequest, type SearchResponse } from "../../gen/turbo_search_pb.js";
@@ -58,7 +59,7 @@ export const search = recipe<SearchRequest, SearchResponse>({
   },
   async call(request, ctx) {
     const docs = input.get(request)!.map((text, i) => ({ id: `doc-${i + 1}`, text }));
-    const bundle = ctx.served?.bundles.find((b) => b.task === "TASK_EMBED");
+    const bundle = embedBundles(ctx.served)[0];
     if (!bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding bundle for the index space.");
     const { id, revision, sha256 } = bundle.model;
     const { indexName } = request;

@@ -9,6 +9,7 @@
 // hold the layers and the items of one lane.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels } from "../../embedmodels.js";
 import { download, el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent, type DocumentGraphResponse } from "../../gen/turbo_analysis_pb.js";
 import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
@@ -29,15 +30,10 @@ const MOVE_MS = 700;
 /** The settings each request was made from: `save` is no field of the request. */
 const made = new WeakMap<AnalyzePipelineRequest, Settings>();
 
-/** The served embedding models, in the server's order. */
-function firstModel(ctx: Context): string {
-  return (ctx.served?.bundles ?? []).find((b) => b.task === "TASK_EMBED")?.name ?? "";
-}
-
 /**
  * The request a block's settings make: each `text` line is one
  * paragraph, joined by an empty line, analysed by `default-v1` on the
- * block's model (else the first embedding model served), with the
+ * block's model (else the default one), with the
  * chunk budget only when the block gives `max-tokens`, and the typed
  * projection asked for on the text as sent, in UTF-8 bytes.
  */
@@ -49,7 +45,7 @@ export function graphRequest(settings: Settings, ctx: Context): AnalyzePipelineR
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? firstModel(ctx),
+    model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
     typedResult: { view: 0, offsets: OffsetMode.UTF8 },
     ...(budget ? { chunkBudget: budget } : {}),
   });

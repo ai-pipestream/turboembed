@@ -555,6 +555,17 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 `head.*` requirement; with no `req.model`, the pipeline runs on the
 first loaded embed bundle providing every head it needs.
 
+#### The default embedding model
+
+A call with no `req.model` whose steps need only vectors or subwords
+runs on the first loaded `TASK_EMBED` bundle without task heads, a
+classifier, learned sparse terms or a token projection, else on the first
+loaded `TASK_EMBED` bundle. `CapabilitiesResponse.default_embed_model` is
+the served name of that model, empty when no `TASK_EMBED` bundle is
+loaded. One call runs on one embedding bundle: with a step that needs a
+head or learned sparse terms, its vectors come from the first loaded
+bundle that has them.
+
 Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
 before requesting either step.
@@ -662,10 +673,10 @@ concepts in one or more loaded schemes configured by
   and `ConceptLinkingOptions.languages`: optional disambiguation threshold,
   fuzzy lexical threshold, and BCP 47 preferred-label language priority order.
 
-When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or a
-served `TASK_EMBED` bundle when `model` is omitted), `turbo:concepts` embeds
-each scheme's concepts once per bundle on the bundle's CPU or GPU session pool,
-caches the resulting vector index on the scheme registration, and runs hybrid
+When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or the
+[default embedding model](#the-default-embedding-model) when `model` is
+omitted), `turbo:concepts` embeds each scheme's concepts once per bundle on
+the bundle's CPU or GPU session pool, caches the resulting vector index on the scheme registration, and runs hybrid
 lexical-alias plus dense vector retrieval and document-coherence scoring. When
 no `TASK_EMBED` bundle is loaded and `model` is empty, `turbo:concepts` runs in
 alias-only mode.

@@ -246,13 +246,8 @@ pub(super) fn resolve_embed_context(
                 let (served, loaded) = named_model(st, model, &needs)?;
                 return Ok(Some(EmbedContext { served, loaded, scope }));
             }
-            if let Some(st) = state
-                && st.listing().iter().any(|m| m.loaded.get().is_some_and(|l| l.task == TURBO_TASK_EMBED))
-            {
-                let (served, loaded) = select_served(st, &needs)?;
-                return Ok(Some(EmbedContext { served, loaded, scope }));
-            }
-            return Ok(None);
+            let found = state.and_then(State::default_embed);
+            return Ok(found.map(|(served, loaded)| EmbedContext { served, loaded, scope }));
         }
         if !model.is_empty() && !other_model {
             refuse_unused_model(state, model, &who, kind)?;
@@ -324,9 +319,13 @@ fn named_model(st: &State, model: &str, needs: &Needs) -> Result<(Arc<Served>, A
 }
 
 /// The served embed model that has all the call needs, for a call that
-/// names none.
+/// names none: the server's default when vectors are all it needs, else
+/// the first served with the heads or the sparse terms.
 fn select_served(st: &State, needs: &Needs) -> Result<(Arc<Served>, Arc<Loaded>), Failure> {
     let who = &needs.who;
+    if !needs.sparse && !needs.any_head && needs.heads.is_empty() {
+        return st.default_embed().ok_or_else(|| not_loaded(who, "TASK_EMBED"));
+    }
     let served_embed: Vec<(Arc<Served>, Arc<Loaded>)> = st
         .listing()
         .into_iter()

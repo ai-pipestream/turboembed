@@ -14,7 +14,7 @@ use turbo_client::proto::vocabulary::{
     turbo_vocabulary_service_client::TurboVocabularyServiceClient, vocabulary_artifact_chunk,
 };
 use turbo_client::request_stream;
-use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
+use turbo_manual_examples::{Answer, Settings, default_embed_bundle, finish, lines::cell};
 
 pub const SETTINGS: [&str; 2] = ["seed+", "text+"];
 
@@ -73,7 +73,7 @@ pub async fn run(settings: &Settings) -> Answer {
     }
     let mut analysis = AnalysisServiceClient::connect(settings.server()).await?;
     let caps = analysis.capabilities(CapabilitiesRequest {}).await?.into_inner();
-    let model = caps.bundles.into_iter().find(|b| b.task == "TASK_EMBED").ok_or("load an embedding model")?;
+    let model = default_embed_bundle(caps).ok_or("load an embedding model")?;
     let m = model.model.ok_or("missing model identity")?;
     let space = SpaceSpec {
         model: Some(ModelIdentity { id: m.id, revision: m.revision, sha256: m.sha256 }),

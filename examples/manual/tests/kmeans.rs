@@ -56,7 +56,7 @@ async fn kmeans_prints_what_the_library_trains_from_the_same_vectors() {
     pairs.extend(TEXTS.map(|text| ("text", text)));
     let out = kmeans::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the first embedding model the server serves.
+    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 9 texts, vectors of 32 numbers, 3 clusters from seed 2", "{out}");
     assert_eq!((lines[1], lines[12]), ("", ""), "{out}");
     assert_eq!(lines[2], "cluster  cosine  text", "{out}");

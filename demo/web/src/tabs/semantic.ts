@@ -5,6 +5,7 @@
 // finds answer spans in the passages. All of it is ModelInfer.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels } from "../embedmodels.js";
 import { InferParameterSchema, type InferParameter, type ModelInferResponse } from "../gen/open_inference_grpc_pb.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import { busy } from "../act.js";
@@ -27,6 +28,11 @@ function param(p: InferParameter["parameterChoice"]): InferParameter {
 
 function texts(name: string, values: string[]) {
   return { name, datatype: "BYTES", shape: [BigInt(values.length)], contents: { bytesContents: values.map((t) => utf8.encode(t)) } };
+}
+
+/** The served models of `task`, the one to pick first ahead: for embedding, the server's default. */
+function servedFor(task: string): string[] {
+  return task === "TASK_EMBED" ? embedModels(caps) : (caps?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
 }
 
 /** Output `name` of `reply` as a DataView over its raw bytes, with its shape. */
@@ -137,7 +143,7 @@ export function init(): void {
   // With nothing to pick, each select says why: no server, or none served.
   const served = (): void => {
     for (const [id, task, what] of kinds) {
-      const names = caps?.bundles.filter((b) => b.task === task).map((b) => b.name) ?? [];
+      const names = servedFor(task);
       // A task nothing serves has no select at all; the embedding model's stays, to say why it is empty.
       if (id !== "sem-embed") $(`${id}-pick`).hidden = names.length === 0;
       if (id === "sem-qa") $("sem-topk-pick").hidden = names.length === 0;
@@ -156,7 +162,7 @@ export function init(): void {
   // Reset to sample picks each task's first model again, as a first visit does.
   onReset("semantic", () => {
     for (const [id, task] of kinds) {
-      const first = caps?.bundles.find((b) => b.task === task)?.name;
+      const first = servedFor(task)[0];
       if (first) select(id).value = first;
     }
   });

@@ -199,7 +199,7 @@ async fn stream_prints_every_event_of_a_whole_book_once_in_an_order_the_stages_a
     same_run(&again, &out, &steps);
 
     // The small sample: twelve events too. With no model named, the
-    // first embedding model served.
+    // server's default embedding model.
     let small = printed(&at, "company.txt", &[]).await;
     assert!(small.starts_with("sent company.txt: 65 bytes, profile default-v1, model tiny-bert\n"), "{small}");
     whole(&small, &steps);

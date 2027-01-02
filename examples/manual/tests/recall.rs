@@ -91,7 +91,7 @@ async fn the_lessons_command_prints_the_sizes_and_a_row_for_every_query() {
 async fn more_candidates_never_find_less_and_the_whole_book_finds_everything() {
     let (server, at) = served().await;
     let model = Model::of(&Settings::of(&[("server", &at)])).await.unwrap();
-    // The first embedding model served, which takes 64 texts in one call.
+    // The server's default embedding model, which takes 64 texts in one call.
     assert_eq!(model, Model { server: at.clone(), name: "potion-base-8M".into(), per_call: 64 });
     let text = std::fs::read_to_string(turbo_manual_examples::samples::samples().join("constitution.txt")).unwrap();
     let book = sentences(&at, text).await.unwrap();

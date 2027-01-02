@@ -5,8 +5,9 @@
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { embedModels } from "../../embedmodels.js";
 import { el } from "../../dom.js";
-import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent, type CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
+import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { ProcessingStatus } from "../../gen/turbo_typed_annotations_pb.js";
 import { group, noteOf, settled, statusOf, type Arrival, type How, type Run } from "../../viz/streamstory.js";
 import { analyzed, finalOf } from "../analysis.js";
@@ -22,11 +23,6 @@ export const PROFILE = "default-v1";
 /** The events to cancel after and the deadlines a reader may choose, after the block's own. */
 export const CANCEL_AFTER = [2, 4, 6, 8];
 export const DEADLINES = [1, 20, 50, 100, 200, 1000];
-
-/** The served embedding models, in the server's order. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
 
 /** A number as a choice names it: grouped when it is a whole number, as given when it is not. */
 const named = (v: string): string => (/^\d+$/.test(v) ? group(Number(v)) : v);
@@ -69,7 +65,7 @@ export function endOf(e: unknown, cancelled: boolean, stopped: boolean, deadline
 export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served] = [settings.one("model"), models(ctx.served)];
+    const [want, served] = [settings.one("model"), embedModels(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     if (!served.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -79,7 +75,7 @@ export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   picks(settings, ctx) {
     const picks: Pick[] = [samplePick(sampleFile(settings))];
     if (!settings.one("model")) {
-      picks.push({ kind: "choice", key: "model", label: "Model", options: models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
+      picks.push({ kind: "choice", key: "model", label: "Model", options: embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
     }
     const after = settings.one("stop-after");
     if (after !== undefined) picks.push(choiceOf("stop-after", "Cancel", after, CANCEL_AFTER, (v) => `after event ${named(v)}`));
@@ -90,7 +86,7 @@ export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   request(settings, ctx) {
     countOf(settings, "stop-after");
     countOf(settings, "deadline-ms");
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE, model: settings.one("model") ?? models(ctx.served)[0] ?? "" });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE, model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "" });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box, answer) {

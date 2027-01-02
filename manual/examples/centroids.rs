@@ -6,7 +6,7 @@
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, default_embed_model, finish};
 
 /// The block's settings, as `manual/blocks.md` lists them: `example+`
 /// and `text+` may repeat, `model` may not.
@@ -32,10 +32,10 @@ pub async fn run(settings: &Settings) -> Answer {
         return Err("the block has no example: give one or more --example 'label: sentence'".into());
     }
     let texts = settings.all("text");
-    // The model the block names, or the first embedding model served.
+    // The model the block names, or the server's default embedding model.
     let model = match settings.one("model") {
         Some(name) => name.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
+        None => default_embed_model(&server).await?,
     };
 
     // One request: the examples' sentences, then the texts, one row each.

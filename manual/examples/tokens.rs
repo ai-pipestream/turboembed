@@ -11,7 +11,7 @@ use turbo_client::proto::result::typed_annotation::Value;
 use turbo_client::proto::result::{
     AnalyzePipelineRequest, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
 };
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, default_embed_model, finish};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, `model` may not.
@@ -58,10 +58,10 @@ pub async fn run(settings: &Settings) -> Answer {
     settings.only(&SETTINGS)?;
     let text = text_of(settings)?;
     let server = settings.server();
-    // The model the block names, or the first embedding model served.
+    // The model the block names, or the server's default embedding model.
     let model = match settings.one("model") {
         Some(model) => model.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
+        None => default_embed_model(&server).await?,
     };
     let cut = analyzed(&server, &model, &text).await?;
     if cut.text != text {

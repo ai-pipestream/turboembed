@@ -3,6 +3,7 @@
 // after each sentence), and the chunks the server made.
 
 import { create } from "@bufbuild/protobuf";
+import { embedModels } from "../embedmodels.js";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import type { TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { run, type Units } from "../viz/cuts.js";
@@ -16,14 +17,9 @@ export const PROFILE = "default-v1";
 /** The budget of a block whose lesson gives none. */
 export const MAX_TOKENS = 64;
 
-/** The served embedding models, in the server's order. */
-function models(served: CapabilitiesResponse | null): string[] {
-  return (served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
-}
-
 /** Why a chunking block cannot run against this server, or "" when it can. */
 export function cutOff(settings: Settings, ctx: Context): string {
-  const [want, served] = [settings.one("model"), models(ctx.served)];
+  const [want, served] = [settings.one("model"), embedModels(ctx.served)];
   if (!ctx.served) return "";
   if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
   return served.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -33,7 +29,7 @@ export function cutOff(settings: Settings, ctx: Context): string {
 export function cutPicks(settings: Settings, ctx: Context): Pick[] {
   const text: Pick = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
   if (settings.one("model")) return [text];
-  const options = models(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+  const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
   return [text, { kind: "choice", key: "model", label: "Model", options }];
 }
 
@@ -58,7 +54,7 @@ export function cutRequest(settings: Settings, ctx: Context, max = maxTokens(set
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? models(ctx.served)[0] ?? "",
+    model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
     typedResult: {},
     chunkBudget: { maxTokens: max },
   });

@@ -12,7 +12,7 @@ use turbo_client::proto::result::{
     AnalyzePipelineRequest, BudgetSpec, ChunkBudget, ChunkPlanProto, DocumentGraphResponse, ProjectChunksRequest,
     TypedAnnotation, TypedDocumentResult, TypedResultOptions,
 };
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, default_embed_model, finish};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, the others may not.
@@ -44,10 +44,10 @@ pub async fn run(settings: &Settings) -> Answer {
         return Err("the block has no text: give one or more --text 'paragraph'".into());
     }
     let max = max_tokens(settings)?;
-    // The model the block names, or the first embedding model served.
+    // The model the block names, or the server's default embedding model.
     let model = match settings.one("model") {
         Some(name) => name.to_owned(),
-        None => first_served(&server, "TASK_EMBED").await?,
+        None => default_embed_model(&server).await?,
     };
 
     // The first call: the text split to the budget, with the typed

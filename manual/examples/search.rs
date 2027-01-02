@@ -7,7 +7,7 @@ use turbo_client::proto::search::{
     JoinClause, ListCollectionsRequest, ModelIdentity, PhraseClause, QueryNode, SearchRequest, SearchResponse,
     SpaceSpec, TermClause, query_node::Clause, turbo_search_service_client::TurboSearchServiceClient,
 };
-use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
+use turbo_manual_examples::{Answer, Settings, default_embed_bundle, finish, lines::cell};
 
 pub const SETTINGS: [&str; 3] = ["fusion", "query", "text+"];
 
@@ -89,11 +89,7 @@ pub async fn run(settings: &Settings) -> Answer {
     )?;
     let mut analysis = AnalysisServiceClient::connect(settings.server()).await?;
     let caps = analysis.capabilities(CapabilitiesRequest {}).await?.into_inner();
-    let b = caps
-        .bundles
-        .into_iter()
-        .find(|b| b.task == "TASK_EMBED")
-        .ok_or("load an embedding bundle for the index space")?;
+    let b = default_embed_bundle(caps).ok_or("load an embedding bundle for the index space")?;
     let m = b.model.ok_or("no model identity")?;
     let space = SpaceSpec {
         model: Some(ModelIdentity { id: m.id, revision: m.revision, sha256: m.sha256 }),

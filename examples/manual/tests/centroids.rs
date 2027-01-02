@@ -54,7 +54,7 @@ async fn centroids_prints_what_the_library_computes_from_the_same_vectors() {
     pairs.extend(TEXTS.map(|text| ("text", text)));
     let out = centroids::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the first embedding model the server serves.
+    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 8 examples under 3 labels, 3 texts, vectors of 32 numbers", "{out}");
     assert_eq!((lines[1], lines[6]), ("", ""), "{out}");
     assert_eq!(lines[2], "label  examples  length", "{out}");

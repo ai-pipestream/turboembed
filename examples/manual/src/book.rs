@@ -13,7 +13,7 @@ use turbo_client::proto::result::typed_annotation::Value;
 use turbo_client::proto::result::{AnalyzePipelineRequest, TypedResultOptions};
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse, ModelMetadataRequest};
 
-use crate::{Settings, first_served};
+use crate::{Settings, default_embed_model};
 
 /// The step that splits a text into sentences by rules, with no model.
 pub const SPLIT: &str = "turbo-sentdetect:rules";
@@ -138,14 +138,14 @@ pub struct Model {
 }
 
 impl Model {
-    /// The model that the block names, or the first embedding model
-    /// served. Its metadata says how many texts it takes in one call:
-    /// the server refuses a call with more.
+    /// The model that the block names, or the server's default embedding
+    /// model. Its metadata says how many texts it takes in one call: the
+    /// server refuses a call with more.
     pub async fn of(settings: &Settings) -> Result<Model, Box<dyn Error>> {
         let server = settings.server();
         let name = match settings.one("model") {
             Some(name) => name.to_owned(),
-            None => first_served(&server, "TASK_EMBED").await?,
+            None => default_embed_model(&server).await?,
         };
         let mut client = GrpcInferenceServiceClient::connect(server.clone()).await?;
         let request = ModelMetadataRequest { name: name.clone(), ..Default::default() };

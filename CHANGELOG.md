@@ -1709,6 +1709,12 @@ In what a release holds:
 
 ### Fixed
 
+- An analysis that names no model and needs only vectors or subwords runs
+  on the first served model that is for embedding text, and no longer on a
+  tagger, a parser, a classifier or a sparse or token-vector encoder that
+  was served before it. `CapabilitiesResponse.default_embed_model` names
+  that model, and the demo page, the manual's blocks and their example
+  programs embed with it when no model is chosen.
 - `AnalyzeQuery` reads a bound written after an amount (`$5000 or less`,
   `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price
   (`from $5000`), and bounds in more words before an amount (`upwards of

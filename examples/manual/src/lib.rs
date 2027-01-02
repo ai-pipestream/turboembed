@@ -16,8 +16,8 @@ pub mod trees;
 
 use std::error::Error;
 
-use turbo_client::proto::result::CapabilitiesRequest;
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_client::proto::result::{BundleCapabilities, CapabilitiesRequest, CapabilitiesResponse};
 
 /// Where the lessons start their server.
 pub const SERVER: &str = "http://127.0.0.1:8081";
@@ -142,13 +142,18 @@ pub fn causes(why: &dyn Error) -> String {
     out
 }
 
-/// The first model the server at `server` serves for `task`, such as
-/// `TASK_EMBED`: what a block runs on when its lesson names no model.
-pub async fn first_served(server: &str, task: &str) -> Result<String, Box<dyn Error>> {
+/// The embedding model the server at `server` runs on when a call names
+/// none: what a block runs on when its lesson names no model.
+pub async fn default_embed_model(server: &str) -> Result<String, Box<dyn Error>> {
     let mut client = AnalysisServiceClient::connect(server.to_owned()).await?;
     let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-    let model = served.bundles.into_iter().find(|bundle| bundle.task == task);
-    Ok(model.ok_or_else(|| format!("the server at {server} serves no {task} model"))?.name)
+    Ok(default_embed_bundle(served).ok_or_else(|| format!("the server at {server} serves no embedding model"))?.name)
+}
+
+/// The listing of the server's default embedding model, if it has one.
+pub fn default_embed_bundle(served: CapabilitiesResponse) -> Option<BundleCapabilities> {
+    let name = served.default_embed_model;
+    served.bundles.into_iter().find(|bundle| !name.is_empty() && bundle.name == name)
 }
 
 /// Check the rows of a decoded embedding matrix before comparing angles.

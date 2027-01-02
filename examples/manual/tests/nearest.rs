@@ -53,7 +53,7 @@ async fn nearest_ranks_the_texts_by_the_cosines_of_the_same_vectors() {
     pairs.extend(TEXTS.map(|text| ("text", text)));
     let out = nearest::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the first embedding model the server serves.
+    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 1 query and 5 texts, vectors of 32 numbers", "{out}");
     assert_eq!((lines[1], lines[2]), ("", "rank  cosine  angle  text"), "{out}");
     assert!(out.ends_with('\n') && lines.len() == 3 + TEXTS.len(), "{out}");

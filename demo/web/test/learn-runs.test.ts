@@ -130,7 +130,7 @@ test("compare runs seeds 1 to restarts, and the best is the largest mean cosine,
 const servedCtx = (names: string[]) => ({ served: { bundles: names.map((name) => ({ name, task: "TASK_EMBED" })) } }) as unknown as Context;
 const lines = (values: Record<string, string[]>): Settings => ({ one: (key) => values[key]?.[0], all: (key) => values[key] ?? [] });
 
-test("run cosine sends its two lines to ModelInfer on the model it names, else the first served", () => {
+test("run cosine sends its two lines to ModelInfer on the model it names, else the server's default", () => {
   const two = ["A tall, well-dressed gentleman.", "Mr. Fogg is a tall gentleman."];
   const named = cosine.request(lines({ model: ["potion-multilingual-128M"], text: two }), servedCtx(["potion-base-8M", "potion-multilingual-128M"])) as ModelInferRequest;
   assert.equal(named.modelName, "potion-multilingual-128M");
@@ -381,7 +381,7 @@ import { modelName as tokensModelName, tokens as tokensRun } from "../src/learn/
 import { OffsetMode as TokensMode, TypedDocumentResultSchema as TokensTypedSchema } from "../src/gen/turbo_typed_annotations_pb.js";
 import type { AnalyzePipelineRequest as TokensRequest } from "../src/gen/turbo_analysis_pb.js";
 
-test("run tokens asks for the sentences, the words and the pieces of its text, for the model it names, else the first served, in UTF-8 bytes", () => {
+test("run tokens asks for the sentences, the words and the pieces of its text, for the model it names, else the server's default, in UTF-8 bytes", () => {
   const ctx = servedCtx(["potion-base-8M", "potion-multilingual-128M"]);
   const text = ["Mr. Phileas Fogg lived at No. 7, Saville Row.", "His new servant"];
   const named = tokensRun.request(lines({ model: ["potion-multilingual-128M"], text }), ctx) as TokensRequest;
@@ -471,7 +471,7 @@ test("run stream: before its catalog is loaded it says so, and its request says 
   assert.throws(() => streamRun.request(lines({ sample: ["company.txt"] }), ctx), /^Error: the sample text company\.txt is not loaded yet$/);
 });
 
-test("run stream sends the chosen sample's text with the profile and the model named, else the first served", async () => {
+test("run stream sends the chosen sample's text with the profile and the model named, else the server's default", async () => {
   const saved = streamSamples.load;
   streamSamples.load = streamLoad;
   try {
