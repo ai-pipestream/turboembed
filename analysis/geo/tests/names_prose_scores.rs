@@ -134,9 +134,9 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_min_score(PLACE_SCORE)), "a graph names the least score");
     assert_eq!(hash(sure()), hash(prose().with_min_score(PLACE_SCORE)));
-    // Stored graphs have the hash, so new rules need a new one (`prose-17`
+    // Stored graphs have the hash, so new rules need a new one (`prose-18`
     // in `annotate.rs`), and so does a new gazetteer.
-    assert_eq!(hash(sure()), 17_356_381_963_170_936_587);
+    assert_eq!(hash(sure()), 13_066_359_542_224_294_238);
 }
 
 /// The least score that the readers of a document take is that of this
@@ -153,4 +153,84 @@ fn a_document_says_the_least_score_of_its_place_names() {
     assert!(!entities.is_below(2, least) && entities.score.len() == 3, "the person, the place in the name and Paris");
     assert_eq!(least_entity_score(&doc, Key::<Entities>::named("other").id()), 0.0);
     assert_eq!(least_entity_score(&doc, Key::<Tokens>::DEFAULT.id()), 0.0);
+}
+
+/// A distance can identify a pair of cities without a preposition (#5072, #5105).
+#[test]
+fn a_distance_between_large_cities_is_local_to_the_pair() {
+    check(&[
+        ("Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("Valencia and Santiago lie 8000 kilometres apart.", &[("Valencia", 0.94), ("Santiago", 0.94)]),
+        ("Boston and Valencia are miles apart.", &[("Boston", 0.80), ("Valencia", 0.94)]),
+        (
+            "Houston and Denver are 900 miles apart. Houston laughed.",
+            &[("Houston", 0.94), ("Denver", 0.94), ("Houston", 0.22)],
+        ),
+        ("Santiago and Valencia", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are far apart on policy.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are far apartness.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are years apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are far apart‐politically.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Charlotte and Florence are far apart.", &[("Charlotte", 0.15), ("Florence", 0.15)]),
+        ("Mr. Houston and Denver are far apart.", &[("Houston", 0.01), ("Denver", 0.22)]),
+        ("The actors Houston and Denver are far apart.", &[("Houston", 0.22), ("Denver", 0.22)]),
+        ("Houston and Houston are far apart.", &[("Houston", 0.22), ("Houston", 0.22)]),
+    ]);
+    let text = "距離: Denver and Dallas are 800 km apart.";
+    let mut found = Vec::new();
+    bundled().find_in_prose(text, &mut NameScratch::new(), &mut found);
+    let spans: Vec<_> = found.iter().map(|m| (m.span.range(), m.kind, m.score)).collect();
+    assert_eq!(spans, [(8..14, NameKind::Location, 0.94), (19..25, NameKind::Location, 0.94)]);
+}
+
+/// Distance evidence does not depend on side order, already-settled cities
+/// or nested names, and needs a number before `km`.
+#[test]
+fn a_distance_pair_is_symmetric_and_reads_english_numerals() {
+    check(&[
+        (
+            "In Santiago it rained. Santiago and Valencia are far apart.",
+            &[("Santiago", 0.94), ("Santiago", 0.94), ("Valencia", 0.94)],
+        ),
+        (
+            "Santiago and Valencia are far apart. Later we met in Santiago.",
+            &[("Santiago", 0.94), ("Valencia", 0.94), ("Santiago", 0.94)],
+        ),
+        (
+            "She moved to Dallas. Dallas and Austin are 200 miles apart.",
+            &[("Dallas", 0.94), ("Dallas", 0.94), ("Austin", 0.94)],
+        ),
+        ("New York and Valencia are far apart.", &[("New York", 0.90), ("Valencia", 0.94)]),
+        ("Valencia and New York are far apart.", &[("Valencia", 0.94), ("New York", 0.90)]),
+        ("Buenos Aires and Valencia are far apart.", &[("Buenos Aires", 0.90), ("Valencia", 0.94)]),
+        ("Rio de Janeiro and Salvador are far apart.", &[("Rio de Janeiro", 0.90), ("Salvador", 0.94)]),
+        ("Valencia and Santiago lie 8,000 kilometres apart.", &[("Valencia", 0.94), ("Santiago", 0.94)]),
+        ("Houston and Denver are 1,030 miles apart.", &[("Houston", 0.94), ("Denver", 0.94)]),
+        ("Dallas and Houston are 239.5 miles apart.", &[("Dallas", 0.94), ("Houston", 0.94)]),
+        ("Valencia and Dallas are 1 mile apart.", &[("Valencia", 0.94), ("Dallas", 0.94)]),
+        ("Geography\n\nSantiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("\"Hello.\" Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("(See map.) Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("\u{201c}Hello.\u{201d} Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("Mr. New York and Valencia are far apart.", &[("New York", 0.90), ("Valencia", 0.15)]),
+        ("Denver and Dallas are km apart.", &[("Denver", 0.22), ("Dallas", 0.22)]),
+        ("Denver and Dallas lie km apart.", &[("Denver", 0.22), ("Dallas", 0.22)]),
+        ("Santiago and Valencia are 1,20 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 12,3456 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 1.2.3 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Geography\nSantiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Geography; Santiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Initialed person names are not sentence breaks.
+        ("J. R. Houston and Denver are far apart.", &[("Houston", 0.22), ("Denver", 0.22)]),
+        ("Dr. J. Houston and Denver are far apart.", &[("Houston", 0.22), ("Denver", 0.22)]),
+        ("A. Santiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Zero and leading-zero comma-grouped distances do not promote.
+        ("Santiago and Valencia are 0 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 0.0 miles apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 0,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 00,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 01,000 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        // Positive fractional distance still promotes.
+        ("Santiago and Valencia are 0.5 miles apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+    ]);
 }

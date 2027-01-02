@@ -939,6 +939,13 @@ A name is read as a place by these rules:
     counts where the list ends with it, and not where the sentence goes on:
     `Boston and Alice went home` and `offices in Denver and Austin are open`
     look the same, so *Austin* has a low score there;
+  - a pair of different large cities at the start of a sentence or after a
+    colon, joined by `and` and followed by a distance that ends the sentence
+    (`Santiago and Valencia are far apart.`, `Denver and Dallas lie 800 km
+    apart.`). Two likely first names still need other evidence. This rule
+    applies to that pair alone. It uses the usual evidence score of 0.94,
+    which has not been measured separately for this pattern. It does not
+    select a country or coordinates;
   - for a name that is a word and no first or family name, `went to`,
     `visited` or `at` before it (`He went to Shanghai`, and not `She went
     to Alice` or `He visited Castro`), when the name does not go on (`at

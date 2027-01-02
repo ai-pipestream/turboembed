@@ -182,6 +182,110 @@ pub(super) fn read_names(
             start = c.span.start;
         }
     }
+    // A distance between two large cities can settle a pair even when
+    // neither name starts out as a place. Do this last so it says nothing
+    // about other mentions. Keep two likely first names doubtful.
+    for (i, left) in candidates.iter().enumerate() {
+        use Verdict::{Doubtful, DoubtfulPerson};
+        let (lv, rv_at) = (verdicts[i], left.span.end + " and ".len() as u32);
+        let eligible_left = lv == Doubtful || lv == DoubtfulPerson || lv.is_place();
+        if !eligible_left
+            || text.get(left.span.end as usize..rv_at as usize) != Some(" and ")
+            || !pair_sentence_start(&text[..left.span.start as usize])
+            || title_before(&text[..left.span.start as usize], &text[left.span.range()])
+            || !(text[left.span.range()].starts_with(char::is_uppercase)
+                && finder.key(left.entry).is_some_and(is_large))
+        {
+            continue;
+        }
+        let j0 = candidates.partition_point(|c| c.span.start < rv_at);
+        for j in j0..candidates.len() {
+            let right = &candidates[j];
+            if right.span.start != rv_at {
+                break;
+            }
+            let rv = verdicts[j];
+            if !(rv == Doubtful || rv == DoubtfulPerson || rv.is_place())
+                || (lv == DoubtfulPerson && rv == DoubtfulPerson)
+                || left.entry == right.entry
+                || !distance_apart(&text[right.span.end as usize..])
+                || !(text[right.span.range()].starts_with(char::is_uppercase)
+                    && finder.key(right.entry).is_some_and(is_large))
+            {
+                continue;
+            }
+            if !verdicts[i].is_place() {
+                verdicts[i] = Verdict::Shown;
+            }
+            if !rv.is_place() {
+                verdicts[j] = Verdict::Shown;
+            }
+        }
+    }
+}
+
+/// Whether `before` ends at a sentence or paragraph break or a colon.
+fn pair_sentence_start(before: &str) -> bool {
+    let trimmed = before.trim_end_matches(char::is_whitespace);
+    if trimmed.is_empty() || before[trimmed.len()..].matches('\n').count() >= 2 {
+        return true;
+    }
+    let mut end = trimmed;
+    loop {
+        let next = end
+            .trim_end_matches(['"', '\u{201d}', '\'', '\u{2019}', ')', ']', '}'])
+            .trim_end_matches(char::is_whitespace);
+        if next.len() == end.len() {
+            break;
+        }
+        end = next;
+    }
+    if let Some(stem) = end.strip_suffix('.') {
+        let mut chars = stem.chars();
+        if chars.next_back().is_some_and(char::is_uppercase) && chars.next_back().is_none_or(|c| !c.is_alphanumeric()) {
+            return false;
+        }
+        return true;
+    }
+    end.chars().next_back().is_some_and(|c| matches!(c, '?' | '!' | ':'))
+}
+
+/// A distance at the end of a sentence. People can be years apart or far
+/// apart on a question. `km` needs a number; `miles` and `kilometres` also
+/// stand alone (`Boston and Valencia are miles apart`).
+fn distance_apart(after: &str) -> bool {
+    let Some(rest) = after.strip_prefix(" are ").or_else(|| after.strip_prefix(" lie ")) else { return false };
+    let Some((first, tail)) = rest.split_once(' ') else { return false };
+    let numbered = is_distance_number(first);
+    let Some((unit, apart)) = (if numbered { tail.split_once(' ') } else { Some((first, tail)) }) else { return false };
+    let unit_ok = if numbered {
+        matches!(unit, "km" | "kilometre" | "kilometres" | "kilometer" | "kilometers" | "mile" | "miles")
+    } else {
+        matches!(unit, "kilometres" | "kilometers" | "miles" | "far")
+    };
+    unit_ok && apart.strip_prefix("apart").is_some_and(|s| s.is_empty() || s.starts_with(['.', '!', '?']))
+}
+
+/// A positive digit numeral with whole `,` groups of three or a `.` fraction.
+fn is_distance_number(s: &str) -> bool {
+    if !s.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+        return false;
+    }
+    let (whole, frac) = s.split_once('.').map_or((s, None), |(w, f)| (w, Some(f)));
+    if frac.is_some_and(|f| f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    if !whole.contains(',') {
+        return !whole.is_empty()
+            && !(whole.len() > 1 && whole.starts_with('0'))
+            && whole.bytes().all(|b| b.is_ascii_digit());
+    }
+    let mut groups = whole.split(',');
+    let head = groups.next().unwrap_or("");
+    (1..=3).contains(&head.len())
+        && !head.starts_with('0')
+        && head.bytes().all(|b| b.is_ascii_digit())
+        && groups.all(|g| g.len() == 3 && g.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Decides two kinds of names by what the text shows elsewhere. A name
