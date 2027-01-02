@@ -26,7 +26,6 @@ const attributes = [
 ];
 
 const served = create(CapabilitiesResponseSchema, {
-  defaultEmbedModel: "potion-base-8M",
   bundles: [
     { name: "potion-base-8M", task: "TASK_EMBED", execution: { backend: DeviceBackend.CPU, deviceName: "Xeon" } },
     { name: "bge-reranker", task: "TASK_RERANK" },
@@ -81,10 +80,11 @@ test("the example's command gives each setting, quoted for a shell, as turbo-man
   assert.equal(commandOf("embed", block, { text: ["mine"], model: ["minilm"] }), "cargo run -p turbo-manual-examples --example embed -- --text 'mine' --model 'minilm'");
 });
 
-test("run embed sends each text as one row of the texts tensor to the server's default embedding model", () => {
+test("run embed sends each text as one row of the texts tensor to the model the reader chose", () => {
   const embed = RUNS.embed;
   assert.equal(methodOf(embed), "inference.GRPCInferenceService/ModelInfer");
-  const request = embed.request(settingsOf(attributes), context()) as ModelInferRequest;
+  assert.throws(() => embed.request(settingsOf(attributes), context()), /^Error: Choose a model\.$/);
+  const request = embed.request(settingsOf(attributes, { model: ["potion-base-8M"] }), context()) as ModelInferRequest;
   assert.equal(request.modelName, "potion-base-8M");
   assert.equal(request.inputs.length, 1);
   const input = request.inputs[0];
@@ -105,6 +105,7 @@ test("run embed takes the model the lesson names, or the reader's pick", () => {
       kind: "choice",
       key: "model",
       label: "Model",
+      ask: "choose a model",
       options: [
         { value: "potion-base-8M", label: "potion-base-8M on CPU, Xeon" },
         { value: "minilm", label: "minilm" },
@@ -140,7 +141,7 @@ test("a field's type reads as the proto writes it", () => {
 });
 
 test("show the call lists every field of the request with what this block sets", () => {
-  const request = RUNS.embed.request(settingsOf(attributes), context());
+  const request = RUNS.embed.request(settingsOf(attributes, { model: ["potion-base-8M"] }), context());
   const rows = fieldRows(ModelInferRequestSchema, request);
   assert.deepEqual(rows.map((r) => r[0]), ModelInferRequestSchema.fields.map((f) => f.name));
   const by = Object.fromEntries(rows.map((r) => [r[0], r[2]]));

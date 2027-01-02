@@ -1,15 +1,14 @@
 //! Create a fresh in-memory index for a single query, then delete it.
 //! An error creating the index never authorizes a deletion.
 use std::hash::{BuildHasher, RandomState};
-use turbo_client::proto::result::{CapabilitiesRequest, analysis_service_client::AnalysisServiceClient};
 use turbo_client::proto::search::{
     CreateIndexRequest, DeleteCollectionRequest, DeleteIndexRequest, FusionStrategy, IndexDocumentRequest, IndexSpec,
     JoinClause, ListCollectionsRequest, ModelIdentity, PhraseClause, QueryNode, SearchRequest, SearchResponse,
     SpaceSpec, TermClause, query_node::Clause, turbo_search_service_client::TurboSearchServiceClient,
 };
-use turbo_manual_examples::{Answer, Settings, default_embed_bundle, finish, lines::cell};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, lines::cell, named_bundle, served};
 
-pub const SETTINGS: [&str; 3] = ["fusion", "query", "text+"];
+pub const SETTINGS: [&str; 4] = ["fusion", "model", "query", "text+"];
 
 #[tokio::main]
 async fn main() {
@@ -87,9 +86,7 @@ pub async fn run(settings: &Settings) -> Answer {
         settings.one("query").ok_or("give --query")?,
         settings.one("fusion").unwrap_or("score"),
     )?;
-    let mut analysis = AnalysisServiceClient::connect(settings.server()).await?;
-    let caps = analysis.capabilities(CapabilitiesRequest {}).await?.into_inner();
-    let b = default_embed_bundle(caps).map_err(|why| format!("the server {why}"))?;
+    let b = named_bundle(settings, "model", served(&settings.server()).await?, embeds)?;
     let m = b.model.ok_or("no model identity")?;
     let space = SpaceSpec {
         model: Some(ModelIdentity { id: m.id, revision: m.revision, sha256: m.sha256 }),

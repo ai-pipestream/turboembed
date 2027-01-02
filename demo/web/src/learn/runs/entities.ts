@@ -11,6 +11,7 @@ import { recipe, type Context, type Pick, type Settings } from "../contract.js";
 import { annotated, colourSlot, foundList } from "../figures/annotated.js";
 import { constellation } from "../figures/constellation.js";
 import { textOf } from "../viewdoc.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const RULES = "turbo-namefind:rule-entities";
 const OPEN = "turbo:gliner";
@@ -61,12 +62,12 @@ export const entities = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>(
   picks(settings, ctx) {
     const picks: Pick[] = [{ kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true }];
     if (step(settings) === OPEN) picks.push({ kind: "line", key: "labels", label: "Labels, separated by commas", value: settings.one("labels") ?? "" });
-    if (step(settings) !== RULES && !settings.one("model")) picks.push({ kind: "choice", key: "model", label: "Model", options: models(settings, ctx).map((name) => ({ value: name, label: name })) });
+    if (step(settings) !== RULES && !settings.one("model")) picks.push(modelChoice(models(settings, ctx), ctx.served));
     return picks;
   },
   request(settings, ctx) {
     const which = step(settings);
-    const model = which === RULES ? "" : settings.one("model") ?? models(settings, ctx)[0];
+    const model = which === RULES ? "" : modelIn(settings, models(settings, ctx));
     const steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...(which === OPEN ? ["turbo:subwords"] : []), which];
     const labels = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
     if (which === OPEN && labels.some((label) => !label)) throw new Error("Give a label on each side of a comma.");

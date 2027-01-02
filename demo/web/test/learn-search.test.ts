@@ -19,7 +19,7 @@ test("a failed create never authorizes deletion, Stop after creation always trie
     const events: string[] = [];
     const ctx = {
       signal: control.signal,
-      served: { defaultEmbedModel: "m", bundles: [{ name: "m", task: "TASK_EMBED", model: { id: "id" }, widths: [16] }] },
+      served: { bundles: [{ name: "m", task: "TASK_EMBED", model: { id: "id" }, widths: [16] }] },
       put: async () => { throw new Error("unexpected upload"); },
       clients: { search: {
         async listCollections() { return { collections: [] }; },

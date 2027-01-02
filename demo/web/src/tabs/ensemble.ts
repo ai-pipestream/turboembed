@@ -25,9 +25,10 @@ export function members(primary: string, models: BundleCapabilities[]): void {
   const choices = checkpoints(models);
   const hash = models.find(m => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
-  toggle.disabled = choices.length < 2;
+  toggle.disabled = choices.length < 2 || !hash;
+  $("ensemble-picker").title = choices.length > 1 && !hash ? "Choose an NER model first: it casts the first vote." : "";
   $("ensemble-hint").hidden = choices.length !== 1;
-  if (toggle.disabled || !hash) toggle.checked = false;
+  if (toggle.disabled) toggle.checked = false;
   $("ensemble-settings").hidden = !toggle.checked;
   const rest = choices.filter(m => m.checkpointSha256 !== hash).map(m => m.name);
   $("ensemble-members").replaceChildren(...rest.map((name) => {

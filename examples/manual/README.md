@@ -154,8 +154,8 @@ model.
 [`manual/examples/tokens.rs`](../../manual/examples/tokens.rs) is
 `run tokens`: the `--text` lines, joined by line breaks, go to the same
 method with `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`
-and `turbo:subwords`, for `--model` (the server's default embedding
-model when it is left out), with every place in UTF-8 bytes. It prints how
+and `turbo:subwords`, for the embedding model
+`--model` names, with every place in UTF-8 bytes. It prints how
 many sentences, words and subwords the text has and its length in
 bytes, then a table of the sentences with the words and subwords whose
 bytes overlap each, then a table of the words with each one's
@@ -178,8 +178,7 @@ before a call is made. It needs no model.
 `run lemmas`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with six steps, which find the words, mark
 the stopwords, cut each word to its stem and have `--model` say its part
-of speech and its lemma (when it is left out, the first model served
-that does both). It prints one row for each word that is not a stopword,
+of speech and its lemma. It prints one row for each word that is not a stopword,
 then the stems that have several lemmas and the lemmas that have several
 stems. The lesson's own model has a licence to agree to, so its printout
 is tested only when `TURBO_MANUAL_MODELS_SERVER` names a server that has
@@ -188,8 +187,7 @@ the model loaded.
 [`manual/examples/parse.rs`](../../manual/examples/parse.rs) is
 `run parse`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with three steps, which find the sentences
-and the words and have `--model` say each word's head and relation (when
-it is left out, the first model served that parses). For each sentence it
+and the words and have `--model` say each word's head and relation. For each sentence it
 prints one row for each word, indented by as many steps as the word is
 from the root, with its head and its relation, and under them the
 subject and the object of the root where it has them, or its passive
@@ -267,7 +265,7 @@ is in `src/copies.rs`.
 `run stream`: the whole sample text named by `--sample`, one of the
 files under `demo/static/samples/texts/`, goes to
 `AnalyzeDocumentProgressive` with the profile `default-v1` and
-`--model` (the server's default embedding model when it is left out). It
+the embedding model `--model` names. It
 prints a line the moment each event arrives: the milliseconds since it
 sent the call, the event's number, the event, and for each finished
 step its stage, how long it ran on the server and each layer it wrote
@@ -288,7 +286,7 @@ sentences by `AnalyzeDocumentProgressive`, and the vectors of
 `--calibrate` of them (100 when it is left out), evenly spaced through
 the text, give every dimension its range for int8. Then every sentence
 and every `--query` go to `ModelInfer` with those ranges, and one run of
-`--model` (the server's default embedding model when it is left out) answers
+the embedding model `--model` names answers
 with the vectors as float32, int8 and binary. It prints what each form
 takes in bytes, and for each query how many of the ten sentences that
 float32 finds are also found by int8, by binary, and by binary with the
@@ -327,8 +325,8 @@ any call is made.
 `run graph`: the `--text` lines, joined by blank lines, go to
 `AnalyzeDocumentProgressive` with nine steps, from the blocks of the
 text to a vector for each chunk, a budget of `--max-tokens` tokens a
-chunk and `--model` (the server's default embedding model when it is left
-out). It prints one row for each layer of the document graph in the
+chunk and the embedding model `--model`
+names. It prints one row for each layer of the document graph in the
 answer: the step that wrote it, how many annotations it has and the
 layers it was made from. With `--save FILE` it writes the graph's bytes to that
 file, for the next two programs.
@@ -368,8 +366,8 @@ paragraph, a row of a table below its header, or a piece of code) and
 its context: the headings of the sections it is in, the first paragraph
 of every list item or quote it is in, and the column names of its table.
 `--query` and every passage, first by itself and then with its context
-in front, go to `ModelInfer` with `--model` (the server's default
-embedding model when it is left out). It prints every passage's place and cosine
+in front, go to `ModelInfer` with the embedding model
+`--model` names. It prints every passage's place and cosine
 both ways, in the order they come in with their context, and the first
 three texts as they were sent.
 

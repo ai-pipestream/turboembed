@@ -5,9 +5,10 @@ import { AnalysisService } from "../../gen/turbo_analysis_pb.js";
 import { QueryTermFormProto } from "../../gen/turbo_analyze_query_pb.js";
 import { RerankAndHighlightRequestSchema, RerankHighlightMode, type RerankAndHighlightRequest, type RerankAndHighlightResponse } from "../../gen/turbo_rerank_highlight_pb.js";
 import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
-import { recipe } from "../contract.js";
+import { recipe, type Context } from "../contract.js";
 import { readIn } from "../readbar.js";
 import { rowWalk } from "../rowwalk.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const questions = new WeakMap<RerankAndHighlightResponse, string>();
 
@@ -32,17 +33,19 @@ export function readings(request: RerankAndHighlightRequest, reply: RerankAndHig
   });
 }
 
+/** The names of the served models of `task`. */
+const models = (task: string, ctx: Context): string[] => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+
 export const answers = recipe<RerankAndHighlightRequest, RerankAndHighlightResponse>({
   method: AnalysisService.method.rerankAndHighlight,
   lead: true,
   off: () => "",
   calls: () => 2,
   picks(settings, ctx) {
-    const models = (task: string) => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => ({ value: b.name, label: b.name }));
     return [
       { kind: "line", key: "query", label: "Question", value: settings.one("query") ?? "" },
-      { kind: "choice", key: "model", label: "Reranker", options: models("TASK_RERANK") },
-      { kind: "choice", key: "qa-model", label: "Answer model", options: models("TASK_EXTRACTIVE_QA") },
+      modelChoice(models("TASK_RERANK", ctx), ctx.served, "model", "Reranker"),
+      modelChoice(models("TASK_EXTRACTIVE_QA", ctx), ctx.served, "qa-model", "Answer model"),
       { kind: "lines", key: "text", label: "One passage per line", values: settings.all("text") },
     ];
   },
@@ -52,11 +55,10 @@ export const answers = recipe<RerankAndHighlightRequest, RerankAndHighlightRespo
     if (!query || [...query].length > 48 || !texts.length || texts.length > 5 || texts.some((t) => !t.trim() || [...t].length > 120)) {
       throw new Error("Give a question up to 48 characters and one to five passages of up to 120 each.");
     }
-    const first = (task: string) => ctx.served?.bundles.find((b) => b.task === task)?.name;
     return create(RerankAndHighlightRequestSchema, {
       query, offsets: OffsetMode.CODE_POINT,
-      rerankModel: settings.one("model") ?? first("TASK_RERANK") ?? "passages",
-      qaModel: settings.one("qa-model") ?? first("TASK_EXTRACTIVE_QA") ?? "answers",
+      rerankModel: modelIn(settings, models("TASK_RERANK", ctx)),
+      qaModel: modelIn(settings, models("TASK_EXTRACTIVE_QA", ctx), "qa-model"),
       highlightMode: RerankHighlightMode.EXTRACTIVE_QA, highlightTopK: texts.length, maxSnippetsPerCandidate: 1,
       candidates: texts.map((text, i) => ({ docId: "p" + (i + 1), text })),
     });

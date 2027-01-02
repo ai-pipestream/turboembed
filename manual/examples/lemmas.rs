@@ -9,11 +9,11 @@ use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::typed_annotation::Value;
 use turbo_client::proto::result::{
-    AnalyzePipelineRequest, CapabilitiesRequest, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
+    AnalyzePipelineRequest, BundleCapabilities, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
 };
 use turbo_manual_examples::book::MAX_MESSAGE;
 use turbo_manual_examples::lines::{columns, count, text_of};
-use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_manual_examples::{Answer, Settings, finish, named_model};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 2] = ["model", "text+"];
@@ -48,22 +48,13 @@ pub async fn run(settings: &Settings) -> Answer {
     settings.only(&SETTINGS)?;
     let text = text_of(settings)?;
     let server = settings.server();
-    let model = match settings.one("model") {
-        Some(model) => model.to_owned(),
-        None => tagger(&server).await?,
-    };
+    let model = named_model(settings, "model", tags).await?;
     Ok(printed(&words(&analyzed(&server, &model, &text).await?)?))
 }
 
-/// The first model of the server that gives both parts of speech and lemmas.
-async fn tagger(server: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let mut client = AnalysisServiceClient::connect(server.to_owned()).await?;
-    let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-    let has = |steps: &[String]| STEPS[4..].iter().all(|step| steps.iter().any(|s| s == step));
-    let model = served.bundles.into_iter().find(|bundle| has(&bundle.head_steps));
-    let none =
-        || format!("no model of the server at {server} gives both parts of speech and lemmas: load one that does");
-    Ok(model.ok_or_else(none)?.name)
+/// A model that gives both parts of speech and lemmas.
+fn tags(bundle: &BundleCapabilities) -> bool {
+    STEPS[4..].iter().all(|step| bundle.head_steps.iter().any(|s| s == step))
 }
 
 /// The final answer for `text`: one request runs all six steps.

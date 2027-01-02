@@ -13,7 +13,7 @@ use turbo_client::proto::result::{
     AnalyzePipelineRequest, ChunkBudget, DocumentGraphResponse, TypedAnnotation, TypedDocumentResult,
     TypedResultOptions,
 };
-use turbo_manual_examples::{Answer, Settings, default_embed_model, finish};
+use turbo_manual_examples::{Answer, Settings, embeds, finish, named_model};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, the others may not.
@@ -50,11 +50,7 @@ pub async fn run(settings: &Settings) -> Answer {
         return Err("the block has no text: give one or more --text 'paragraph'".into());
     }
     let max = max_tokens(settings)?;
-    // The model the block names, or the server's default embedding model.
-    let model = match settings.one("model") {
-        Some(name) => name.to_owned(),
-        None => default_embed_model(&server).await?,
-    };
+    let model = named_model(settings, "model", embeds).await?;
 
     // The call `cuts` makes: the text split to the budget, with the typed
     // projection of the answer.

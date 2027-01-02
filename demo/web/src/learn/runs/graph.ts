@@ -22,6 +22,7 @@ import { keep } from "../desk.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
 import { codeOf, scoreStage } from "../score.js";
+import { modelIn } from "../modelpick.js";
 
 /** How long a frame stays while the figure plays, and how long its move takes. */
 const FRAME_MS = 3000;
@@ -33,7 +34,7 @@ const made = new WeakMap<AnalyzePipelineRequest, Settings>();
 /**
  * The request a block's settings make: each `text` line is one
  * paragraph, joined by an empty line, analysed by `default-v1` on the
- * block's model (else the default one), with the
+ * block's model (else the reader's choice), with the
  * chunk budget only when the block gives `max-tokens`, and the typed
  * projection asked for on the text as sent, in UTF-8 bytes.
  */
@@ -45,7 +46,7 @@ export function graphRequest(settings: Settings, ctx: Context): AnalyzePipelineR
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
+    model: modelIn(settings, embedModels(ctx.served)),
     typedResult: { view: 0, offsets: OffsetMode.UTF8 },
     ...(budget ? { chunkBudget: budget } : {}),
   });

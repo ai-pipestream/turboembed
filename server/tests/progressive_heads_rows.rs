@@ -42,11 +42,15 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
         let heads = m["heads"].as_array_mut().unwrap();
         heads.extend([morph_head(), span_head(), relation_head(&["PER", "LOC"]), split_head()]);
     });
-    let (server, mut client) = serve_models(vec![model(&dir, "heads", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let base = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"];
     let with = |extra: &[&'static str]| -> Vec<&'static str> { base.iter().chain(extra).copied().collect() };
 
-    assert_eq!(rows(&mut client, &base).await, 0, "rule steps read no encoder");
+    let before = forwarded_rows();
+    let mut rules = request(DOC, "", &base);
+    rules.model.clear();
+    complete(&run(&mut client, rules).await);
+    assert_eq!(forwarded_rows() - before, 0, "rule steps read no encoder");
     let one = rows(&mut client, &with(&["turbo-tagger:pos"])).await;
     assert!(one > 3, "each sentence in several windows: {one} rows");
     for extra in [
@@ -89,7 +93,7 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
     let dir = bundle("rows-whole", |m| {
         m["heads"] = serde_json::json!([heads()[0].clone(), span_head(), sentence_head(), split_head(), coref_head()])
     });
-    let (server, mut client) = serve_models(vec![model(&dir, "whole", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let tokens = ["turbo-tokenize:uax29-untyped"];
     let whole = |extra: &[&'static str]| -> Vec<&'static str> { tokens.iter().chain(extra).copied().collect() };
     let one = rows(&mut client, &whole(&["turbo-tagger:sentences"])).await;
@@ -119,7 +123,7 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
     // word step together. Rows as long as the model allows, so each
     // sentence, here a paragraph, is one row.
     let dir = bundle("rows-words", |m| m["heads"].as_array_mut().unwrap().push(contraction_head()));
-    let (server, mut client) = serve_models(vec![model(&dir, "words", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let plain = "She answered the second question\n\nAnn met Bob in Paris\n\nThe old dog slept";
     let split = "She didn't answer the second question\n\nAnn met Bob in Paris\n\nThe old dog slept";
     let marks = "She answered the second question.\n\nAnn met Bob in Paris\n\nThe old dog slept.";

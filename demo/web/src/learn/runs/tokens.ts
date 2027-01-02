@@ -4,7 +4,7 @@
 // a close-up of one word and two tables of every number.
 
 import { create } from "@bufbuild/protobuf";
-import { embedBundles, embedModels, embedOff } from "../../embedmodels.js";
+import { embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { OffsetMode, type TypedAnnotation, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
@@ -17,22 +17,23 @@ import { where } from "../devices.js";
 import { rowWalk } from "../rowwalk.js";
 import { keepInSight } from "../readbar.js";
 import { textOf, WORDS } from "../viewdoc.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The step that finds the sentences, and the step that splits the text into a model's subwords. */
 export const SENTENCES = "turbo-sentdetect:rules";
 export const PIECES = "turbo:subwords";
 
-/** The model a block's subwords come from: the one it names, else the server's default. */
+/** The model a block's subwords come from: the one it names, else the reader's choice. */
 export function modelOf(settings: Settings, ctx: Context): string {
-  return settings.one("model") ?? embedModels(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 
-/** The reader's choice of model, the block's own first: the page starts a choice on its first option. */
+/** The reader's choice of model, the block's own first. */
 export function modelPick(settings: Settings, ctx: Context): Pick {
-  const all = embedBundles(ctx.served).map((b) => b.name);
   const own = settings.one("model");
-  const order = own && all.includes(own) ? [own, ...all.filter((m) => m !== own)] : embedModels(ctx.served);
-  return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
+  const names = embedModels(ctx.served);
+  const order = own ? [own, ...names.filter((name) => name !== own)] : names;
+  return { ...modelChoice(order, ctx.served), ...(own ? { now: own } : {}) } as Pick;
 }
 
 export const tokens = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({

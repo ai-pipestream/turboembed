@@ -1,14 +1,16 @@
 // Each run owns one fresh index. A failed create never authorizes a delete.
 import { create } from "@bufbuild/protobuf";
-import { defaultEmbedBundle, embedOff } from "../../embedmodels.js";
+import { embedBundles, embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { indexBody } from "../../frames.js";
 import { FusionStrategy, SearchRequestSchema, TurboSearchService, type SearchRequest, type SearchResponse } from "../../gen/turbo_search_pb.js";
 import { recipe } from "../contract.js";
 import { readIn } from "../readbar.js";
 import { rowWalk } from "../rowwalk.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
-const input = new WeakMap<SearchRequest, string[]>();
+/** What a request is made of besides its fields: the documents, and the model of the index's space. */
+const input = new WeakMap<SearchRequest, { texts: string[]; model: string }>();
 const receipts = new WeakMap<SearchResponse, string>();
 
 export function parts(score: number, contributions: Record<number, number> | undefined): number[] {
@@ -26,10 +28,11 @@ export const search = recipe<SearchRequest, SearchResponse>({
   method: TurboSearchService.method.search,
   lead: true,
   calls: () => 6,
-  off(_settings, ctx) {
-    return ctx.forwarded ? "" : "This workbench did not list the writes it allows.";
+  off(settings, ctx) {
+    return ctx.forwarded ? embedOff(settings.one("model"), ctx.served) : "This workbench did not list the writes it allows.";
   },
-  picks: (settings) => [
+  picks: (settings, ctx) => [
+    ...(settings.one("model") ? [] : [modelChoice(embedModels(ctx.served), ctx.served)]),
     { kind: "line", key: "query", label: "Search for", value: settings.one("query") ?? "" },
     { kind: "choice", key: "fusion", label: "Combine by", now: settings.one("fusion") ?? "score", options: [
       { value: "score", label: "Score" }, { value: "rank", label: "Reciprocal rank" },
@@ -54,13 +57,14 @@ export const search = recipe<SearchRequest, SearchResponse>({
         ],
       } } },
     });
-    input.set(request, texts);
+    input.set(request, { texts, model: modelIn(settings, embedModels(ctx.served)) });
     return request;
   },
   async call(request, ctx) {
-    const docs = input.get(request)!.map((text, i) => ({ id: `doc-${i + 1}`, text }));
-    const bundle = defaultEmbedBundle(ctx.served);
-    if (!bundle?.model || !bundle.widths[0]) throw new Error(embedOff(undefined, ctx.served) || "Load an embedding bundle for the index space.");
+    const { texts, model } = input.get(request)!;
+    const docs = texts.map((text, i) => ({ id: `doc-${i + 1}`, text }));
+    const bundle = embedBundles(ctx.served).find((b) => b.name === model);
+    if (!bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding bundle for the index space.");
     const { id, revision, sha256 } = bundle.model;
     const { indexName } = request;
     const client = ctx.clients.search;

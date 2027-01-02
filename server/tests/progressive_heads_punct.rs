@@ -179,7 +179,7 @@ async fn conllu(client: &mut common::Analysis, graph: &[u8], offsets: OffsetMode
 async fn the_full_stop_the_tokens_leave_out_is_a_punct_row() {
     let dir = bundle("punct", |m| m["heads"] = json!([parser_head(), contraction_head()]));
     fit_deps(&dir, &[&GOLD, &MET, &SLEPT]);
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
 
@@ -262,7 +262,7 @@ async fn without_a_split_head_the_syntax_heads_read_the_marks_the_tokens_leave_o
     let dir = bundle("punct-tokens", |m| m["heads"] = json!([parser_head(), tag_head()]));
     fit_deps(&dir, &PAIRS);
     fit_tags(&dir, &PAIRS);
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let texts = ["Eat Bob.", "Eat, Bob.", "Ann saw Bob, fed him and slept.", "Ann saw Bob \" fed him and slept."];
     // Each sentence as a document, and all of them as one.
     let cases: Vec<(String, Vec<&[Row]>)> = texts
@@ -321,7 +321,7 @@ async fn without_a_split_head_the_syntax_heads_read_the_marks_the_tokens_leave_o
 #[tokio::test]
 async fn a_page_of_json_is_one_sentence_with_one_tree() {
     let dir = bundle("punct-json", |m| m["heads"] = json!([parser_head()]));
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let text = vec![r#"{"name": "Ann", "pets": ["dog", "cat"], "age": 30}"#; 200].join(" ");
     let steps = ["turbo-tokenize:uax29-untyped", "turbo-tagger:dependencies"];
     let events = run(&mut client, request(&text, "", &steps)).await;

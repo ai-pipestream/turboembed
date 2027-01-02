@@ -244,10 +244,10 @@ async fn plan_of(at: &str, answer: &DocumentGraphResponse, max: u32, target: u32
     matrix.strategies.into_iter().find(|s| s.name == "mine").unwrap().fill_and_cut.unwrap()
 }
 
-/// The program's printout for `text` at `max`, with the model left out.
+/// The program's printout for `text` at `max`, on the tiny model.
 async fn printed(at: &str, text: &[&str], max: u32) -> String {
     let max = max.to_string();
-    let mut pairs = vec![("server", at), ("max-tokens", max.as_str())];
+    let mut pairs = vec![("server", at), ("model", "tiny-bert"), ("max-tokens", max.as_str())];
     pairs.extend(text.iter().map(|t| ("text", *t)));
     cuts::run(&Settings::of(&pairs)).await.unwrap()
 }

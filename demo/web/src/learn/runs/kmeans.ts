@@ -22,6 +22,7 @@ import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const FRAME_MS = 3000;
 const MOVE_MS = 1300;
@@ -73,8 +74,7 @@ export const kmeansRun = recipe<ModelInferRequest, ModelInferResponse>({
   picks(settings, ctx) {
     const texts = { kind: "lines" as const, key: "text", label: "Sentences to group, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts];
-    const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -84,7 +84,7 @@ export const kmeansRun = recipe<ModelInferRequest, ModelInferResponse>({
     const restarts = Math.min(MOST_RESTARTS, whole(settings, "restarts", RESTARTS, 0));
     if (texts.length < k) throw new Error(`k-means needs at least ${k} sentences to make ${k} clusters, and has ${texts.length}`);
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts.length)], contents: { bytesContents: texts.map((t) => encoder.encode(t)) } }],
     });
     sent.set(request, { texts, k, seed, restarts });

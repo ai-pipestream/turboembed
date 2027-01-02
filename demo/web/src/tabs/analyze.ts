@@ -4,9 +4,10 @@
 // and FormatDocument (export). The finished graph goes to doc.ts for the
 // X-Ray, annotation drawer, projection and wire panels.
 
+import { ASK } from "../embedmodels.js";
 import { LayerErrorKind, LayerWireStatus, OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
 import { analyzeFormats, analyzeModels } from "./analyze-models.js";
-import { checkpoints, ensembleRequest, members } from "./ensemble.js";
+import { ensembleRequest, members } from "./ensemble.js";
 import type { BundleCapabilities, DocumentWindowResponse, LayerInfo, OutputFormatDescriptorProto } from "../gen/turbo_analysis_pb.js";
 import type { ViewInfo } from "../gen/turbo_typed_annotations_pb.js";
 import { busy } from "../act.js";
@@ -82,6 +83,7 @@ async function run(): Promise<void> {
   try {
     if (!(document.getElementById("analyze-text") as HTMLTextAreaElement).value.trim()) throw new Error("Enter a document first.");
     const model = select("analyze-model").value;
+    if (!model && (profiles.get(select("analyze-profile").value) ?? []).includes("TASK_EMBED")) throw new Error("Choose a model.");
     const open = openSpanModels.has(model);
     const relationModel = open && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = ($("analyze-labels") as HTMLInputElement).value.split(",").map((label) => label.trim()).filter(Boolean);
@@ -327,7 +329,9 @@ function groups(): void {
 function modelOptions(): void {
   const required = profiles.get(select("analyze-profile").value) ?? [];
   const models = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models]);
+  const needed = required.includes("TASK_EMBED");
+  const none = needed ? (models.length > 1 ? [ASK] : []) : ["none"];
+  options(select("analyze-model"), [...none.map(() => ""), ...models], [...none, ...models], "no model is served for this profile");
 }
 
 export function init(): void {
@@ -354,13 +358,7 @@ export function init(): void {
     options(select("analyze-relation-model"), ["", ...relationModels], ["none", ...relationModels]);
     groups();
   });
-  $("ensemble-enable").addEventListener("change", () => {
-    const model = select("analyze-model");
-    if (($("ensemble-enable") as HTMLInputElement).checked && !openSpanModels.has(model.value)) {
-      model.value = checkpoints(served)[0]?.name ?? "";
-    }
-    groups();
-  });
+  $("ensemble-enable").addEventListener("change", groups);
   select("analyze-profile").addEventListener("change", () => { modelOptions(); groups(); });
   select("analyze-model").addEventListener("change", groups);
   select("analyze-relation-model").addEventListener("change", groups);

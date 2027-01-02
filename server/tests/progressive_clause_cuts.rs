@@ -59,6 +59,7 @@ async fn leaves(c: &mut Analysis, text: &str, steps: &[&str]) -> Vec<Leaf> {
         text: text.into(),
         offsets: OffsetMode::Utf8 as i32,
         steps: steps.iter().map(|&s| s.to_owned()).collect(),
+        model: NAME.into(),
         chunk_budget: Some(ChunkBudget { max_tokens: MAX_TOKENS, target_tokens: 0, size_weight: 0 }),
         typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false }),
         ..Default::default()

@@ -180,10 +180,10 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
         (true, format!(r#"[{tokens},"turbo:no-such-step"]"#), "", "unknown pipeline step 'turbo:no-such-step'"),
         (true, format!(r#"[{tokens},"turbo:tokens"]"#), "", "both write turbo:tokens"),
         (
-            false,
+            true,
             r#"["turbo:subwords","turbo:chunk-vectors"]"#.into(),
             "",
-            "profile 'p' requires bundle 'TASK_EMBED', which is not loaded",
+            "profile 'p' runs turbo:subwords, turbo:chunk-vectors on a model and names none",
         ),
         (
             true,
@@ -203,13 +203,13 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
             true,
             format!(r#"[{tokens},"turbo:extractive-qa"]"#),
             "",
-            "profile 'p' requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
+            "turbo:extractive-qa requires query.qa_model to name a served TASK_EXTRACTIVE_QA model",
         ),
         (
             true,
             format!(r#"[{tokens},"turbo:rerank"]"#),
             "",
-            "profile 'p' requires bundle 'TASK_RERANK', which is not loaded",
+            "turbo:rerank requires query.rerank_model to name a served TASK_RERANK model",
         ),
         // A query task the profile requires and no step of it reads.
         (

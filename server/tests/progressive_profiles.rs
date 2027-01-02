@@ -251,7 +251,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
     // 1. Server with zero loaded models refuses `default-v1` naming `TASK_EMBED`.
     let (empty_server, mut empty_client) = serve_models(Vec::new()).await;
     let err = empty_client
-        .analyze_document_progressive(profile_req("no-embed", "Hello world.", "default-v1", "", Vec::new()))
+        .analyze_document_progressive(profile_req("no-embed", "Hello world.", "default-v1", NAME, Vec::new()))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
@@ -261,7 +261,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
     // 2. Server with `tiny-bert-bundle` (no MLM head) refuses `retrieval-v1` naming `embed.sparse`.
     let (dense_server, mut dense_client) = serve().await;
     let err = dense_client
-        .analyze_document_progressive(profile_req("no-sparse", "Hello world.", "retrieval-v1", "", Vec::new()))
+        .analyze_document_progressive(profile_req("no-sparse", "Hello world.", "retrieval-v1", NAME, Vec::new()))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
@@ -432,47 +432,6 @@ fn digest(dir: &std::path::Path) -> String {
     sha256_hex(&fs::read(dir.join("manifest.json")).unwrap())
 }
 
-#[tokio::test]
-async fn sparse_terms_and_vectors_of_one_call_each_come_from_their_own_model() {
-    let splade = splade_bundle("mixed");
-    let config = |dir: &std::path::Path, name: &str| ModelConfig {
-        bundle: dir.to_str().unwrap().to_string(),
-        name: Some(name.into()),
-        device: Device::Index(0),
-        precision: 0,
-        max_batch: 8,
-        max_seq: 64,
-        sessions: 1,
-    };
-    let (sparse, dense) = (digest(&splade.0), digest(&tiny()));
-    let (server, mut client) = serve_models(vec![config(&splade.0, "splade"), config(&tiny(), "dense")]).await;
-    let text = "The team in Paris \u{FB01}nished thirty-two benchmarks. London was next.";
-    let retrieval: Vec<String> = RETRIEVAL_V1.steps.iter().map(|s| (*s).to_owned()).collect();
-    let normalized: Vec<String> = ["turbo:normalize".to_owned()].into_iter().chain(retrieval).collect();
-    for (profile, steps) in [("retrieval-v1", Vec::new()), ("", normalized)] {
-        let request = profile_req("mixed", text, profile, "", steps);
-        let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
-        let mut complete = None;
-        while let Some(event) = stream.next().await {
-            if let Some(Event::Complete(done)) = event.unwrap().event {
-                complete = Some(done);
-            }
-        }
-        let complete = complete.unwrap();
-        for l in &complete.layers {
-            assert_eq!(l.status, LayerWireStatus::Ok as i32, "{profile} {l:?}");
-        }
-        let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
-        assert_eq!(doc.get::<Subwords>().unwrap().model.sha256, dense);
-        assert_eq!(doc.get::<Vectors<Chunks>>().unwrap().model.sha256, dense);
-        assert_eq!(doc.get_key(&Key::<Subwords>::named("sparse")).unwrap().model.sha256, sparse);
-        let terms = doc.get::<SparseTerms<View>>().unwrap();
-        assert_eq!(terms.model.sha256, sparse);
-        assert!(!terms.term.is_empty());
-    }
-    server.stop().await;
-}
-
 /// Sparse terms over a graph that holds the embedding model's subwords
 /// are those the sparse model gives the text alone.
 #[tokio::test]
@@ -492,10 +451,14 @@ async fn sparse_terms_over_the_embedding_models_subwords_come_from_the_sparse_mo
     let text = "The team in Paris finished. London was next.";
     let mut graph = Default::default();
     let mut terms = Vec::new();
-    for steps in [&["turbo:subwords"][..], &["turbo:sparse"], &["turbo:subwords", "turbo:sparse"]] {
+    for (model, steps) in [
+        ("dense", &["turbo:subwords"][..]),
+        ("splade", &["turbo:sparse"]),
+        ("splade", &["turbo:subwords", "turbo:sparse"]),
+    ] {
         let steps: Vec<String> = steps.iter().map(|s| (*s).to_owned()).collect();
         let seeded = steps == ["turbo:sparse"];
-        let mut request = profile_req("seeded", if seeded { "" } else { text }, "", "", steps);
+        let mut request = profile_req("seeded", if seeded { "" } else { text }, "", model, steps);
         if seeded {
             request.initial_graph = Vec::from(std::mem::take(&mut graph));
         }
@@ -524,21 +487,5 @@ async fn sparse_terms_over_the_embedding_models_subwords_come_from_the_sparse_mo
     }
     assert_eq!(terms.len(), 2);
     assert_eq!(terms[0], terms[1]);
-    server.stop().await;
-}
-
-#[tokio::test]
-async fn a_sparse_encoder_alone_gives_no_vectors_until_it_is_named() {
-    let splade = splade_bundle("alone");
-    let bundle = splade.0.to_str().unwrap();
-    let model = ModelConfig::parse(&format!("name=splade,bundle={bundle},device=cpu,sessions=1")).unwrap();
-    let (server, mut client) = serve_models(vec![model]).await;
-    for profile in ["default-v1", "retrieval-v1"] {
-        let request = |model| profile_req("alone", "Hello world.", profile, model, Vec::new());
-        let why = client.analyze_document_progressive(request("")).await.unwrap_err();
-        assert_eq!(why.code(), Code::NotFound, "{why}");
-        assert!(why.message().contains("no embedding model is served") && why.message().contains("splade"), "{why}");
-        assert!(client.analyze_document_progressive(request("splade")).await.is_ok(), "{profile}");
-    }
     server.stop().await;
 }

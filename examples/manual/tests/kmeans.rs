@@ -52,11 +52,10 @@ fn trained(width: usize, flat: &[f32], seed: u64) -> turbo_analysis_embed::Voron
 #[tokio::test]
 async fn kmeans_prints_what_the_library_trains_from_the_same_vectors() {
     let (server, at) = served().await;
-    let mut pairs = vec![("server", at.as_str()), ("k", "3"), ("seed", "2"), ("restarts", "5")];
+    let mut pairs = vec![("server", at.as_str()), ("model", "tiny-bert"), ("k", "3"), ("seed", "2"), ("restarts", "5")];
     pairs.extend(TEXTS.map(|text| ("text", text)));
     let out = kmeans::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 9 texts, vectors of 32 numbers, 3 clusters from seed 2", "{out}");
     assert_eq!((lines[1], lines[12]), ("", ""), "{out}");
     assert_eq!(lines[2], "cluster  cosine  text", "{out}");

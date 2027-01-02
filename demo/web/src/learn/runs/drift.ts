@@ -1,7 +1,7 @@
 // Learn a small vocabulary, use it as a fixed baseline and read the
 // collection's stream one upload at a time. The upload result is a check.
 import { create, equals } from "@bufbuild/protobuf";
-import { defaultEmbedBundle, embedOff } from "../../embedmodels.js";
+import { embedBundles, embedModels, embedOff } from "../../embedmodels.js";
 import { el } from "../../dom.js";
 import { indexBody, learnBody } from "../../frames.js";
 import { TurboSearchService, VocabularyDriftReportSchema, WatchCollectionRequestSchema, type CollectionEvent, type WatchCollectionRequest } from "../../gen/turbo_search_pb.js";
@@ -10,6 +10,7 @@ import { recipe, type Context, type Settings } from "../contract.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
 import { freshName } from "./search.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 const limits = new WeakMap<Context["clients"], string>();
 const timeoutMs = 15000;
@@ -113,8 +114,9 @@ async function watch(box: HTMLElement, request: WatchCollectionRequest, settings
   const { signal, clients: { search, vocabulary } } = ctx;
   const indexName = request.collectionName;
   const collectionName = indexName;
-  const bundle = defaultEmbedBundle(ctx.served);
-  if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error(embedOff(undefined, ctx.served) || "Load an embedding model and enable uploads.");
+  const model = modelIn(settings, embedModels(ctx.served));
+  const bundle = embedBundles(ctx.served).find((b) => b.name === model);
+  if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
   const { id, revision, sha256 } = bundle.model;
   const [collections, existing] = await Promise.all([search.listCollections({}, { signal, timeoutMs }), vocabulary.listVocabularies({}, { signal, timeoutMs })]);
   if (collections.collections.some((c) => c.collectionName === indexName)) throw new Error("Collection name already in use.");
@@ -171,11 +173,13 @@ export const drift = recipe<WatchCollectionRequest, CollectionEvent>({
     const { limits: l } = await ctx.clients.vocabulary.listDictionaryFormats({}, { signal: ctx.signal, timeoutMs });
     limits.set(ctx.clients, l?.admin && l.store ? "" : "Start an isolated server with --admin and --vocabulary-dir.");
   },
-  off(_settings, ctx) {
+  off(settings, ctx) {
     if (ctx.source.kind !== "live") return "";
-    return ctx.forwarded ? limits.get(ctx.clients) ?? "Could not check vocabulary permissions." : "This workbench did not list its writes.";
+    if (!ctx.forwarded) return "This workbench did not list its writes.";
+    return (limits.get(ctx.clients) ?? "Could not check vocabulary permissions.") || embedOff(settings.one("model"), ctx.served);
   },
-  picks: (s) => [
+  picks: (s, ctx) => [
+    ...(s.one("model") ? [] : [modelChoice(embedModels(ctx.served), ctx.served)]),
     { kind: "lines", key: "seed", label: "Learn from", values: s.all("seed") },
     { kind: "lines", key: "text", label: "Index one line at a time", values: s.all("text") },
   ],

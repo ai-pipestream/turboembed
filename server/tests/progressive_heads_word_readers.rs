@@ -55,7 +55,7 @@ fn split_reader_bundle(name: &str) -> turbo_scratch::Scratch {
 #[tokio::test]
 async fn split_head_populates_search_projection_and_stem_terms() {
     let dir = split_reader_bundle("word-readers-proj");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
 
     let steps = [
         "turbo-sentdetect:rules",
@@ -65,7 +65,7 @@ async fn split_head_populates_search_projection_and_stem_terms() {
         "turbo-keywords:yake",
     ];
     let mut req = request(DOC, "", &steps);
-    req.model = "syntax".into();
+    req.model = MODEL.into();
     let events = run(&mut client, req).await;
     let complete = complete(&events);
     let doc = document(complete);
@@ -110,7 +110,7 @@ async fn split_head_populates_search_projection_and_stem_terms() {
 #[tokio::test]
 async fn split_head_labels_document_window_tokens_and_words() {
     let dir = split_reader_bundle("word-readers-window");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
 
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
@@ -242,7 +242,7 @@ fn build_word_dep_modality_doc(text: &str) -> Document {
 #[tokio::test]
 async fn word_dependencies_scope_entity_modality_and_drop_intra_token_arcs() {
     let dir = split_reader_bundle("word-deps-proj");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
 
     let doc = build_word_dep_modality_doc("Globex didn't acquire Beta, and Initech hired Bob. Acme found no fraud.");
     let graph = export(&doc, codecs()).unwrap().to_bytes().unwrap();

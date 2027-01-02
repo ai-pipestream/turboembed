@@ -19,6 +19,7 @@ import { contextList } from "../contextlist.js";
 import { howOf, narrated } from "../narrated.js";
 import { rowWalk } from "../rowwalk.js";
 import { followCalls, graphName, keptGraph, staleWhenKept } from "./roundtrip.js";
+import { modelIn } from "../modelpick.js";
 
 /** The layer that has the blocks. */
 const LAYER = "turbo:structure";
@@ -64,7 +65,7 @@ export const context = recipe<DocumentWindowRequest, DocumentWindowResponse>({
     const query = (settings.one("query") ?? "").trim();
     if (!query) throw new Error("there is no question: write one in the box");
     const request = create(DocumentWindowRequestSchema, { graph: keptGraph(settings, ctx), view: 0, offsets: OffsetMode.UTF8, filterLayers: [LAYER] });
-    asked.set(request, { model: settings.one("model") ?? models(ctx)[0] ?? "", query, graph: graphName(settings) });
+    asked.set(request, { model: modelIn(settings, models(ctx)), query, graph: graphName(settings) });
     return request;
   },
   async call(request, ctx) {

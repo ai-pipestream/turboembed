@@ -48,9 +48,13 @@ async fn served() -> (Server, String) {
     (server, at)
 }
 
-/// The program's printout for `sample` with `extra` settings.
+/// The program's printout for `sample` with `extra` settings, on the tiny
+/// model unless they name one.
 async fn printed(at: &str, sample: &str, extra: &[(&str, &str)]) -> String {
     let mut pairs = vec![("server", at), ("sample", sample)];
+    if !extra.iter().any(|(key, _)| *key == "model") {
+        pairs.push(("model", "tiny-bert"));
+    }
     pairs.extend_from_slice(extra);
     match stream::run(&Settings::of(&pairs)).await {
         Ok(out) => out,
@@ -198,9 +202,8 @@ async fn stream_prints_every_event_of_a_whole_book_once_in_an_order_the_stages_a
     let again = printed(&at, "alice_in_wonderland.txt", &[("model", LESSON_MODEL)]).await;
     same_run(&again, &out, &steps);
 
-    // The small sample: twelve events too. With no model named, the
-    // server's default embedding model.
-    let small = printed(&at, "company.txt", &[]).await;
+    // The small sample: twelve events too.
+    let small = printed(&at, "company.txt", &[("model", "tiny-bert")]).await;
     assert!(small.starts_with("sent company.txt: 65 bytes, profile default-v1, model tiny-bert\n"), "{small}");
     whole(&small, &steps);
     server.stop().await;
@@ -489,7 +492,7 @@ async fn the_lessons_deadline_run_is_one_this_program_prints() {
     let (block, prose) = block.split_once("\n```").unwrap();
     let (server, at) = served().await;
     let steps = profile(&at).await;
-    let stages: Vec<Line> = whole(&printed(&at, "company.txt", &[]).await, &steps);
+    let stages: Vec<Line> = whole(&printed(&at, "company.txt", &[("model", "tiny-bert")]).await, &steps);
 
     let lines: Vec<&str> = block.lines().collect();
     assert_eq!(lines[0], heads(), "the headings of the deadline run");

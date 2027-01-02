@@ -10,6 +10,7 @@ import type { Context, Pick as Choice, Settings } from "./contract.js";
 import { where } from "./devices.js";
 import { unmet } from "./needs.js";
 import { textOf } from "./viewdoc.js";
+import { modelChoice, modelIn } from "./modelpick.js";
 
 const [PARSE, TAGS] = ["turbo-tagger:dependencies", "turbo-tagger:pos"];
 
@@ -32,11 +33,11 @@ export function parserOff(settings: Settings, ctx: Served): string {
 /** The text's box, and the choice of a model when the server has more than one and the lesson names none. */
 export const parserPicks = (settings: Settings, ctx: Context): Choice[] => [
   { kind: "lines", key: "text", label: "The text, in English", values: settings.all("text"), whole: true },
-  ...(settings.one("model") ? [] : [{ kind: "choice" as const, key: "model", label: "Model", options: models(ctx).map(({ name }) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]),
+  ...(settings.one("model") ? [] : [modelChoice(models(ctx).map((m) => m.name), ctx.served)]),
 ];
 
 export function parserRequest(settings: Settings, ctx: Context): AnalyzePipelineRequest {
-  const model = settings.one("model") ?? models(ctx)[0]?.name ?? "";
+  const model = modelIn(settings, models(ctx).map((m) => m.name));
   const tags = models(ctx).some((m) => m.name === model && m.tags);
   return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf(settings), steps: stepsOf(tags), model, typedResult: { view: 0, offsets: OffsetMode.UTF16 } });
 }

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { open } from "./lesson-page.js";
+import { choose, open } from "./lesson-page.js";
 
 const base = process.env.TURBO_E2E_LEARN_URL ?? "";
 
@@ -38,6 +38,7 @@ test("the local lesson preset runs the comparison and offers the CPU exercises",
       await page.goto(base + "/learn/" + path);
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>("figure[data-turbo-kind=run]")]
         .every((b) => b.dataset.turboLive === "on" || b.dataset.turboLive === "off"));
+      await choose(page);
       const blocks = page.locator("figure[data-turbo-kind=run]");
       const off: number[] = [];
       for (let i = 0; i < await blocks.count(); i++) {

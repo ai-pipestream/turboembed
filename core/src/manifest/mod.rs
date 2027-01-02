@@ -207,16 +207,6 @@ impl Manifest {
         self.static_embedding.as_ref().map_or_else(|| self.encoder().max_seq, |st| st.max_length)
     }
 
-    /// Whether the bundle gives pooled text vectors and nothing else: an
-    /// `embed` block without learned sparse terms, and no task heads,
-    /// classifier or token projection.
-    pub fn is_text_embedder(&self) -> bool {
-        self.embed.as_ref().is_some_and(|e| e.sparse.is_none())
-            && self.heads.is_empty()
-            && self.classifier.is_none()
-            && self.projection.is_none()
-    }
-
     pub fn embed(&self) -> &Embed {
         self.embed.as_ref().expect("validate() requires embed for TASK_EMBED")
     }

@@ -2,7 +2,7 @@
 // documents through the IndexDocuments upload, and hybrid search with
 // each hit's signal scores, matched spans and the document heat.
 
-import { defaultEmbedBundle, embedBundles } from "../embedmodels.js";
+import { ASK, embedBundles } from "../embedmodels.js";
 import { DistanceMetric, NormalizationMode, TurboSearchService, VectorStorageKind, type SearchResponse } from "../gen/turbo_search_pb.js";
 import { busy, confirmed, submitter } from "../act.js";
 import { $, count, el, failed, heatKey, input, options, reveal, say, sending, table } from "../dom.js";
@@ -235,7 +235,7 @@ export function init(): void {
   refreshButton.addEventListener("click", () => void busy(refreshButton, list));
   const served = (): void => {
     const embed = embedBundles(caps);
-    const choose = embed.length && !defaultEmbedBundle(caps) ? [["", "choose a model"]] : [];
+    const choose = embed.length > 1 ? [["", ASK]] : [];
     const offer = [...choose, ...embed.map((b) => [b.name, `${b.name} (dim ${b.widths[0] ?? "?"})`])];
     options(select("search-create-bundle"), offer.map(([name]) => name), offer.map(([, label]) => label), whyNone("embedding model"));
     // Before the first answer the rerank select says why it is empty too.

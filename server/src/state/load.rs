@@ -111,7 +111,7 @@ impl State {
         }
         #[cfg(feature = "full")]
         let head_steps = crate::progressive::heads::available(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
-        let rows = crate::tasks::embed_rows(&c.bundle, &info).map_err(fail("turbo_model_load", &[]))?;
+        let truncate_limit = crate::tasks::truncate_seq(&c.bundle, &info).map_err(fail("turbo_model_load", &[]))?;
         #[cfg(feature = "full")]
         let rerank_calibration =
             crate::results::rerank_highlight::BundleCalibration::load_for_task(info.task, &c.bundle, &info);
@@ -145,10 +145,7 @@ impl State {
             device_label,
             device_info,
             revision: api::field(&info.revision),
-            truncate_limit: rows.truncate_limit,
-            text_embedder: rows.text_embedder,
-            #[cfg(feature = "full")]
-            token_classifier: rows.token_classifier,
+            truncate_limit,
             #[cfg(feature = "full")]
             head_steps,
             vocabulary: m.vocabulary.clone(),

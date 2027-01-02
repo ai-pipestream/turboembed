@@ -64,7 +64,7 @@ async fn conllu(client: &mut common::Analysis, graph: Vec<u8>) -> Result<String,
 #[tokio::test]
 async fn under_a_split_head_the_xpos_step_reads_the_words_and_fills_their_column() {
     let dir = syntax_bundle("xpos-words");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
     assert!(started(&events).iter().any(|s| s == "turbo-tagger:xpos"), "{:?}", started(&events));

@@ -10,6 +10,7 @@ import { run, type Units } from "../viz/cuts.js";
 import { annotationsOf, layerOf, spanOf } from "./analysis.js";
 import type { Context, Pick, Settings } from "./contract.js";
 import { where } from "./devices.js";
+import { modelChoice, modelIn } from "./modelpick.js";
 
 /** The profile both chunking blocks run: sentences, subwords, boundary costs, chunks and their vectors. */
 export const PROFILE = "default-v1";
@@ -26,8 +27,7 @@ export function cutOff(settings: Settings, ctx: Context): string {
 export function cutPicks(settings: Settings, ctx: Context): Pick[] {
   const text: Pick = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
   if (settings.one("model")) return [text];
-  const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-  return [text, { kind: "choice", key: "model", label: "Model", options }];
+  return [text, modelChoice(embedModels(ctx.served), ctx.served)];
 }
 
 /** The budget a block's settings ask for: `max-tokens` as a whole number of at least 1. */
@@ -51,7 +51,7 @@ export function cutRequest(settings: Settings, ctx: Context, max = maxTokens(set
     docId: "lesson",
     text: paragraphs.join("\n\n"),
     profile: PROFILE,
-    model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
+    model: modelIn(settings, embedModels(ctx.served)),
     typedResult: {},
     chunkBudget: { maxTokens: max },
   });

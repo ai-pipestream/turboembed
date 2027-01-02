@@ -26,7 +26,7 @@ fn an_incomplete_vocabulary_cannot_supply_the_baseline() {
 #[tokio::test]
 async fn reports_compare_each_upload_to_the_same_baseline_and_leave_the_readers_file_alone() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/tiny-bert-bundle");
-    let model = ModelConfig::parse(&format!("bundle={path},device=cpu,sessions=1")).unwrap();
+    let model = ModelConfig::parse(&format!("name=tiny-bert,bundle={path},device=cpu,sessions=1")).unwrap();
     let store = Scratch::at(std::env::temp_dir().join(drift::names().0));
     std::fs::create_dir(&store).unwrap();
     let server = Server::start(
@@ -50,6 +50,7 @@ async fn reports_compare_each_upload_to_the_same_baseline_and_leave_the_readers_
     let reader = v.learn_vocabulary(turbo_client::request_stream(frames)).await.unwrap().into_inner();
     let input = Settings::of(&[
         ("server", &at),
+        ("model", "tiny-bert"),
         ("seed", "red kite"),
         ("seed", "blue kite"),
         ("text", "red kite"),

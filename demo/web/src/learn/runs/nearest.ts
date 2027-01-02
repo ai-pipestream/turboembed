@@ -20,6 +20,7 @@ import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** How long a frame stays while the figure plays, and how long the globe takes to move to it. */
 const FRAME_MS = 3200;
@@ -51,15 +52,14 @@ export const nearest = recipe<ModelInferRequest, ModelInferResponse>({
     const query = { kind: "lines" as const, key: "query", label: "The sentence to match", values: settings.all("query") };
     const texts = { kind: "lines" as const, key: "text", label: "Sentences to rank, one per line", values: settings.all("text") };
     if (settings.one("model")) return [query, texts];
-    const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, query, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), query, texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
     const { query, texts } = sentences(settings);
     const all = [query, ...texts];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }],
     });
     sent.set(request, { query, texts });

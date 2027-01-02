@@ -94,7 +94,7 @@ fn agrees_with_the_trainers_read(doc: &Document, dir: &std::path::Path, seqs: &[
 #[tokio::test]
 async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     let dir = syntax_bundle("words-syntax");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
     let listed: Vec<String> = layers(complete).into_iter().map(|(layer, _)| layer).collect();
@@ -153,7 +153,7 @@ const LATER: &str = "Ann met Bob in São Paulo by the river\n\nZoë didn't answe
 #[tokio::test]
 async fn a_split_in_a_later_sentence_is_read_at_its_own_sentence() {
     let dir = syntax_bundle("words-later");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let events = run(&mut client, request(LATER, "annotate-v1", &[])).await;
     let complete = complete(&events);
     let doc = document(complete);
@@ -183,7 +183,7 @@ impl Tags for Vec<turbo_tagger::annotate::Decoded> {
 #[tokio::test]
 async fn under_a_learned_sentence_head_the_words_are_read_over_the_whole_view() {
     let dir = bundle("words-whole", |m| m["heads"] = json!([heads()[0].clone(), sentence_head(), contraction_head()]));
-    let (server, mut client) = serve_models(vec![model(&dir, "whole", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
     let doc = document(complete);

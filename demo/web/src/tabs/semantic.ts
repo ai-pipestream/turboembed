@@ -5,7 +5,6 @@
 // finds answer spans in the passages. All of it is ModelInfer.
 
 import { create } from "@bufbuild/protobuf";
-import { defaultEmbedBundle, embedBundles } from "../embedmodels.js";
 import { InferParameterSchema, type InferParameter, type ModelInferResponse } from "../gen/open_inference_grpc_pb.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import { busy } from "../act.js";
@@ -32,12 +31,13 @@ function texts(name: string, values: string[]) {
 
 /** The served models of `task`. */
 function servedFor(task: string): string[] {
-  return task === "TASK_EMBED" ? embedBundles(caps).map((b) => b.name) : (caps?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
+  return (caps?.bundles ?? []).filter((b) => b.task === task).map((b) => b.name);
 }
 
-/** The model of `task` a first visit has picked: for embedding the server's default, else the first served; "" is none. */
+/** The model of `task` a first visit has picked: the only one served; "" is none. */
 function firstPick(task: string): string {
-  return (task === "TASK_EMBED" ? defaultEmbedBundle(caps)?.name : servedFor(task)[0]) ?? "";
+  const names = servedFor(task);
+  return names.length === 1 ? names[0] : "";
 }
 
 /** Output `name` of `reply` as a DataView over its raw bytes, with its shape. */
@@ -156,7 +156,7 @@ export function init(): void {
         options(select(id), [], undefined, whyNone(what));
         continue;
       }
-      // The first time a task has models, its first one is picked, unless
+      // The first time a task has models, its only one is picked, unless
       // a pick kept from before a reload (keep.ts) was just put back.
       const first = !select(id).dataset.filled;
       options(select(id), ["", ...names], ["none", ...names]);
@@ -164,7 +164,7 @@ export function init(): void {
       if (first && !offered(recall(id), ["", ...names])) select(id).value = firstPick(task);
     }
   };
-  // Reset to sample picks each task's first model again, as a first visit does.
+  // Reset to sample picks each task's only model again, as a first visit does.
   onReset("semantic", () => {
     for (const [id, task] of kinds) {
       const first = firstPick(task);

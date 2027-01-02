@@ -57,7 +57,7 @@ with Client("localhost:8081") as client:
     best = ranked[0]
     print(best.index, best.probability, best.text)
 
-    doc = client.analyze("Grüße aus Zürich. 東京の会議は午後です。", profile="default-v1")
+    doc = client.analyze("Grüße aus Zürich. 東京の会議は午後です。", profile="default-v1", model="all-minilm-l6-v2")
     for sentence in doc.sentences():
         print(sentence.start, sentence.end, sentence.text)
 ```

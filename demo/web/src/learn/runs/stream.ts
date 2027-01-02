@@ -16,6 +16,7 @@ import { where } from "../devices.js";
 import { choiceOf, countOf } from "../picks.js";
 import { listed, loadSample, sampleFile, samplePick, sampleText, sampleTitle } from "../sampletexts.js";
 import { timeline } from "../timeline.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The profile the block runs: nine steps, from blocks and sentences to a vector for each chunk. */
 export const PROFILE = "default-v1";
@@ -73,7 +74,7 @@ export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   picks(settings, ctx) {
     const picks: Pick[] = [samplePick(sampleFile(settings))];
     if (!settings.one("model")) {
-      picks.push({ kind: "choice", key: "model", label: "Model", options: embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
+      picks.push(modelChoice(embedModels(ctx.served), ctx.served));
     }
     const after = settings.one("stop-after");
     if (after !== undefined) picks.push(choiceOf("stop-after", "Cancel", after, CANCEL_AFTER, (v) => `after event ${named(v)}`));
@@ -84,7 +85,7 @@ export const stream = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   request(settings, ctx) {
     countOf(settings, "stop-after");
     countOf(settings, "deadline-ms");
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE, model: settings.one("model") ?? embedModels(ctx.served)[0] ?? "" });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE, model: modelIn(settings, embedModels(ctx.served)) });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box, answer) {

@@ -217,13 +217,6 @@ message CapabilitiesResponse
   // Absent when the server does not report this limit. The server still
   // checks every request, including those made after this response.
   optional bool pii_rewritten_text_allowed = 11;
-
-  // The served name of the embedding model a call that names none computes
-  // its vectors with: the first loaded TASK_EMBED bundle without task
-  // heads, a classifier, learned sparse terms or a token projection. Empty
-  // when no such bundle is loaded, and a call for vectors must then name
-  // its model.
-  string default_embed_model = 12;
 }
 
 // Capability summary of one loaded ontology concept scheme.
@@ -1485,11 +1478,12 @@ message AnalyzePipelineRequest
   // overrides profile.
   repeated string steps = 6;
 
-  // Name of a served model. Embedding-backed steps use the named model.
-  // When this field is empty, vectors use the default embedding model
-  // (CapabilitiesResponse.default_embed_model), and the head steps, the
-  // learned sparse terms and turbo:sat each the first served model that
-  // provides them. The turbo:gliner step requires this field to name
+  // Name of a served model: the one the steps for subwords, vectors,
+  // learned sparse terms, learned sentence boundaries (turbo:sat) and
+  // heads run on. Required when the pipeline has one of them, by profile
+  // or by steps: empty is INVALID_ARGUMENT naming this field and the
+  // steps. turbo:concepts links by vectors too when this field names an
+  // embedding model. The turbo:gliner step requires this field to name
   // a served converted GLiNER package. A pipeline whose steps read no model can
   // name a ready model to use the vocabulary bound on it. Leave this
   // empty otherwise: a served model with no bound vocabulary is refused
@@ -1680,12 +1674,11 @@ message PipelineQuery
   // The query turbo:rerank scores the chunks against and the question
   // turbo:extractive-qa answers. Must not be empty.
   string text = 1;
-  // A served TASK_RERANK model for turbo:rerank; empty selects the first
-  // served one. Refused when the steps do not include turbo:rerank.
+  // The served TASK_RERANK model turbo:rerank runs on. Required with
+  // that step and refused without it.
   string rerank_model = 2;
-  // A served TASK_EXTRACTIVE_QA model for turbo:extractive-qa; empty
-  // selects the first served one. Refused when the steps do not include
-  // turbo:extractive-qa.
+  // The served TASK_EXTRACTIVE_QA model turbo:extractive-qa runs on.
+  // Required with that step and refused without it.
   string qa_model = 3;
 }
 

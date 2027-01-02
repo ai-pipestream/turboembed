@@ -22,6 +22,7 @@ import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The temperature and the threshold the block opens with. The Rust program prints its probabilities at the same temperature. */
 export const TEMPERATURE = 0.1;
@@ -67,8 +68,7 @@ export const centroids = recipe<ModelInferRequest, ModelInferResponse>({
     const examples = { kind: "lines" as const, key: "example", label: "Examples, one per line, as label: sentence", values: settings.all("example") };
     const texts = { kind: "lines" as const, key: "text", label: "New sentences to label, one per line", values: settings.all("text") };
     if (settings.one("model")) return [examples, texts];
-    const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, examples, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), examples, texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();
@@ -76,7 +76,7 @@ export const centroids = recipe<ModelInferRequest, ModelInferResponse>({
     const texts = settings.all("text");
     const all = [...examples.map((e) => e.text), ...texts];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? embedModels(ctx.served)[0] ?? "",
+      modelName: modelIn(settings, embedModels(ctx.served)),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }],
     });
     sent.set(request, { examples, texts });

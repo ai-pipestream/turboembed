@@ -87,7 +87,7 @@ async fn refused(client: &mut common::Analysis, heads: &[&'static str]) -> tonic
 #[tokio::test]
 async fn the_xpos_step_writes_its_head_s_tags_beside_the_universal_ones() {
     let dir = with_xpos("xpos-step");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
 
     let alone = run(&mut client, request(DOC, "", &steps(&[POS]))).await;
     let alone = document(complete(&alone));
@@ -152,7 +152,7 @@ async fn the_xpos_step_writes_its_head_s_tags_beside_the_universal_ones() {
 async fn capabilities_the_all_heads_step_and_annotate_v1_carry_the_xpos_step() {
     let dir = with_xpos("xpos-caps");
     let plain = bundle("xpos-caps-plain", |_| {});
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0), model(&plain, "plain", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0), model(&plain, "plain", 0)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     let head_steps = |name: &str| caps.bundles.iter().find(|b| b.name == name).unwrap().head_steps.clone();
     let four = ["turbo-tagger:pos", "turbo-tagger:entities", "turbo-tagger:dependencies", "turbo-tagger:lemmas"];
@@ -161,7 +161,7 @@ async fn capabilities_the_all_heads_step_and_annotate_v1_carry_the_xpos_step() {
 
     for (profile, heads) in [("", &["turbo-tagger:heads"][..]), ("annotate-v1", &[])] {
         let mut req = request(DOC, profile, &if heads.is_empty() { Vec::new() } else { steps(heads) });
-        req.model = "syntax".into();
+        req.model = MODEL.into();
         let events = run(&mut client, req).await;
         assert!(started(&events).iter().any(|s| s == XPOS), "{profile:?}: {:?}", started(&events));
         let doc = document(complete(&events));
@@ -187,7 +187,7 @@ async fn the_xpos_step_takes_only_a_language_specific_tag_head() {
         other["labels"] = json!(["NE", "VVFIN", "APPR", "ART", "ADJA", "NN", "KON", "$,"]);
         m["heads"].as_array_mut().unwrap().extend([xpos_head(), other]);
     });
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(caps.bundles[0].head_steps.iter().filter(|s| *s == XPOS).count(), 1);
 
@@ -227,7 +227,7 @@ async fn the_xpos_step_takes_only_a_language_specific_tag_head() {
 #[tokio::test]
 async fn a_bundle_with_only_the_xpos_head_serves_the_step() {
     let dir = bundle("xpos-only", |m| m["heads"] = json!([xpos_head()]));
-    let (server, mut client) = serve_models(vec![model(&dir, "penn", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
     let caps = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(caps.bundles[0].head_steps, [XPOS]);
     let err = refused(&mut client, &[POS]).await;
@@ -265,7 +265,7 @@ async fn conllu(client: &mut common::Analysis, heads: &[&'static str]) -> (Docum
 #[tokio::test]
 async fn format_document_conllu_fills_column_five_from_the_xpos_step() {
     let dir = with_xpos("xpos-conllu");
-    let (server, mut client) = serve_models(vec![model(&dir, "syntax", 0)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, 0)]).await;
 
     let (_, text) = conllu(&mut client, &[POS]).await;
     let without = rows(&text);

@@ -34,7 +34,8 @@ async fn rules_print_byte_offsets_and_omit_unknown_names() {
     assert!(run("rules", "Phileas Fogg.").await.contains("No mentions found."));
     assert!(run("rules", "He walked.").await.contains("No mentions found."));
     let no_model = Settings::of(&[("server", &at), ("method", "open"), ("text", TEXT), ("labels", "city")]);
-    assert!(entities::run(&no_model).await.unwrap_err().to_string().contains("turbo:gliner"));
+    let why = entities::run(&no_model).await.unwrap_err().to_string();
+    assert!(why.ends_with("serves no model for --model: load one"), "{why}");
     server.stop().await;
 }
 

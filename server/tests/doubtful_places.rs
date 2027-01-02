@@ -23,7 +23,7 @@ use turbo_kserve::offsets::OffsetMode as Offsets;
 use turbo_kserve::progressive::heads::COREF_INSTANCE;
 use turbo_kserve::progressive::{PLACES, compile_analyzer};
 use turbo_kserve::proto::result::typed_annotation::Value as Typed;
-use turbo_kserve::proto::result::{OffsetMode, TypedResultOptions};
+use turbo_kserve::proto::result::{AnalyzePipelineRequest, OffsetMode, TypedResultOptions};
 use turbo_kserve::results::disclosure::Disclosure;
 use turbo_kserve::results::search_projection::document_to_search_projection_bound;
 use turbo_kserve::results::typed::document_to_typed;
@@ -141,7 +141,7 @@ fn a_model_and_the_step_on_the_same_words_give_one_entity_and_one_vote() {
 async fn a_place_in_the_possessive_has_a_token() {
     let dir =
         bundle::bundle("possessive-places", |m| m["heads"] = serde_json::json!([heads()[0].clone(), coref_head()]));
-    let (server, mut client) = serve_models(vec![model(&dir, "heads", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     for mark in ["'", "\u{2019}"] {
         let text = format!(
             "Sydney{mark}s  harbour is big. London{mark}s bridges are old. \
@@ -166,6 +166,9 @@ async fn a_place_in_the_possessive_has_a_token() {
         ] {
             let steps: Vec<&str> = first.iter().chain(&STEPS).chain(more).copied().collect();
             let mut call = request(&text, "", &steps);
+            if !steps.iter().any(|step| step.starts_with("turbo-tagger:")) {
+                call.model.clear();
+            }
             call.typed_result =
                 Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false });
             let events = run(&mut client, call).await;
@@ -286,9 +289,12 @@ async fn the_head_steps_link_the_places_alone() {
     let dir = bundle::bundle("doubtful-places", |m| {
         m["heads"] = serde_json::json!([heads()[0].clone(), relation_head(&[]), coref_head()])
     });
-    let (server, mut client) = serve_models(vec![model(&dir, "heads", MAX_SEQ)]).await;
+    let (server, mut client) = serve_models(vec![model(&dir, MODEL, MAX_SEQ)]).await;
     let linking = ["turbo-tagger:relations", "turbo-tagger:coref"];
-    let names = complete(&run(&mut client, request(TEXT, "", &STEPS)).await).graph.clone();
+    let names =
+        complete(&run(&mut client, AnalyzePipelineRequest { model: String::new(), ..request(TEXT, "", &STEPS) }).await)
+            .graph
+            .clone();
     let all: Vec<&str> = STEPS.into_iter().chain(linking).collect();
     // Over the merged entities the heads leave out none, and their hash tells.
     let merged = STEPS.into_iter().chain(["turbo-namefind:rule-entities"]).chain(linking);

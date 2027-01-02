@@ -253,11 +253,10 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 async fn embed_prints_the_cosine_of_every_pair_of_its_texts() {
     let (server, at) = served().await;
     let texts = ["The cat sat on the mat.", "A kitten rested on the rug.", "Interest rates rose again in March."];
-    let mut pairs = vec![("server", at.as_str())];
+    let mut pairs = vec![("server", at.as_str()), ("model", "tiny-bert")];
     pairs.extend(texts.map(|text| ("text", text)));
     let out = embed::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 3 vectors of 32 numbers", "{out}");
     assert!(out.ends_with('\n') && lines.len() == 4, "{out}");
     // The same vectors by the client library's own call, and their cosines.
@@ -270,11 +269,11 @@ async fn embed_prints_the_cosine_of_every_pair_of_its_texts() {
         assert_eq!(want[i], "1.000");
     }
     // The model the block names.
-    pairs.push(("model", "second"));
+    pairs[1] = ("model", "second");
     let named = embed::run(&Settings::of(&pairs)).await.unwrap();
     assert_eq!(named.lines().next(), Some("second: 3 vectors of 32 numbers"), "{named}");
     // One text: one vector, and its cosine with itself.
-    let one = embed::run(&Settings::of(&[("server", &at), ("text", "one")])).await.unwrap();
+    let one = embed::run(&Settings::of(&[("server", &at), ("model", "tiny-bert"), ("text", "one")])).await.unwrap();
     assert_eq!(one, "tiny-bert: 1 vector of 32 numbers\n1.000\n");
     // A refusal is the server's own words.
     let unknown = embed::run(&Settings::of(&[("server", &at), ("model", "nobody"), ("text", "one")])).await;
@@ -402,7 +401,7 @@ fn embed_refuses_a_malformed_answer() {
     );
 }
 
-/// A mistyped setting must not be a run on the default model, or
+/// A mistyped setting must not pass for a setting left out, or
 /// a call with no text: the program refuses it before it calls.
 #[tokio::test]
 async fn an_example_refuses_a_setting_its_block_does_not_have() {
@@ -557,7 +556,7 @@ async fn clients_report_shape_and_first_coordinate() {
     let inputs = ["A red kite flew over the hill.", "Un café à Zürich."];
     let client = RemoteClient::new(RemoteEndpointConfig::new(at.clone()));
     let (values, _) = client.embed_texts("tiny-bert", &inputs, None, None, None).await.unwrap();
-    let settings = Settings::of(&[("server", &at), ("text", inputs[0]), ("text", inputs[1])]);
+    let settings = Settings::of(&[("server", &at), ("model", "tiny-bert"), ("text", inputs[0]), ("text", inputs[1])]);
     let out = clients::run(&settings).await.unwrap();
     assert_eq!(out, format!("tiny-bert [2, 32] first {:.6}\n", values[0]));
     assert!(clients::run(&Settings::of(&[("server", &at)])).await.is_err());

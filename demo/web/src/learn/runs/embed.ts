@@ -10,10 +10,11 @@ import { recipe, type Context, type Recipe, type Settings } from "../contract.js
 import { requireDirections } from "../directions.js";
 import { where } from "../devices.js";
 import { similarity } from "../figures/similarity.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
-/** The model the block runs on: the one it names, else the server's default. */
+/** The model the block runs on: the one it names, else the reader's choice. */
 function model(settings: Settings, ctx: Context): string {
-  return settings.one("model") ?? embedModels(ctx.served)[0] ?? "";
+  return modelIn(settings, embedModels(ctx.served));
 }
 
 /**
@@ -34,8 +35,7 @@ const embedding: Recipe<ModelInferRequest, ModelInferResponse> = {
     const texts = { kind: "lines" as const, key: "text", label: "Texts, one per line", values: settings.all("text") };
     // A lesson that names its model has chosen; else the reader may.
     if (settings.one("model")) return [texts];
-    const options = embedModels(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
-    return [{ kind: "choice", key: "model", label: "Model", options }, texts];
+    return [modelChoice(embedModels(ctx.served), ctx.served), texts];
   },
   request(settings, ctx) {
     const encoder = new TextEncoder();

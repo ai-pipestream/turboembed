@@ -40,6 +40,7 @@ async fn run_pipeline(c: &mut Analysis, chunk_budget: Option<ChunkBudget>) -> (D
         text: PLAIN_TEXT.into(),
         offsets: OffsetMode::Utf8 as i32,
         profile: "default-v1".into(),
+        model: NAME.into(),
         chunk_budget,
         typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: true }),
         ..Default::default()

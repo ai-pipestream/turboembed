@@ -301,6 +301,11 @@ pub fn available(dir: &str) -> Result<Vec<String>, crate::api::Failure> {
         .collect())
 }
 
+/// Whether `name` is a head step, so the pipeline needs an embed bundle.
+pub(super) fn is_head_step(name: &str) -> bool {
+    name == ALL_STEP || HeadStep::parse(name).is_some()
+}
+
 /// The head steps a request needs its bundle to provide: those it names
 /// and those its profile requires.
 pub(super) fn needed(step_names: &[&str], required_bundles: &[&str]) -> Vec<HeadStep> {
@@ -343,29 +348,6 @@ pub(super) fn check_model(
         Some(s) => Err(not_loaded(who, s, &format!("model '{model}' does not provide"))),
         None => Ok(()),
     }
-}
-
-/// The models providing every needed head (and some head when `any`),
-/// or a refusal naming the requirement no loaded model meets.
-pub(super) fn select(
-    models: Vec<Arc<Loaded>>,
-    who: &str,
-    needed: &[HeadStep],
-    any: bool,
-) -> Result<Vec<Arc<Loaded>>, Failure> {
-    if needed.is_empty() && !any {
-        return Ok(models);
-    }
-    let fits = |l: &Loaded| needed.iter().all(|&s| provides(l, s)) && (!any || !l.head_steps.is_empty());
-    let kept: Vec<Arc<Loaded>> = models.iter().filter(|l| fits(l)).cloned().collect();
-    if kept.is_empty() {
-        return Err(match needed.iter().copied().find(|&s| !models.iter().any(|l| provides(l, s))) {
-            Some(s) => not_loaded(who, s, "is not loaded"),
-            None if any => no_head(who, "is not loaded"),
-            None => not_loaded(who, needed[0], "is not loaded"),
-        });
-    }
-    Ok(kept)
 }
 
 /// `step_names` with the all-heads step replaced by the head steps the

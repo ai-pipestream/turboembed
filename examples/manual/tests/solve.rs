@@ -191,7 +191,7 @@ fn expected(r: &Read, max: u32) -> (String, bool) {
 /// The program's printout for `text` at `max`, with the model left out.
 async fn printed(at: &str, text: &[&str], max: u32) -> Result<String, String> {
     let max = max.to_string();
-    let mut pairs = vec![("server", at), ("max-tokens", max.as_str())];
+    let mut pairs = vec![("server", at), ("model", "tiny-bert"), ("max-tokens", max.as_str())];
     pairs.extend(text.iter().map(|t| ("text", *t)));
     solve::run(&Settings::of(&pairs)).await.map_err(|e| e.to_string())
 }

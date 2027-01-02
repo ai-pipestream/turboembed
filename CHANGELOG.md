@@ -1479,6 +1479,18 @@ In what a release holds:
 
 ### Changed
 
+- An analysis names the model its steps run on. With an empty `model`, a
+  call for subwords, vectors, learned sparse terms, `turbo:sat` or a
+  `turbo-tagger:` step, by profile or by steps, is refused with
+  `TURBO_E_INVALID_ARGUMENT` on that field, and so are `turbo:rerank` and
+  `turbo:extractive-qa` without `query.rerank_model` and `query.qa_model`.
+  The server took the first served model that fit, which could be a tagger
+  or a parser. `turbo:concepts` links by aliases alone without a `model`,
+  and a configured profile has to fix the model of each step that runs on
+  one. A step reads its own model's subwords where the graph it starts from
+  has another model's. The demo page asks for a model where several are
+  served, and the manual's example programs stop with the served names when
+  `--model` is left out (#5293).
 - GLiNER's span heads on the CPU take the labels through `out_project`'s
   last layer once a window, not every span: the spans of a full window
   are scored about 2.5 times as fast on four threads, on every backend
@@ -1709,17 +1721,6 @@ In what a release holds:
 
 ### Fixed
 
-- An analysis that names no model computes its vectors with the first
-  served model that only embeds text, and no longer with a tagger, a
-  parser, a classifier or a sparse or token-vector encoder: not where one
-  was served first, and not where the call asks for tags or sparse terms
-  beside the vectors, which each run on a model that provides them. A
-  step reads its own model's subwords where the call, or the graph it
-  starts from, has another model's. With no such embedding model the call
-  is refused and has to name its model.
-  `CapabilitiesResponse.default_embed_model` names the default, empty when
-  there is none, and the demo page, the manual's blocks and their example
-  programs embed with it when no model is chosen (#5293).
 - `AnalyzeQuery` reads a bound written after an amount (`$5000 or less`,
   `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price
   (`from $5000`), and bounds in more words before an amount (`upwards of

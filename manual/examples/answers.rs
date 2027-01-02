@@ -4,7 +4,7 @@ use turbo_client::proto::result::{
     RerankAndHighlightResponse, RerankCandidateInputProto, RerankHighlightMode,
     analysis_service_client::AnalysisServiceClient,
 };
-use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
+use turbo_manual_examples::{Answer, Settings, finish, lines::cell, named_model};
 
 pub const SETTINGS: [&str; 4] = ["model", "qa-model", "query", "text+"];
 
@@ -72,8 +72,8 @@ pub async fn run(settings: &Settings) -> Answer {
     }
     let request = RerankAndHighlightRequest {
         query: query.into(),
-        rerank_model: settings.one("model").unwrap_or("passages").into(),
-        qa_model: settings.one("qa-model").unwrap_or("answers").into(),
+        rerank_model: named_model(settings, "model", |b| b.task == "TASK_RERANK").await?,
+        qa_model: named_model(settings, "qa-model", |b| b.task == "TASK_EXTRACTIVE_QA").await?,
         highlight_mode: RerankHighlightMode::ExtractiveQa as i32,
         offsets: OffsetMode::CodePoint as i32,
         max_snippets_per_candidate: 1,

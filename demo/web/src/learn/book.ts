@@ -17,6 +17,7 @@ import type { Context, Pick as Choice, Settings } from "./contract.js";
 import { where } from "./devices.js";
 import { choiceOf, countOf } from "./picks.js";
 import { listed, sampleFile, samplePick, sampleText } from "./sampletexts.js";
+import { modelChoice } from "./modelpick.js";
 
 /** The step that splits a text into sentences by rules, with no model, and the layer it makes. */
 const SPLIT = "turbo-sentdetect:rules";
@@ -30,7 +31,7 @@ const BINARY = "vectors_ubinary";
 /** The calibration sizes a reader may choose, after the block's own. */
 export const CALIBRATE = [2, 10, 100, 1000];
 
-/** The embedding models a block offers, the default first. */
+/** The embedding models a block offers. */
 export function models(ctx: Pick<Context, "served">): string[] {
   return embedModels(ctx.served);
 }
@@ -48,8 +49,7 @@ export function bookOff(settings: Settings, ctx: Pick<Context, "served">): strin
 /** The choice of the model, for a block whose settings name none. */
 export function modelPick(settings: Settings, ctx: Pick<Context, "served">): Choice[] {
   if (settings.one("model")) return [];
-  const named = (name: string): string => [name, where(ctx.served, name)].filter(Boolean).join(" on ");
-  return [{ kind: "choice", key: "model", label: "Model", options: models(ctx).map((name) => ({ value: name, label: named(name) })) }];
+  return [modelChoice(models(ctx), ctx.served)];
 }
 
 /** How many sentences the block's settings calibrate int8 on. */

@@ -69,6 +69,7 @@ const SHOTS: Shot[] = [
     name: "semantic",
     tab: "semantic",
     ready: async (page) => {
+      await page.selectOption("#sem-embed", MODEL);
       await page.click("#sem-run");
       await page.waitForSelector("#sem-sim table");
     },

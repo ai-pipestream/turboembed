@@ -54,7 +54,8 @@ test("both blocks send the text once, with the steps that end in the parser's", 
 test("the parts of speech are asked for when the parser's model gives them too", () => {
   const ctx = serving({ parser: [PARSES], syntax: [TAGS, PARSES], tags: [TAGS] });
   const steps = (model?: string): string[] => (parse.request(settings({ text: ["He left."], ...(model ? { model: [model] } : {}) }), ctx) as AnalyzePipelineRequest).steps;
-  assert.deepEqual(steps(), STEPS);
+  assert.throws(() => steps(), /^Error: Choose a model\.$/);
+  assert.deepEqual(steps("parser"), STEPS);
   assert.deepEqual(steps("syntax"), [...STEPS, TAGS]);
 });
 

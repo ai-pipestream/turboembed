@@ -96,7 +96,7 @@ export function server(served: string[] = ["small"], takes = 1024): { ctx: Conte
     },
   };
   const bundles = served.map((name) => ({ name, task: "TASK_EMBED" }));
-  return { ctx: { served: { bundles, defaultEmbedModel: served[0] ?? "" }, clients: { analysis, inference }, signal: stop.signal } as unknown as Context, split, inferred, looked, stop };
+  return { ctx: { served: { bundles }, clients: { analysis, inference }, signal: stop.signal } as unknown as Context, split, inferred, looked, stop };
 }
 
 /** The texts a call has, decoded. */

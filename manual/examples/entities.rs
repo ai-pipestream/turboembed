@@ -1,14 +1,11 @@
 //! One text, one way to find entities. The server returns the text and
 //! the spans it labelled. Keep each mention, even when a name repeats.
 
-use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::typed_annotation::Value;
-use turbo_client::proto::result::{
-    AnalyzePipelineRequest, CapabilitiesRequest, OffsetMode, OpenSpanSchema, TypedResultOptions,
-};
+use turbo_client::proto::result::{AnalyzePipelineRequest, OffsetMode, OpenSpanSchema, TypedResultOptions};
 use turbo_manual_examples::lines::text_of;
 use turbo_manual_examples::pii::{analyzed, layer};
-use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_manual_examples::{Answer, Settings, finish, named_model};
 
 pub const SETTINGS: [&str; 4] = ["labels", "method", "model", "text+"];
 
@@ -47,17 +44,8 @@ pub async fn run(settings: &Settings) -> Answer {
             return Err("rules take no model".into());
         }
         String::new()
-    } else if let Some(model) = settings.one("model") {
-        model.to_owned()
     } else {
-        let mut client = AnalysisServiceClient::connect(server.clone()).await?;
-        let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-        served
-            .bundles
-            .into_iter()
-            .find(|b| b.head_steps.iter().any(|s| s == step))
-            .ok_or_else(|| format!("no loaded model serves {step}"))?
-            .name
+        named_model(settings, "model", |b| b.head_steps.iter().any(|s| s == step)).await?
     };
     let request = AnalyzePipelineRequest {
         doc_id: "lesson".into(),

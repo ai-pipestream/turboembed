@@ -84,13 +84,13 @@ pub(super) fn resolve(
             return Err(bad(format!("query.{name} is set but the steps do not include {step}")));
         }
     }
-    let open = |wanted: bool, name: &str, requirement: Requirement| match wanted {
+    let open = |wanted: bool, name: &str, step: ModelStep| match wanted {
         false => Ok(None),
-        true => target(state, name.trim(), requirement, profile).map(Some),
+        true => target(state, name.trim(), step, profile).map(Some),
     };
     Ok(Some(QueryPlan {
-        rerank: open(rerank, &query.rerank_model, RERANK)?,
-        qa: open(qa, &query.qa_model, QA)?,
+        rerank: open(rerank, &query.rerank_model, (RERANK_STEP, "rerank_model", RERANK))?,
+        qa: open(qa, &query.qa_model, (QA_STEP, "qa_model", QA))?,
         text: query.text,
         scope,
     }))
@@ -98,6 +98,9 @@ pub(super) fn resolve(
 
 /// A query task: the bundle name a requirement gives it, and the task.
 type Requirement = (&'static str, u32);
+
+/// A model step, the field of `query` that names its model, and its task.
+type ModelStep = (&'static str, &'static str, Requirement);
 const RERANK: Requirement = ("TASK_RERANK", TURBO_TASK_RERANK);
 const QA: Requirement = ("TASK_EXTRACTIVE_QA", TURBO_TASK_EXTRACTIVE_QA);
 
@@ -115,7 +118,7 @@ pub(super) fn check_required(
 ) -> Result<(), Failure> {
     let stepped = [plan.is_some_and(|p| p.rerank.is_some()), plan.is_some_and(|p| p.qa.is_some())];
     for ((bundle, task), stepped) in REQUIREMENTS.into_iter().zip(stepped) {
-        if stepped || !required.contains(&bundle) || first_served(state, task).is_some() {
+        if stepped || !required.contains(&bundle) || serves(state, task) {
             continue;
         }
         return Err(not_loaded(profile, bundle));
@@ -130,27 +133,25 @@ fn not_loaded(profile: &str, bundle: &str) -> Failure {
     Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("{who} requires bundle '{bundle}', which is not loaded"))
 }
 
-/// The first served model of `task`.
-fn first_served(state: Option<&State>, task: u32) -> Option<Arc<Loaded>> {
-    state?.listing().into_iter().filter_map(|m| m.loaded.get().cloned()).find(|l| l.task == task)
+/// Whether a model of `task` is served.
+fn serves(state: Option<&State>, task: u32) -> bool {
+    state.is_some_and(|s| s.listing().iter().any(|m| m.loaded.get().is_some_and(|l| l.task == task)))
 }
 
-/// The served model of the task `requirement` names, named `name`, or
-/// the first served one when `name` is empty.
-fn target(state: Option<&State>, name: &str, (bundle, task): Requirement, profile: &str) -> Result<Target, Failure> {
-    let missing = || not_loaded(profile, bundle);
-    let state = state.ok_or_else(missing)?;
-    let loaded = if name.is_empty() {
-        first_served(Some(state), task).ok_or_else(missing)?
-    } else {
-        let (_, loaded) = state.ready(name, "")?;
-        if loaded.task != task {
-            let who = super::who(profile);
-            let msg = format!("{who} requires bundle '{bundle}', which model '{name}' does not provide");
-            return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
-        }
-        loaded
-    };
+/// The served model `name` the step runs on, refused when it is empty or
+/// is not of the step's task.
+fn target(state: Option<&State>, name: &str, step: ModelStep, profile: &str) -> Result<Target, Failure> {
+    let (step, field_name, (bundle, task)) = step;
+    if name.is_empty() {
+        return Err(bad(format!("{step} requires query.{field_name} to name a served {bundle} model")));
+    }
+    let state = state.ok_or_else(|| crate::state::not_found(name))?;
+    let (_, loaded) = state.ready(name, "")?;
+    if loaded.task != task {
+        let who = super::who(profile);
+        let msg = format!("{who} requires bundle '{bundle}', which model '{name}' does not provide");
+        return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
+    }
     let mi = &loaded.model_info;
     let model = ModelRef { id: field(&mi.model_id), revision: field(&mi.revision), sha256: field(&mi.manifest_sha256) };
     Ok(Target { loaded, runs: Arc::clone(&state.stream), model })

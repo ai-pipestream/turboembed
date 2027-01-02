@@ -17,6 +17,7 @@ import { howOf, narrated } from "../narrated.js";
 import { unmet } from "../needs.js";
 import { rowWalk } from "../rowwalk.js";
 import { textOf } from "../viewdoc.js";
+import { modelChoice, modelIn } from "../modelpick.js";
 
 /** The steps, in the order they run. Only the last two are a model's. */
 const [TAGS, LEMMAS] = ["turbo-tagger:pos", "turbo-tagger:lemmas"];
@@ -74,10 +75,10 @@ export const lemmas = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   },
   picks: (settings, ctx) => [
     { kind: "lines", key: "text", label: "The text, in English", values: settings.all("text"), whole: true },
-    ...(settings.one("model") ? [] : [{ kind: "choice" as const, key: "model", label: "Model", options: models(ctx).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]),
+    ...(settings.one("model") ? [] : [modelChoice(models(ctx), ctx.served)]),
   ],
   request: (settings: Settings, ctx) =>
-    create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf(settings), steps: [...STEPS], model: settings.one("model") ?? models(ctx)[0] ?? "", typedResult: { view: 0, offsets: OffsetMode.UTF16 } }),
+    create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf(settings), steps: [...STEPS], model: modelIn(settings, models(ctx)), typedResult: { view: 0, offsets: OffsetMode.UTF16 } }),
   call: (request, ctx) => analyzed(request, ctx),
   draw(box, answer) {
     const typed = typedOf(answer);

@@ -49,12 +49,11 @@ const TEXTS: [&str; 3] = [
 #[tokio::test]
 async fn centroids_prints_what_the_library_computes_from_the_same_vectors() {
     let (server, at) = served().await;
-    let mut pairs = vec![("server", at.as_str())];
+    let mut pairs = vec![("server", at.as_str()), ("model", "tiny-bert")];
     pairs.extend(EXAMPLES.map(|line| ("example", line)));
     pairs.extend(TEXTS.map(|text| ("text", text)));
     let out = centroids::run(&Settings::of(&pairs)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
-    // No model named: the server's default embedding model.
     assert_eq!(lines[0], "tiny-bert: 8 examples under 3 labels, 3 texts, vectors of 32 numbers", "{out}");
     assert_eq!((lines[1], lines[6]), ("", ""), "{out}");
     assert_eq!(lines[2], "label  examples  length", "{out}");

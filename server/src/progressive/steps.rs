@@ -99,11 +99,20 @@ pub(super) fn step_needs_vectors(name: &str) -> bool {
     )
 }
 
+/// Whether the step runs on the embed model the call names.
+pub(super) fn step_needs_embed(name: &str) -> bool {
+    block5::is_sat_step(name)
+        || heads::is_head_step(name)
+        || step_needs_sparse(name)
+        || is_subwords_step(name)
+        || step_needs_vectors(name)
+}
+
 pub(super) fn is_structure_blocks_step(name: &str) -> bool {
     matches!(name, "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure")
 }
 
-mod bundles;
+mod bundle;
 mod embed;
 mod ensemble;
 mod gliner;
@@ -112,7 +121,7 @@ mod subwords;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
-use bundles::{BundleRequest, Bundles};
+use bundle::BundleRequest;
 pub(crate) use embed::{EmbedContext, served_encoder_options};
 
 #[derive(Default)]
@@ -221,17 +230,18 @@ pub(crate) fn compile_analyzer_with_state(
         step_names: &step_vec,
         other_model: gliner.is_some(),
     };
-    let bundles = bundles::resolve(request, scope.clone())?;
-    let vocab = block5::resolve_vocabulary(state, model_name, relation_model, &bundles.loaded(), vocabulary)?;
+    let embed_cx = bundle::resolve(request, scope.clone())?;
+    let selected = embed_cx.as_ref().map(|cx| &*cx.loaded);
+    let vocab = block5::resolve_vocabulary(state, model_name, relation_model, selected, vocabulary)?;
     let models =
-        Steps { bundles, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
+        Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
 /// What the model steps of a call run on.
 #[derive(Default)]
 pub(super) struct Steps {
-    bundles: Bundles,
+    embed_cx: Option<EmbedContext>,
     gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
     voters: Option<ensemble::Voters>,
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
@@ -272,7 +282,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { bundles, gliner, voters, relation, query, concepts, conversion, evidence, scope } = models;
+    let Steps { embed_cx, gliner, voters, relation, query, concepts, conversion, evidence, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -285,10 +295,10 @@ fn compile_pipeline_with(
     if evidence.given && !step_vec.iter().any(|s| region::money::is_step(s)) {
         return Err(region::money::unused(initial_doc.present(Key::<Money>::DEFAULT.id())));
     }
-    let expanded = heads::expand(step_vec.as_slice(), bundles.heads.as_ref())?;
+    let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
-    let mut head_plan = heads::plan(bundles.heads.as_ref(), step_names, &who)?;
+    let mut head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     let beside = gliner.is_some() || region::has_countries(step_names);
     let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), beside);
@@ -309,8 +319,8 @@ fn compile_pipeline_with(
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     builder = region::with_given(builder, initial_doc, step_names);
-    let (with_held, mut subword_instances) =
-        subwords::SubwordInstances::resolve(builder, initial_doc, step_names, &bundles)?;
+    let (with_held, mut subword_instance) =
+        subwords::SubwordInstance::resolve(builder, initial_doc, step_names, embed_cx.as_ref())?;
     builder = with_held;
     for &name in step_names {
         if name == "turbo:gliner" {
@@ -370,7 +380,7 @@ fn compile_pipeline_with(
                 initial_doc,
                 step_names,
                 plan,
-                &bundles,
+                embed_cx.as_ref(),
                 norm.active_norm_view,
                 scope.clone(),
             );
@@ -382,7 +392,7 @@ fn compile_pipeline_with(
             continue;
         }
         let (next_builder, handled) =
-            block5::add_step(builder_q, name, bundles.sat.as_ref(), &norm, step_names, redaction, vocabulary)?;
+            block5::add_step(builder_q, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
@@ -392,11 +402,11 @@ fn compile_pipeline_with(
             false => embed::add_step(
                 next_builder,
                 name,
-                &bundles,
+                embed_cx.as_ref(),
                 norm.active_norm_view,
                 gliner.as_ref(),
                 chunk_budget,
-                &mut subword_instances,
+                &mut subword_instance,
             )?,
         };
         if handled {

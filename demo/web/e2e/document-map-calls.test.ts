@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { choose } from "./lesson-page.js";
 import { Hold } from "./hold.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
@@ -45,6 +46,7 @@ async function ready(page: Page, query = "", profile = "default-v1"): Promise<vo
   await page.waitForSelector("#analyze-profile option", { state: "attached" });
   await page.fill("#analyze-text", TEXT);
   await page.selectOption("#analyze-profile", profile);
+  await choose(page.locator("#tab-analyze"));
   if (query) {
     await page.fill("#projection-query", query);
     // The typing's own timer finds nothing on show and asks nothing.

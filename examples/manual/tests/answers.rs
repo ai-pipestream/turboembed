@@ -61,6 +61,8 @@ async fn different_questions_put_different_passages_first() {
     ] {
         let got = answers::run(&Settings::of(&[
             ("server", &at),
+            ("model", "passages"),
+            ("qa-model", "answers"),
             ("query", q),
             ("text", "The red kite was lost on Tuesday."),
             ("text", "🚲 Mina found the red kite under the footbridge."),

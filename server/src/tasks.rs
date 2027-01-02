@@ -37,25 +37,13 @@ pub fn peek_task(bundle_path: &str) -> Result<u32, Failure> {
     })
 }
 
-/// What the manifest a model was loaded from says of its embedding rows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EmbedRows {
-    /// The default token budget of an embedding text row, used when a
-    /// request names no `max_tokens` (`Manifest::truncate_seq`): the
-    /// bundle's own length. 0 for tasks without embedding text rows.
-    pub truncate_limit: u32,
-    /// Whether the bundle only embeds text (`Manifest::is_text_embedder`).
-    pub text_embedder: bool,
-    /// Whether the bundle carries a token classifier, which `turbo:sat`
-    /// reads its boundaries from.
-    pub token_classifier: bool,
-}
-
-/// The [`EmbedRows`] of the bundle at `bundle_path`, which `info` was
-/// loaded from; nothing for the other tasks.
-pub fn embed_rows(bundle_path: &str, info: &turbo::turbo_model_info) -> Result<EmbedRows, Failure> {
+/// The default token budget of an embedding text row, used when a
+/// request names no `max_tokens` (`Manifest::truncate_seq`): the bundle's
+/// own length, read from the manifest the model was loaded from. 0 for
+/// tasks without embedding text rows.
+pub fn truncate_seq(bundle_path: &str, info: &turbo::turbo_model_info) -> Result<u32, Failure> {
     if info.task != TURBO_TASK_EMBED {
-        return Ok(EmbedRows::default());
+        return Ok(0);
     }
     let bundle =
         turbo::bundle::Bundle::open(Path::new(bundle_path)).map_err(|e| Failure::new(e.code, e.field, e.message))?;
@@ -67,7 +55,5 @@ pub fn embed_rows(bundle_path: &str, info: &turbo::turbo_model_info) -> Result<E
         );
         return Err(Failure::new(crate::api::TURBO_E_BUNDLE_INTEGRITY, 0, msg));
     }
-    let m = &bundle.manifest;
-    let token_classifier = m.classifier.as_ref().is_some_and(|c| c.kind == turbo::manifest::ClassifierKind::Token);
-    Ok(EmbedRows { truncate_limit: m.truncate_seq(), text_embedder: m.is_text_embedder(), token_classifier })
+    Ok(bundle.manifest.truncate_seq())
 }

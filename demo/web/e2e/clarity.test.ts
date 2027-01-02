@@ -77,7 +77,7 @@ test("with --allow for one write only its form is live", async () => {
     }
     await page.click("nav.tabs button[data-tab=search]");
     // The bundle list is read after the status: Create asks for a bundle until it is filled.
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     await page.click("#search-create button[type=submit]");
     await page.waitForSelector("#search-create-note:has-text('Created demo.')");
   } finally {
@@ -166,6 +166,7 @@ test("options for a kind of model show only when one is served and picked", asyn
     for (const id of ["#sem-rerank-pick", "#sem-qa-pick", "#sem-topk-pick"]) assert.equal(await page.isHidden(id), true, id);
     assert.equal(await page.isVisible("#sem-embed"), true);
     assert.equal(await page.isVisible("#sem-k"), true);
+    await page.selectOption("#sem-embed", "tiny-bert-bundle");
     await page.click("#sem-run");
     await page.waitForSelector("#sem-sim table");
     assert.equal(await page.locator("#sem-rerank-out *").count(), 0);

@@ -42,13 +42,20 @@ export async function open(browser: Browser, o: Opened, errors: string[]): Promi
 /** Finds a block of the open lesson by its name and its place among the blocks of that name, counted from 0. */
 export type Find = (name: string, nth?: number) => Locator;
 
-/** Opens the lesson page `path` at `base` and waits until each of its `count` blocks is set up, on or off. */
+/** Chooses the first model offered in every menu that waits for the reader to choose one. */
+export async function choose(scope: Page | Locator): Promise<void> {
+  const waiting = scope.locator('select:has(option[value=""]:text-is("choose a model"))');
+  for (let i = 0; i < (await waiting.count()); i++) if (!(await waiting.nth(i).inputValue())) await waiting.nth(i).selectOption({ index: 1 });
+}
+
+/** Opens the lesson page `path` at `base`, waits until each of its `count` blocks is set up, on or off, and chooses a model where a block asks for one. */
 export async function openLesson(page: Page, base: string, path: string, count: number): Promise<Find> {
   await page.goto(`${base}${path}`);
   await page.waitForFunction((n) => {
     const blocks = [...document.querySelectorAll<HTMLElement>("figure.turbo-block")];
     return blocks.length === n && blocks.every((b) => b.dataset.turboLive === "on" || b.dataset.turboLive === "off");
   }, count);
+  await choose(page);
   return (name, nth = 0) => page.locator(`figure.turbo-block[data-turbo-name="${name}"]`).nth(nth);
 }
 
@@ -57,9 +64,9 @@ export async function pick(block: Locator, model: string): Promise<void> {
   if (await block.locator("select").count()) await block.locator("select").selectOption(model);
 }
 
-/** The values a block's Model menu offers, in order; none when it has no menu. */
+/** The models a block's Model menu offers, in order; none when it has no menu. */
 export function offered(block: Locator): Promise<string[]> {
-  return block.locator("select option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  return block.locator("select option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
 }
 
 /**

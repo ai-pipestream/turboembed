@@ -21,9 +21,9 @@ for (const entity of [false, true]) {
       assert.equal(relations.off(s, ctx), "");
       const choices = relations.picks(s, ctx).filter((p) => p.kind === "choice").map((p) => p.key);
       assert.deepEqual(choices, [...(entity ? [] : ["model"]), ...(relation ? [] : ["relation-model"])]);
-      const req = relations.request(s, ctx) as AnalyzePipelineRequest;
-      assert.equal(req.model, entity ? "people" : "first");
-      assert.equal(req.relationModel, relation ? "links" : "other");
+      if (!entity || !relation) assert.throws(() => relations.request(s, ctx), /^Error: Choose a model\.$/);
+      const req = relations.request(settings({ ...text, model: ["people"], "relation-model": ["links"] }), ctx) as AnalyzePipelineRequest;
+      assert.deepEqual([req.model, req.relationModel], ["people", "links"]);
     });
   }
 }

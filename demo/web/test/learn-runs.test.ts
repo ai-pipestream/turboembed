@@ -127,10 +127,10 @@ test("compare runs seeds 1 to restarts, and the best is the largest mean cosine,
 });
 
 /** A context for a recipe that reads only what the server serves. */
-const servedCtx = (names: string[]) => ({ served: { bundles: names.map((name) => ({ name, task: "TASK_EMBED" })), defaultEmbedModel: names[0] ?? "" } }) as unknown as Context;
+const servedCtx = (names: string[]) => ({ served: { bundles: names.map((name) => ({ name, task: "TASK_EMBED" })) } }) as unknown as Context;
 const lines = (values: Record<string, string[]>): Settings => ({ one: (key) => values[key]?.[0], all: (key) => values[key] ?? [] });
 
-test("run cosine sends its two lines to ModelInfer on the model it names, else the server's default", () => {
+test("run cosine sends its two lines to ModelInfer on the model it names or the only one served", () => {
   const two = ["A tall, well-dressed gentleman.", "Mr. Fogg is a tall gentleman."];
   const named = cosine.request(lines({ model: ["potion-multilingual-128M"], text: two }), servedCtx(["potion-base-8M", "potion-multilingual-128M"])) as ModelInferRequest;
   assert.equal(named.modelName, "potion-multilingual-128M");
@@ -139,8 +139,8 @@ test("run cosine sends its two lines to ModelInfer on the model it names, else t
   assert.equal(named.inputs[0].datatype, "BYTES");
   assert.deepEqual(named.inputs[0].shape, [2n]);
   assert.deepEqual((named.inputs[0].contents?.bytesContents ?? []).map((b) => new TextDecoder().decode(b)), two);
-  const first = cosine.request(lines({ text: two }), servedCtx(["potion-base-8M", "potion-multilingual-128M"])) as ModelInferRequest;
-  assert.equal(first.modelName, "potion-base-8M");
+  assert.throws(() => cosine.request(lines({ text: two }), servedCtx(["potion-base-8M", "potion-multilingual-128M"])), /^Error: Choose a model\.$/);
+  assert.equal((cosine.request(lines({ text: two }), servedCtx(["potion-base-8M"])) as ModelInferRequest).modelName, "potion-base-8M");
   assert.equal(cosine.method.name, "ModelInfer");
   // The reader may choose the model only when the block names none.
   assert.deepEqual(cosine.picks(lines({ text: two }), servedCtx(["potion-base-8M"])).map((p) => p.kind + " " + p.key), ["choice model", "lines text"]);
@@ -178,12 +178,14 @@ test("run nearest sends the query first and then every text to ModelInfer, in on
   assert.equal(named.inputs[0].datatype, "BYTES");
   assert.deepEqual(named.inputs[0].shape, [4n]);
   assert.deepEqual((named.inputs[0].contents?.bytesContents ?? []).map((b) => new TextDecoder().decode(b)), [query, ...texts]);
-  assert.equal((nearest.request(lines({ query: [query], text: texts }), served) as ModelInferRequest).modelName, "potion-base-8M");
+  const only = servedCtx(["potion-base-8M"]);
+  assert.throws(() => nearest.request(lines({ query: [query], text: texts }), served), /^Error: Choose a model\.$/);
+  assert.equal((nearest.request(lines({ query: [query], text: texts }), only) as ModelInferRequest).modelName, "potion-base-8M");
   assert.equal(nearest.method.name, "ModelInfer");
   // A query box of more than one line is refused before anything is sent, as the program refuses a second --query; a blank line is not a line.
-  assert.throws(() => nearest.request(lines({ query: [query, "A second line."], text: texts }), served), /^Error: Write the description on one line\.$/);
+  assert.throws(() => nearest.request(lines({ query: [query, "A second line."], text: texts }), only), /^Error: Write the description on one line\.$/);
   assert.throws(() => sentences(lines({ query: ["One.", "", "Two."], text: texts })), /^Error: Write the description on one line\.$/);
-  assert.deepEqual((nearest.request(lines({ query: [query, "", "  "], text: texts }), served) as ModelInferRequest).inputs[0].shape, [4n]);
+  assert.deepEqual((nearest.request(lines({ query: [query, "", "  "], text: texts }), only) as ModelInferRequest).inputs[0].shape, [4n]);
   assert.deepEqual(sentences(lines({ query: [`  ${query} `], text: [" a ", "", "b"] })), { query, texts: ["a", "b"] });
   // The reader may choose the model only when the block names none.
   assert.deepEqual(nearest.picks(lines({ query: [query], text: texts }), servedCtx(["potion-base-8M"])).map((p) => `${p.kind} ${p.key} ${p.label}`), [
@@ -247,15 +249,16 @@ test("run cuts sends its paragraphs, joined by a blank line, with its budget and
   assert.equal(cuts.off, cutOff);
   assert.equal(cuts.picks, cutPicks);
   assert.equal(cuts.tab, undefined);
-  const sent = cuts.request(lines({ text, "max-tokens": ["59"] }), ctx) as ReturnType<typeof cutRequest>;
+  const sent = cuts.request(lines({ text, "max-tokens": ["59"] }), servedCtx(["potion-base-8M"])) as ReturnType<typeof cutRequest>;
   assert.equal(sent.profile, "default-v1");
   assert.equal(sent.text, "One sentence. Two sentences.\n\nA second paragraph.");
   assert.equal(sent.chunkBudget?.maxTokens, 59);
   assert.ok(sent.typedResult);
   assert.equal(sent.model, "potion-base-8M");
+  assert.throws(() => cuts.request(lines({ text }), ctx), /^Error: Choose a model\.$/);
   assert.equal((cuts.request(lines({ text, model: ["potion-multilingual-128M"] }), ctx) as ReturnType<typeof cutRequest>).model, "potion-multilingual-128M");
   // With no budget the block splits to 64 tokens.
-  assert.equal((cuts.request(lines({ text }), ctx) as ReturnType<typeof cutRequest>).chunkBudget?.maxTokens, 64);
+  assert.equal((cuts.request(lines({ text }), servedCtx(["potion-base-8M"])) as ReturnType<typeof cutRequest>).chunkBudget?.maxTokens, 64);
 });
 
 test("run cuts refuses an empty box and a budget that is not a whole number, before any call", () => {
@@ -268,7 +271,7 @@ test("run cuts refuses an empty box and a budget that is not a whole number, bef
 });
 
 test("run cuts' budget slider stops at the model's window, and a failed ask says why in plain words", () => {
-  const served = (limit: number) => ({ bundles: [{ name: "m", task: "TASK_EMBED", contextLimit: limit }], defaultEmbedModel: "m" }) as unknown as Context["served"];
+  const served = (limit: number) => ({ bundles: [{ name: "m", task: "TASK_EMBED", contextLimit: limit }] }) as unknown as Context["served"];
   assert.equal(highest(served(0), "m"), HIGH);
   assert.equal(highest(served(128), "m"), 128);
   assert.equal(highest(served(8192), "m"), HIGH);
@@ -381,7 +384,7 @@ import { modelName as tokensModelName, tokens as tokensRun } from "../src/learn/
 import { OffsetMode as TokensMode, TypedDocumentResultSchema as TokensTypedSchema } from "../src/gen/turbo_typed_annotations_pb.js";
 import type { AnalyzePipelineRequest as TokensRequest } from "../src/gen/turbo_analysis_pb.js";
 
-test("run tokens asks for the sentences, the words and the pieces of its text, for the model it names, else the server's default, in UTF-8 bytes", () => {
+test("run tokens asks for the sentences, the words and the pieces of its text, for the model it names or the only one served, in UTF-8 bytes", () => {
   const ctx = servedCtx(["potion-base-8M", "potion-multilingual-128M"]);
   const text = ["Mr. Phileas Fogg lived at No. 7, Saville Row.", "His new servant"];
   const named = tokensRun.request(lines({ model: ["potion-multilingual-128M"], text }), ctx) as TokensRequest;
@@ -391,7 +394,8 @@ test("run tokens asks for the sentences, the words and the pieces of its text, f
   assert.equal(named.model, "potion-multilingual-128M");
   assert.equal(named.typedResult?.view, 0);
   assert.equal(named.typedResult?.offsets, TokensMode.UTF8);
-  assert.equal((tokensRun.request(lines({ text }), ctx) as TokensRequest).model, "potion-base-8M");
+  assert.throws(() => tokensRun.request(lines({ text }), ctx), /^Error: Choose a model\.$/);
+  assert.equal((tokensRun.request(lines({ text }), servedCtx(["potion-base-8M"])) as TokensRequest).model, "potion-base-8M");
   assert.equal(tokensRun.method.name, "AnalyzeDocumentProgressive");
 });
 
@@ -471,14 +475,15 @@ test("run stream: before its catalog is loaded it says so, and its request says 
   assert.throws(() => streamRun.request(lines({ sample: ["company.txt"] }), ctx), /^Error: the sample text company\.txt is not loaded yet$/);
 });
 
-test("run stream sends the chosen sample's text with the profile and the model named, else the server's default", async () => {
+test("run stream sends the chosen sample's text with the profile and the model named or the only one served", async () => {
   const saved = streamSamples.load;
   streamSamples.load = streamLoad;
   try {
     const ctx = servedCtx(["potion-base-8M", "potion-multilingual-128M"]);
     await streamRun.ready?.(lines({ sample: ["company.txt"] }), ctx);
     await streamRun.ready?.(lines({ sample: ["alice_in_wonderland.txt"] }), ctx);
-    const sent = streamRun.request(lines({ sample: ["company.txt"] }), ctx) as StreamRequest;
+    assert.throws(() => streamRun.request(lines({ sample: ["company.txt"] }), ctx), /^Error: Choose a model\.$/);
+    const sent = streamRun.request(lines({ sample: ["company.txt"] }), servedCtx(["potion-base-8M"])) as StreamRequest;
     assert.equal(sent.text, STREAM_TEXTS["texts/company.txt"]);
     assert.equal(sent.docId, "lesson");
     assert.equal(sent.profile, "default-v1");
@@ -717,11 +722,12 @@ test("run graph sends its paragraphs, joined by an empty line, through default-v
   assert.equal(graphRun.method.name, "AnalyzeDocumentProgressive");
   assert.equal(graphRun.off, cutOff);
   assert.equal(graphRun.picks, cutPicks);
-  const sent = graphRun.request(lines({ text, "max-tokens": ["48"], save: ["journey.graph"] }), ctx) as GraphAsk;
+  const sent = graphRun.request(lines({ text, "max-tokens": ["48"], save: ["journey.graph"] }), servedCtx(["potion-base-8M"])) as GraphAsk;
   assert.equal(sent.docId, "lesson");
   assert.equal(sent.profile, "default-v1");
   assert.equal(sent.text, `${text[0]}\n\n${text[1]}`);
   assert.equal(sent.model, "potion-base-8M");
+  assert.throws(() => graphRequest(lines({ text }), ctx), /^Error: Choose a model\.$/);
   assert.equal(sent.chunkBudget?.maxTokens, 48);
   assert.equal(sent.typedResult?.view, 0);
   assert.equal(sent.typedResult?.offsets, GraphOffsets.UTF8);
@@ -730,7 +736,8 @@ test("run graph sends its paragraphs, joined by an empty line, through default-v
   assert.equal(named.model, "potion-multilingual-128M");
   assert.equal(named.chunkBudget, undefined);
   // `save` is no field of the request.
-  assert.deepEqual(graphRequest(lines({ text, save: ["journey.graph"] }), ctx), graphRequest(lines({ text }), ctx));
+  const model = ["potion-base-8M"];
+  assert.deepEqual(graphRequest(lines({ text, model, save: ["journey.graph"] }), ctx), graphRequest(lines({ text, model }), ctx));
 });
 
 test("run graph refuses an empty box and a budget that is not a whole number before any call, and says why it cannot run", () => {

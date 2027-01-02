@@ -143,7 +143,7 @@ async function indexed(): Promise<Stack> {
     const page = await opened(browser, stack.url, "search");
     await page.waitForSelector("#search-create:not(.off)");
     // The bundle list is read after the status: Create asks for a bundle until it is filled.
-    await page.waitForSelector("#search-create-bundle option[value=tiny-bert-bundle]", { state: "attached" });
+    await page.selectOption("#search-create-bundle", "tiny-bert-bundle");
     await page.click("#search-create button[type=submit]");
     await page.waitForSelector("#search-create-note:has-text('Created demo.')");
     await page.waitForSelector("#search-add-box:not(.off)");
@@ -210,7 +210,7 @@ test("on a phone, Run brings the results into view", async () => {
       await page.goto(`${url}/#${tab}`);
       await page.waitForSelector("#server.status.up");
       if (tab === "embed") await page.waitForSelector("#embed-models label.model");
-      if (tab === "semantic") await page.waitForSelector("#sem-embed option[value=tiny-bert-bundle]", { state: "attached" });
+      if (tab === "semantic") await page.selectOption("#sem-embed", "tiny-bert-bundle");
       if (tab === "search") {
         await page.waitForSelector("#search-index option[value=demo]", { state: "attached" });
         await page.selectOption("#search-index", "demo");

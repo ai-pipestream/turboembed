@@ -100,11 +100,11 @@ fn folder(name: &str) -> Scratch {
     dir
 }
 
-/// Runs the graph program with the lesson's `graph` block, saving in
+/// Runs the graph program on `model` with the lesson's `graph` block, saving in
 /// `dir`, with `max-tokens` left out when `budget` is false, and gives
 /// the path of the saved file.
-async fn saved(at: &str, dir: &Path, budget: bool) -> String {
-    let mut pairs: Vec<(String, String)> = vec![("server".into(), at.into())];
+async fn saved(at: &str, model: &str, dir: &Path, budget: bool) -> String {
+    let mut pairs: Vec<(String, String)> = vec![("server".into(), at.into()), ("model".into(), model.into())];
     for (k, v) in block("graph") {
         if k == "max-tokens" && !budget {
             continue;
@@ -134,7 +134,7 @@ async fn export_prints_the_lessons_block() {
     let Some(bundle) = lesson_bundle() else { return };
     let (server, at) = serving(LESSON_MODEL, &bundle).await;
     let dir = folder("lesson");
-    let file = saved(&at, &dir, true).await;
+    let file = saved(&at, LESSON_MODEL, &dir, true).await;
     let settings = block("export");
     let format = settings.iter().find(|s| s.0 == "format").map(|s| s.1.as_str());
     let out = printed(&at, &file, format).await.unwrap();
@@ -145,7 +145,9 @@ async fn export_prints_the_lessons_block() {
     );
     what_the_lesson_says_of_its_files(&at, &file, LESSON_MODEL).await;
     let text = "東京🚃. I saw London. Café in New York.";
-    graph::run(&Settings::of(&[("server", &at), ("text", text), ("save", &file)])).await.unwrap();
+    graph::run(&Settings::of(&[("server", &at), ("model", LESSON_MODEL), ("text", text), ("save", &file)]))
+        .await
+        .unwrap();
     let ann = printed(&at, &file, Some("brat")).await.unwrap();
     assert!(ann.contains("location 11 17\tLondon"), "{ann}");
     assert!(ann.contains("location 27 35\tNew York"), "{ann}");
@@ -156,7 +158,7 @@ async fn export_prints_the_lessons_block() {
 async fn export_writes_the_formats_that_the_graph_has_the_layers_for() {
     let (server, at) = serving("tiny-bert", &root().join("testdata/tiny-bert-bundle")).await;
     let dir = folder("formats");
-    let file = saved(&at, &dir, false).await;
+    let file = saved(&at, "tiny-bert", &dir, false).await;
 
     // The formats the server lists whose layers are all in the graph, with
     // the extensions of the lesson's table.
