@@ -26,5 +26,8 @@ export function embedModels(served: Served): string[] {
 export function embedOff(want: string | undefined, served: Served): string {
   if (!served) return "";
   if (want) return embedBundles(served).some((b) => b.name === want) ? "" : `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return defaultEmbedBundle(served) ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  if (defaultEmbedBundle(served)) return "";
+  const names = embedBundles(served).map((b) => b.name);
+  if (!names.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return `The server names no default embedding model among those it serves (${names.join(", ")}). Load one that only embeds text in the workbench's Models tab, or update the server if it is older than this page.`;
 }

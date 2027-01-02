@@ -147,13 +147,26 @@ pub fn causes(why: &dyn Error) -> String {
 pub async fn default_embed_model(server: &str) -> Result<String, Box<dyn Error>> {
     let mut client = AnalysisServiceClient::connect(server.to_owned()).await?;
     let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
-    Ok(default_embed_bundle(served).ok_or_else(|| format!("the server at {server} serves no embedding model"))?.name)
+    Ok(default_embed_bundle(served).map_err(|why| format!("the server at {server} {why}"))?.name)
 }
 
-/// The listing of the server's default embedding model, if it has one.
-pub fn default_embed_bundle(served: CapabilitiesResponse) -> Option<BundleCapabilities> {
+/// The listing of the server's default embedding model, or what the
+/// server has in its place, worded to follow "the server".
+pub fn default_embed_bundle(served: CapabilitiesResponse) -> Result<BundleCapabilities, String> {
     let name = served.default_embed_model;
-    served.bundles.into_iter().find(|bundle| !name.is_empty() && bundle.name == name)
+    let (default, others): (Vec<_>, Vec<_>) =
+        served.bundles.into_iter().filter(|b| b.task == "TASK_EMBED").partition(|b| b.name == name);
+    default.into_iter().next().ok_or_else(|| match others.as_slice() {
+        [] => "serves no embedding model".into(),
+        others => {
+            let names: Vec<&str> = others.iter().map(|b| b.name.as_str()).collect();
+            format!(
+                "names no default embedding model among those it serves ({}): load one that only embeds text, or \
+                 update the server if it is older than this program",
+                names.join(", ")
+            )
+        }
+    })
 }
 
 /// Check the rows of a decoded embedding matrix before comparing angles.

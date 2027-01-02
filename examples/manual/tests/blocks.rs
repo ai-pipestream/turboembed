@@ -402,7 +402,7 @@ fn embed_refuses_a_malformed_answer() {
     );
 }
 
-/// A mistyped setting must not be a run on the first served model, or
+/// A mistyped setting must not be a run on the default model, or
 /// a call with no text: the program refuses it before it calls.
 #[tokio::test]
 async fn an_example_refuses_a_setting_its_block_does_not_have() {

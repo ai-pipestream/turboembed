@@ -576,9 +576,21 @@ default embedding model. Where no loaded bundle is one, it is empty, and a
 call that needs it is refused with `TURBO_E_BUNDLE_NOT_FOUND` on `model`,
 naming the `TASK_EMBED` bundles it could name instead.
 
-Where the sparse terms and the vectors come from two bundles, the graph
-has both bundles' subwords: the vectors' as `turbo:subwords`, the sparse
-terms' as its `sparse` instance.
+Subwords are one model's pieces, and each step reads those of the bundle it
+runs on. The default `turbo:subwords` are the ones of the call's subword step,
+or of the `initial_graph` it starts from. Where they are another bundle's, the
+call also writes the bundle's own, which the graph then holds beside them:
+
+| Steps | Instance of `turbo:subwords` |
+|---|---|
+| `turbo:sparse` | `sparse` |
+| Vectors and `turbo:chunker` | `vectors`, or `sparse` when the sparse terms are of the same bundle |
+
+A later call reads the instance the graph has. A graph whose instance is a
+third bundle's is refused with `TURBO_E_INVALID_ARGUMENT` on `initial_graph`.
+The `turbo-tagger:` steps and `turbo:sat` write no instance: they split the
+text with their own tokenizer. `ProjectChunks` counts tokens in the subwords
+the graph's chunks were cut in.
 
 Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)

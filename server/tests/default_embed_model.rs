@@ -7,11 +7,20 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::*;
+use turbo_analysis::Document;
+use turbo_analysis::export::{DocumentGraph, import};
+use turbo_analysis_layers::{Chunks, Sentences, Subwords, Vectors};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
-use turbo_kserve::proto::result::{AnalyzePipelineRequest, CapabilitiesRequest, DocumentGraphResponse};
+use turbo_kserve::proto::result::{
+    AnalyzePipelineRequest, CapabilitiesRequest, DocumentGraphResponse, LayerWireStatus, LoadBundleRequest,
+    UnloadBundleRequest,
+};
+use turbo_kserve::results::document::codecs;
 use turbo_kserve::{Serve, Server};
 
 const TEXT: &str = "Ada wrote the first program. The engine was never built.";
@@ -36,6 +45,17 @@ async fn serve_all(models: &[(&str, &Path)]) -> (Server, Analysis) {
     let at = format!("http://{}", s.local_addr());
     let a = turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient::connect(at).await.unwrap();
     (s, a.max_decoding_message_size(MAX))
+}
+
+/// The load of `bundle` under `name` on the CPU.
+fn load(name: &str, bundle: &Path) -> LoadBundleRequest {
+    LoadBundleRequest {
+        name: name.into(),
+        bundle: bundle.to_str().unwrap().into(),
+        device: cpu(),
+        sessions: 1,
+        ..Default::default()
+    }
 }
 
 fn request(profile: &str, steps: &[&str]) -> AnalyzePipelineRequest {
@@ -67,8 +87,12 @@ async fn refused(a: &mut Analysis, profile: &str, steps: &[&str]) -> tonic::Stat
     answer(a, request(profile, steps)).await.unwrap_err()
 }
 
-/// The manifest digest of the model that wrote `layer`.
+/// The manifest digest of the model that wrote `layer`, in an answer
+/// whose every layer is OK.
 fn wrote(done: &DocumentGraphResponse, layer: &str) -> String {
+    for l in &done.layers {
+        assert_eq!(l.status, LayerWireStatus::Ok as i32, "{l:?}");
+    }
     let info = done.layers.iter().find(|l| l.layer == layer).unwrap_or_else(|| panic!("no {layer}: {:?}", done.layers));
     info.model.as_ref().unwrap_or_else(|| panic!("{layer} names no model")).sha256.clone()
 }
@@ -153,6 +177,155 @@ async fn each_learned_step_finds_its_bundle_behind_an_embedding_model() {
     let steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:heads"];
     let done = analyzed(&mut a, "", &steps).await;
     assert_eq!(wrote(&done, "turbo:pos"), digest(&mut a, "tagger").await);
+    s.stop().await;
+}
+
+/// A head step reads its own model's subwords where the call's are the
+/// embedding model's.
+#[tokio::test]
+async fn entities_beside_the_embedding_models_subwords_come_from_the_tagger() {
+    let (tagger, embedder) = (testdata("tiny-bert-heads-bundle"), testdata("tiny-bert-bundle"));
+    let (s, mut a) = serve_all(&[("tagger", &tagger), ("embedder", &embedder)]).await;
+    s.load().await.unwrap();
+    let (tagger, embedder) = (digest(&mut a, "tagger").await, digest(&mut a, "embedder").await);
+    let mut steps = MIXED;
+    steps[3] = "turbo-tagger:entities";
+    let done = analyzed(&mut a, "", &steps).await;
+    assert_eq!(wrote(&done, "turbo:entities"), tagger);
+    for layer in ["turbo:subwords", "turbo:embeddings<turbo:sentences>"] {
+        assert_eq!(wrote(&done, layer), embedder, "{layer}");
+    }
+    s.stop().await;
+}
+
+/// The sentences of an answer.
+fn sentences(done: &DocumentGraphResponse) -> Vec<String> {
+    let doc = import(&DocumentGraph::from_bytes(&done.graph).unwrap(), codecs()).unwrap();
+    doc.get::<Sentences>().unwrap().spans.iter().map(|(_, s)| TEXT[s.range()].to_owned()).collect()
+}
+
+/// `turbo:sat` cuts the sentences it cuts alone where the call's subwords
+/// are the embedding model's, whichever of the two is served first.
+#[tokio::test]
+async fn learned_sentences_beside_another_models_subwords_are_those_of_sat_alone() {
+    let (embedder, sat) = (testdata("tiny-bert-bundle"), testdata("tiny-sat-bundle"));
+    for served in [[("sat", &*sat), ("embedder", &*embedder)], [("embedder", &*embedder), ("sat", &*sat)]] {
+        let (s, mut a) = serve_all(&served).await;
+        s.load().await.unwrap();
+        let (sat, embedder) = (digest(&mut a, "sat").await, digest(&mut a, "embedder").await);
+        let alone = sentences(&analyzed(&mut a, "", &["turbo:sat"]).await);
+        assert!(!alone.is_empty());
+        let done = analyzed(&mut a, "", &["turbo:sat", "turbo:subwords", "turbo:sentence-vectors"]).await;
+        assert_eq!(wrote(&done, "turbo:sentences"), sat);
+        for layer in ["turbo:subwords", "turbo:embeddings<turbo:sentences>"] {
+            assert_eq!(wrote(&done, layer), embedder, "{layer}");
+        }
+        assert_eq!(sentences(&done), alone);
+        let steps = [
+            "turbo:sat",
+            "turbo:subwords",
+            "turbo-structure:blocks",
+            "turbo:structure-boundaries",
+            "turbo:chunker",
+            "turbo:chunk-vectors",
+        ];
+        let done = analyzed(&mut a, "", &steps).await;
+        assert_eq!(wrote(&done, "turbo:sentences"), sat);
+        assert_eq!(wrote(&done, "turbo:embeddings<turbo:chunks>"), embedder);
+        assert_eq!(sentences(&done), alone);
+        let doc = import(&DocumentGraph::from_bytes(&done.graph).unwrap(), codecs()).unwrap();
+        assert!(!doc.get::<Chunks>().unwrap().spans.is_empty());
+        s.stop().await;
+    }
+}
+
+/// `steps` naming no model over the graph of an earlier answer.
+async fn continued(a: &mut Analysis, first: &DocumentGraphResponse, steps: &[&str]) -> DocumentGraphResponse {
+    let over =
+        AnalyzePipelineRequest { text: String::new(), initial_graph: first.graph.to_vec(), ..request("", steps) };
+    answer(a, over).await.unwrap()
+}
+
+/// Over a graph whose subwords another model wrote, each step reads its
+/// own model's.
+#[tokio::test]
+async fn a_call_over_another_models_subwords_runs_each_step_on_its_own() {
+    let (embedder, sat) = (testdata("tiny-bert-bundle"), testdata("tiny-sat-bundle"));
+    let tagger = testdata("tiny-bert-heads-bundle");
+    let (s, mut a) = serve_all(&[("tagger", &tagger), ("sat", &sat), ("embedder", &embedder)]).await;
+    s.load().await.unwrap();
+    let (tagger, sat) = (digest(&mut a, "tagger").await, digest(&mut a, "sat").await);
+    let embedder = digest(&mut a, "embedder").await;
+
+    let pieces = analyzed(&mut a, "", &["turbo:subwords"]).await;
+    assert_eq!(wrote(&pieces, "turbo:subwords"), embedder);
+    let done = continued(&mut a, &pieces, &["turbo:sat"]).await;
+    assert_eq!(wrote(&done, "turbo:sentences"), sat);
+    let alone = analyzed(&mut a, "", &["turbo:sat"]).await;
+    assert_eq!(sentences(&done), sentences(&alone));
+
+    let tagged = analyzed(&mut a, "", &MIXED[..4]).await;
+    assert_eq!(wrote(&tagged, "turbo:subwords"), tagger);
+    let steps = ["turbo-structure:blocks", "turbo:structure-boundaries", "turbo:chunker", "turbo:chunk-vectors"];
+    let chunked = continued(&mut a, &tagged, &steps).await;
+    assert_eq!(wrote(&chunked, "turbo:embeddings<turbo:chunks>"), embedder);
+    // A later call reads the subwords the one before it wrote.
+    let done = continued(&mut a, &chunked, &["turbo:sentence-vectors"]).await;
+    assert_eq!(wrote(&done, "turbo:embeddings<turbo:sentences>"), embedder);
+    // The graph holds the embedding model's where a third model's would go.
+    let third = AnalyzePipelineRequest {
+        text: String::new(),
+        model: "sat".into(),
+        initial_graph: chunked.graph.to_vec(),
+        ..request("", &["turbo:sentence-vectors"])
+    };
+    let why = answer(&mut a, third).await.unwrap_err();
+    assert_eq!(why.code(), tonic::Code::InvalidArgument, "{why}");
+    assert!(why.message().contains("initial_graph has the subwords of turboembed/tiny-bert"), "{why}");
+    let doc = import(&DocumentGraph::from_bytes(&done.graph).unwrap(), codecs()).unwrap();
+    assert_eq!(doc.get::<Subwords>().unwrap().model.sha256, tagger);
+    let once = analyzed(&mut a, "", &[&MIXED[..3], &steps[..], &["turbo:sentence-vectors"]].concat()).await;
+    let once = import(&DocumentGraph::from_bytes(&once.graph).unwrap(), codecs()).unwrap();
+    let chunks = |doc: &Document| doc.get::<Chunks>().unwrap().spans.iter().map(|(_, s)| s).collect::<Vec<_>>();
+    assert_eq!(chunks(&doc), chunks(&once));
+    assert_eq!(doc.get::<Vectors<Chunks>>().unwrap().data, once.get::<Vectors<Chunks>>().unwrap().data);
+    assert_eq!(doc.get::<Vectors<Sentences>>().unwrap().data, once.get::<Vectors<Sentences>>().unwrap().data);
+    s.stop().await;
+}
+
+/// A listing names a default exactly when it lists the one embedding
+/// model, while that model is loaded and unloaded beside the calls.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_listing_names_its_default_among_its_own_bundles() {
+    let (s, mut a) = serve().await;
+    a.load_bundle(load("tagger", &testdata("tiny-bert-heads-bundle"))).await.unwrap();
+    a.unload_bundle(UnloadBundleRequest { name: NAME.into() }).await.unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let listings: Vec<_> = (0..6)
+        .map(|_| {
+            let (mut a, done) = (a.clone(), Arc::clone(&done));
+            tokio::spawn(async move {
+                let (mut with, mut without) = (0, 0);
+                while !done.load(Ordering::Relaxed) {
+                    let listed = a.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+                    let names: Vec<&str> = listed.bundles.iter().map(|b| b.name.as_str()).collect();
+                    let has = names.contains(&"embedder");
+                    assert_eq!(listed.default_embed_model, if has { "embedder" } else { "" }, "{names:?}");
+                    *(if has { &mut with } else { &mut without }) += 1;
+                }
+                (with, without)
+            })
+        })
+        .collect();
+    for _ in 0..40 {
+        a.load_bundle(load("embedder", &tiny())).await.unwrap();
+        a.unload_bundle(UnloadBundleRequest { name: "embedder".into() }).await.unwrap();
+    }
+    done.store(true, Ordering::Relaxed);
+    for seen in listings {
+        let (with, without) = seen.await.unwrap();
+        assert!(with > 0 && without > 0, "{with} {without}");
+    }
     s.stop().await;
 }
 

@@ -89,7 +89,7 @@ pub async fn run(settings: &Settings) -> Answer {
     )?;
     let mut analysis = AnalysisServiceClient::connect(settings.server()).await?;
     let caps = analysis.capabilities(CapabilitiesRequest {}).await?.into_inner();
-    let b = default_embed_bundle(caps).ok_or("load an embedding bundle for the index space")?;
+    let b = default_embed_bundle(caps).map_err(|why| format!("the server {why}"))?;
     let m = b.model.ok_or("no model identity")?;
     let space = SpaceSpec {
         model: Some(ModelIdentity { id: m.id, revision: m.revision, sha256: m.sha256 }),

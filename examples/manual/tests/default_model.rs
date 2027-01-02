@@ -39,6 +39,17 @@ async fn a_server_that_has_loaded_no_embedding_model_is_an_error_that_says_so() 
     let (server, at) = serving(&[("embedder", "tiny-bert-bundle")]).await;
     let why = default_embed_model(&at).await.unwrap_err().to_string();
     assert!(why.ends_with("serves no embedding model"), "{why}");
-    assert!(default_embed_bundle(CapabilitiesResponse::default()).is_none());
+    assert_eq!(default_embed_bundle(CapabilitiesResponse::default()).unwrap_err(), "serves no embedding model");
+    server.stop().await;
+}
+
+/// A server of taggers, and one that answers without the default's field,
+/// serve embedding bundles and name none of them.
+#[tokio::test]
+async fn a_server_that_names_no_default_is_an_error_that_lists_what_it_serves() {
+    let (server, at) = serving(&[("tagger", "tiny-bert-heads-bundle")]).await;
+    server.load().await.unwrap();
+    let why = default_embed_model(&at).await.unwrap_err().to_string();
+    assert!(why.contains("names no default embedding model among those it serves (tagger)"), "{why}");
     server.stop().await;
 }

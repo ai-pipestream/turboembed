@@ -122,8 +122,12 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
 
 fn with_devices(state: &State, found: devices::Detected) -> api::Result<CapabilitiesResponse> {
     let mut bundles = Vec::new();
+    let mut default_embed_model = String::new();
     for m in state.listing() {
         if let Some(loaded) = m.loaded.get() {
+            if default_embed_model.is_empty() && loaded.text_embedder {
+                default_embed_model = m.name.clone();
+            }
             bundles.push(bundle_capabilities(&m.name, loaded)?);
             continue;
         }
@@ -144,7 +148,6 @@ fn with_devices(state: &State, found: devices::Detected) -> api::Result<Capabili
             ));
         }
     }
-    let default_embed_model = state.default_embed().map(|(m, _)| m.name.clone()).unwrap_or_default();
     // No runtime only when it could not be created: nothing was logged.
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();

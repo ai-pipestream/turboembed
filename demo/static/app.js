@@ -12741,7 +12741,10 @@ function embedModels(served2) {
 function embedOff(want, served2) {
   if (!served2) return "";
   if (want) return embedBundles(served2).some((b) => b.name === want) ? "" : `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
-  return defaultEmbedBundle(served2) ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  if (defaultEmbedBundle(served2)) return "";
+  const names4 = embedBundles(served2).map((b) => b.name);
+  if (!names4.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  return `The server names no default embedding model among those it serves (${names4.join(", ")}). Load one that only embeds text in the workbench's Models tab, or update the server if it is older than this page.`;
 }
 
 // demo/web/src/tabs/search.ts
@@ -33304,7 +33307,7 @@ var search2 = recipe({
   async call(request, ctx) {
     const docs = input2.get(request).map((text, i) => ({ id: `doc-${i + 1}`, text }));
     const bundle = defaultEmbedBundle(ctx.served);
-    if (!bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding bundle for the index space.");
+    if (!bundle?.model || !bundle.widths[0]) throw new Error(embedOff(void 0, ctx.served) || "Load an embedding bundle for the index space.");
     const { id, revision, sha256 } = bundle.model;
     const { indexName } = request;
     const client2 = ctx.clients.search;
@@ -33767,7 +33770,7 @@ async function watch4(box6, request, settings, ctx) {
   const indexName = request.collectionName;
   const collectionName = indexName;
   const bundle = defaultEmbedBundle(ctx.served);
-  if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
+  if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error(embedOff(void 0, ctx.served) || "Load an embedding model and enable uploads.");
   const { id, revision, sha256 } = bundle.model;
   const [collections, existing] = await Promise.all([search3.listCollections({}, { signal, timeoutMs }), vocabulary2.listVocabularies({}, { signal, timeoutMs })]);
   if (collections.collections.some((c) => c.collectionName === indexName)) throw new Error("Collection name already in use.");

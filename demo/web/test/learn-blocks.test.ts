@@ -81,7 +81,7 @@ test("the example's command gives each setting, quoted for a shell, as turbo-man
   assert.equal(commandOf("embed", block, { text: ["mine"], model: ["minilm"] }), "cargo run -p turbo-manual-examples --example embed -- --text 'mine' --model 'minilm'");
 });
 
-test("run embed sends each text as one row of the texts tensor to the first served embedding model", () => {
+test("run embed sends each text as one row of the texts tensor to the server's default embedding model", () => {
   const embed = RUNS.embed;
   assert.equal(methodOf(embed), "inference.GRPCInferenceService/ModelInfer");
   const request = embed.request(settingsOf(attributes), context()) as ModelInferRequest;

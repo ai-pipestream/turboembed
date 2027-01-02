@@ -108,6 +108,7 @@ mod embed;
 mod ensemble;
 mod gliner;
 mod models;
+mod subwords;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
@@ -308,6 +309,9 @@ fn compile_pipeline_with(
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     builder = region::with_given(builder, initial_doc, step_names);
+    let (with_held, mut subword_instances) =
+        subwords::SubwordInstances::resolve(builder, initial_doc, step_names, &bundles)?;
+    builder = with_held;
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -392,7 +396,7 @@ fn compile_pipeline_with(
                 norm.active_norm_view,
                 gliner.as_ref(),
                 chunk_budget,
-                step_names,
+                &mut subword_instances,
             )?,
         };
         if handled {

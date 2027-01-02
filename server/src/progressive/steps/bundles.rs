@@ -38,13 +38,6 @@ pub(super) struct Bundles {
 }
 
 impl Bundles {
-    /// The bundle of the sparse terms, when the call's subwords are of
-    /// another one.
-    pub(super) fn own_sparse(&self) -> Option<&EmbedContext> {
-        let text = self.text.as_ref()?;
-        self.sparse.as_ref().filter(|s| !Arc::ptr_eq(&s.loaded, &text.loaded))
-    }
-
     /// The loaded bundles, the text's first.
     pub(super) fn loaded(&self) -> Vec<&Loaded> {
         [&self.text, &self.heads, &self.sparse, &self.sat, &self.concepts]
@@ -182,17 +175,17 @@ fn served(st: &State, needs: &Needs, cx: impl Fn(Found) -> EmbedContext) -> Resu
         true => Some(first(&|l| l.token_classifier).ok_or_else(|| no_boundaries(who))?),
         false => None,
     };
-    let default = || st.default_embed().ok_or_else(|| no_default(who, &all));
+    let default = first(&|l| l.text_embedder);
     let text = match heads.as_ref().or(sparse.as_ref()).or(sat.as_ref()) {
         Some(found) if !needs.vectors => found.clone(),
-        _ => default()?,
+        _ => default.clone().ok_or_else(|| no_default(who, &all))?,
     };
     Ok(Bundles {
         text: Some(cx(text)),
         heads: heads.map(&cx),
         sparse: sparse.map(&cx),
         sat: sat.map(&cx),
-        concepts: if needs.concepts { st.default_embed().map(&cx) } else { None },
+        concepts: default.filter(|_| needs.concepts).map(&cx),
     })
 }
 

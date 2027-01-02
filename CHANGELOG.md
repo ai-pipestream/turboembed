@@ -1713,8 +1713,10 @@ In what a release holds:
   served model that only embeds text, and no longer with a tagger, a
   parser, a classifier or a sparse or token-vector encoder: not where one
   was served first, and not where the call asks for tags or sparse terms
-  beside the vectors, which each run on a model that provides them. With
-  no such embedding model the call is refused and has to name its model.
+  beside the vectors, which each run on a model that provides them. A
+  step reads its own model's subwords where the call, or the graph it
+  starts from, has another model's. With no such embedding model the call
+  is refused and has to name its model.
   `CapabilitiesResponse.default_embed_model` names the default, empty when
   there is none, and the demo page, the manual's blocks and their example
   programs embed with it when no model is chosen (#5293).

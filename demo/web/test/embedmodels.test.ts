@@ -32,10 +32,12 @@ test("the server's default comes first, then the others in the server's order", 
 test("a server without a default offers none and holds a block back until it names a model", () => {
   const taggers = create(CapabilitiesResponseSchema, { bundles: [served.bundles[0], served.bundles[2]] });
   const on = { ...ctx, served: taggers } as Context;
+  const empty = { ...ctx, served: create(CapabilitiesResponseSchema, { bundles: [served.bundles[1]] }) } as Context;
   assert.equal(defaultEmbedBundle(taggers), undefined);
   assert.deepEqual(embedModels(taggers), []);
   for (const name of ["centroids", "context", "cosine", "cuts", "embed", "graph", "kmeans", "nearest", "quantize", "recall", "solve", "stream", "tokens"]) {
-    assert.match(RUNS[name].off(settings(BLOCK), on), /^No embedding model is loaded\./, name);
+    assert.match(RUNS[name].off(settings(BLOCK), on), /^The server names no default embedding model among those it serves \(en-ewt, splade\)\./, name);
+    assert.match(RUNS[name].off(settings(BLOCK), empty), /^No embedding model is loaded\./, name);
     const choice = RUNS[name].picks(settings(BLOCK), on).find((p) => p.key === "model");
     if (choice?.kind === "choice") assert.deepEqual(choice.options, [], name);
     assert.ok(!RUNS[name].off(settings({ ...BLOCK, model: ["en-ewt"] }), on).includes("embedding model"), name);

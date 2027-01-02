@@ -16,13 +16,10 @@ use super::super::cache::{CallScope, ScopedAnnotator};
 use super::super::normalize::{NormalizedSubwordsStep, SubwordPieces};
 use super::bundles::Bundles;
 use super::heads::{HeadGroup, HeadStep};
+use super::subwords::SubwordInstances;
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::result::ChunkBudget;
 use crate::state::{Loaded, Served};
-
-/// The subword instance the sparse step reads where the call's own
-/// subwords are another model's.
-const SPARSE_SUBWORDS: &str = "sparse";
 
 /// `AnalyzePipelineRequest.chunk_budget`, the field a refusal of it names.
 const CHUNK_BUDGET_FIELD: u32 = 19;
@@ -132,7 +129,12 @@ impl EmbedContext {
 
 /// Adds the subword step of `annotator`, over `norm_view` when the call
 /// normalizes its text, writing the subword instance called `instance`.
-fn add_subwords<A>(builder: Builder, annotator: A, norm_view: Option<&'static str>, instance: &'static str) -> Builder
+pub(super) fn add_subwords<A>(
+    builder: Builder,
+    annotator: A,
+    norm_view: Option<&'static str>,
+    instance: &'static str,
+) -> Builder
 where
     A: SubwordPieces + Annotator<Writes = (Subwords,)>,
 {
@@ -149,18 +151,17 @@ pub(super) fn add_step(
     active_norm_view: Option<&'static str>,
     gliner: Option<&(super::gliner::GlinerTarget, ExtractionSchema)>,
     budget: Option<&ChunkBudget>,
-    steps: &[&str],
+    instances: &mut SubwordInstances,
 ) -> Result<(Builder, bool), Failure> {
+    let reads = super::is_subwords_step(name)
+        || is_chunker_step(name)
+        || super::step_needs_vectors(name)
+        || super::step_needs_sparse(name);
+    let builder = if reads { instances.write(builder, active_norm_view)? } else { builder };
     let builder = match name {
         "turbo:subwords" | "subwords" => {
             if let Some(cx) = &bundles.text {
-                let builder = add_subwords(builder, cx.subword_annotator()?, active_norm_view, "");
-                match bundles.own_sparse() {
-                    Some(sparse) => {
-                        add_subwords(builder, sparse.subword_annotator()?, active_norm_view, SPARSE_SUBWORDS)
-                    }
-                    None => builder,
-                }
+                add_subwords(builder, cx.subword_annotator()?, active_norm_view, "")
             } else {
                 let (target, _) = gliner.expect("GLiNER subwords resolved");
                 let ann = turbo_gliner::GlinerSubwords::new(target.model.clone());
@@ -175,35 +176,35 @@ pub(super) fn add_step(
                 }
                 None => None,
             };
-            builder.add(Chunker { budget: chunk_budget(model, budget)? })
+            // Input 1 is the subwords.
+            builder.step(Bound::new(Chunker { budget: chunk_budget(model, budget)? }).read(1, instances.text))
         }
         "turbo:sentence-vectors" | "sentence_vectors" => {
             let cx = bundles.text.as_ref().expect("a bundle for the vectors");
-            builder.add(cx.scope(SentenceVectors(cx.vector_annotator()?)))
+            builder.step(Bound::new(cx.scope(SentenceVectors(cx.vector_annotator()?))).read(0, instances.text))
         }
         "turbo:chunk-vectors" | "chunk_vectors" => {
             let cx = bundles.text.as_ref().expect("a bundle for the vectors");
-            builder.add(cx.scope(ChunkVectors(cx.vector_annotator()?)))
+            builder.step(Bound::new(cx.scope(ChunkVectors(cx.vector_annotator()?))).read(0, instances.text))
         }
         "turbo:sentence-chunk-vectors" | "sentence_chunk_vectors" => {
             let cx = bundles.text.as_ref().expect("a bundle for the vectors");
-            builder.add(cx.scope(SentenceChunkVectors(cx.vector_annotator()?)))
+            builder.step(Bound::new(cx.scope(SentenceChunkVectors(cx.vector_annotator()?))).read(0, instances.text))
         }
         "turbo:subword-vectors" | "subword_vectors" => {
             let cx = bundles.text.as_ref().expect("a bundle for the vectors");
-            builder.add(cx.scope(SubwordVectors(cx.vector_annotator()?)))
+            builder.step(Bound::new(cx.scope(SubwordVectors(cx.vector_annotator()?))).read(0, instances.text))
         }
         "turbo:level-vectors" | "level_vectors" => {
             let cx = bundles.text.as_ref().expect("a bundle for the vectors");
             let step = cx.scope(LevelVectors(cx.vector_annotator()?));
-            builder.step(Bound::new(step).write(0, VectorKind::Local.name()).write(1, VectorKind::Contextual.name()))
+            let step = Bound::new(step).read(0, instances.text);
+            builder.step(step.write(0, VectorKind::Local.name()).write(1, VectorKind::Contextual.name()))
         }
         "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms" => {
             let cx = bundles.sparse.as_ref().expect("a bundle for the sparse terms");
-            let step = Bound::new(cx.scope(cx.sparse_annotator()?));
             // Input 1 is the subwords.
-            let own = bundles.own_sparse().is_some() && steps.iter().copied().any(super::is_subwords_step);
-            builder.step(if own { step.read(1, SPARSE_SUBWORDS) } else { step })
+            builder.step(Bound::new(cx.scope(cx.sparse_annotator()?)).read(1, instances.sparse))
         }
         _ => return Ok((builder, false)),
     };

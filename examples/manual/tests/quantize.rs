@@ -66,7 +66,7 @@ async fn the_printout_has_the_form_the_lesson_shows() {
     assert_eq!(lines[4..12].iter().map(numbered).collect::<Vec<_>>(), ["1", "2", "3", "4", "5", "6", "7", "8"]);
     assert!(lines.last().unwrap().starts_with("cosine with the int8 codes read back: 0.9"), "{out}");
 
-    // A sample of two sentences, and no model named: the first one served.
+    // A sample of two sentences, and no model named: the server's default.
     let short =
         quantize::run(&Settings::of(&[("server", &at), ("sample", "company.txt"), ("text", "Apple")])).await.unwrap();
     assert!(
